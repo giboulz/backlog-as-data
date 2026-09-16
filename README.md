@@ -1116,18 +1116,76 @@ synthetic pair this README walks through.
 
 ### What is deliberately not here
 
-The **bundle** `backlog.mjs`: the source, the build chain and the lockfile are
-all published, and building them reproduces the running artifact byte for byte
-(676,831 bytes, checked with `cmp`). Shipping the blob as well would add a file
-that goes stale silently and that nobody reads. The **metrics corpus** written by
-`tools/review-log/`:
-the code is here, the data repository is private. And the system's **own 111
+`backlog-cli`'s **build output** (`dist-backlog/`): the source, the build chain
+and the lockfile are all published, so `node scripts/build-backlog.mjs`
+reproduces the CLI from the source beside it. Shipping that output too would add
+a file nobody reads, going stale silently.
+
+One bundle *is* here, and the distinction is worth stating: `claude-config`
+tracks its own installed copy at
+[`claude-config/tools/backlog/backlog.mjs`](claude-config/tools/backlog/backlog.mjs),
+so the mirror carries it. The coherence tests need it — several of them are
+**liveness anchors**, checking a claim the skill makes against what the real CLI
+actually does, and without the binary they assert nothing. It cannot go stale
+silently here either: `MIRROR.json` carries its fingerprint, and
+`scripts/mirror.mjs check` compares it to the source.
+
+⚠️ A rebuild matches that bundle in behaviour but **not byte for byte**. esbuild
+writes the path at which it resolved each dependency into the output as a
+comment, so a build from a worktree with hoisted `node_modules` and a build from
+a plain checkout differ by those strings alone — about 1.4 KB, entirely inside
+comments. Compare behaviour, not `cmp`.
+
+The **metrics corpus** written by `tools/review-log/`:
+the code is here, the data repository is private. And the system's **own 135
 tickets**: five representative ones are in `examples/`, which is the useful part
 without being an archive of one person's decisions.
 
 The split between `prompts/` and `steps/` is the one described in
 [The skill became a program](#the-skill-became-a-program-and-it-has-a-size-budget):
 they are separated by **who reads them**, not by topic.
+
+### How to tell whether this mirror is current
+
+The published tests prove this repository's **internal** coherence. They cannot
+say anything about its **freshness**, and it is worth being blunt about why: they
+run here, and the source repositories are not here. A green suite means the
+mirror agrees with itself, never that it agrees with the system.
+
+That gap is not theoretical. A refresh in September 2026 found this README
+stating the opposite of the system on one point — that closing an escalation
+which produced work always needs a treating ticket opened first, written before
+`--on-site` existed — and it had been wrong for six weeks. Nothing was going to
+catch it, because nothing was looking.
+
+So the mirror carries a manifest. [`MIRROR.json`](MIRROR.json) records, for every
+mirrored file, a fingerprint of its content and the source commit it was taken
+from. From a machine that has both checkouts:
+
+```bash
+node scripts/mirror.mjs check
+```
+
+It prints one line per gap and exits non-zero if there is any:
+
+| | |
+|---|---|
+| `DÉRIVÉ` | the source moved since extraction — the mirror is stale here |
+| `NON-MIRRORÉ` | tracked upstream, never extracted — the mirror has a hole |
+| `MIROIR-MODIFIÉ` | the mirrored file was edited without regenerating the manifest |
+| `DISPARU-AMONT` | mirrored here, gone from the source |
+
+Fingerprints are taken on LF-normalized content, so a Windows checkout on one
+side and a Linux one on the other do not report phantom drift.
+
+The check also prints, on every run including a clean one, **what it does not
+cover** — `specs/`, the live backlog data, the sampled `memory/`. A boundary
+nobody re-reads turns back into a blind spot, which is the failure this whole
+section exists to name. After refreshing files, `node scripts/mirror.mjs write`
+regenerates the manifest.
+
+Paths default to `$HOME/.claude` and `$HOME/backlog-cli`; pass
+`--claude-config <path>` or `--backlog-cli <path>` to point elsewhere.
 
 ## Scar tissue (incidents that shaped the design)
 
@@ -1471,18 +1529,23 @@ views being generated instead of maintained.
 git clone https://github.com/giboulz/backlog-as-data
 cd backlog-as-data/backlog-cli
 npm ci                         # ci, not install — see below
-npm test                       # 376 tests; the model is not taken on trust
+npm test                       # 389 tests; the model is not taken on trust
 npm run backlog:build          # → dist-backlog/backlog.mjs
 ```
 
 The bundle is self-contained (esbuild, `zod` inlined, no runtime dependency).
 **Use `npm ci`.** The lockfile is published for a reason: `zod` is a caret
 dependency, and `npm install` resolving it forward changes the bundle by nearly
-200 KB. With the lockfile honoured, the artifact you build is **byte-for-byte
-identical to the one running on the author's machine** — 676,831 bytes, verified
-by `cmp` at the time of this snapshot. That guarantee is why the bundle itself is
-not published: you can produce it, from the source you just read, rather than
-trust a blob.
+200 KB. With the lockfile honoured you rebuild the same CLI from the source you
+just read, rather than trusting a blob — which is why `dist-backlog/` is not
+published.
+
+⚠️ **Same behaviour, not the same bytes.** esbuild writes the path at which it
+resolved each dependency into the output, as a comment. A build from a plain
+checkout and the copy `claude-config` tracks at `tools/backlog/backlog.mjs`
+therefore differ by those strings alone — 677,767 against 679,189 at this
+snapshot, about 1.4 KB, all of it inside comments. Compare behaviour with
+`npm test`, not bytes with `cmp`.
 
 One honest note on `npm test`: on a cold first run under Windows, one git-backed
 test can exceed its 5-second timeout while `git init` warms up in a temp
