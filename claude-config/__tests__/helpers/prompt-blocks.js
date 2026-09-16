@@ -9,8 +9,15 @@
 // `extractBetween`.
 //
 // Pourquoi un module plutôt qu'un copier-coller (trouvé en revue) : ce module
-// sert désormais TROIS dispositifs distincts, chacun partagé par plusieurs
-// fichiers qui doivent rester d'accord entre eux :
+// sert désormais CINQ dispositifs distincts, chacun partagé par plusieurs
+// fichiers qui doivent rester d'accord entre eux. ⚠️ Ce compte, et la
+// nomenclature `(1)`…`(5)` qu'il ouvre, sont le REGISTRE d'accueil du module :
+// un futur ticket qui hésite à promouvoir son helper le lit ici. SKILL-94 a
+// ajouté `(4)` sans toucher au compte, SKILL-121 `(5)` : un registre faux de
+// deux unités dit à ce lecteur que son cas n'a pas sa place, et il en fait une
+// copie locale — la divergence silencieuse que ce module existe pour empêcher.
+// Tout ajout d'un dispositif met le compte à jour, ET la liste des cas
+// d'accueil qui ferme le point (3).
 // (1) `impl-templates-coherence.test.js` et `sdd-reviewer-wiring-coherence.test.js`
 //     contrôlent le MÊME dispositif (prompts d'appel `<!-- APPEL:* -->` et
 //     modes d'emploi `prompts/*.md`) selon la MÊME convention. Recopiés, ils
@@ -45,9 +52,15 @@
 //     constat que pour (1) et (2) : une découpe recopiée diverge en silence,
 //     et le seuil qui déclenche la promotion est le même (specs/skill-34.md).
 //
+// (4) `platir` (SKILL-94) — l'aplatissement des blancs AVANT une assertion de
+//     contenu, déclaré à son point de définition ci-dessous.
+// (5) `bashBlockContaining` (SKILL-121) — le bloc ```bash qui contient une
+//     aiguille, déclaré à son point de définition ci-dessous.
+//
 //     Un futur appelant qui ne touche à aucun bloc `APPEL:*` ni
 //     `prompts/*.md` a donc quand même sa place ici s'il partage la découpe
-//     par ancres de (2), OU le découpage par en-tête de section de (3).
+//     par ancres de (2), le découpage par en-tête de section de (3), la
+//     préparation d'opérande de (4), OU la délimitation par fences de (5).
 //
 // ⚠️ Troisième exemplaire connu, DÉLIBÉRÉMENT laissé en place :
 // `findDeclared()` dans `__tests__/commands-shape-coherence.test.js` (F3). Ce
@@ -225,12 +238,61 @@ export function extractSection(raw, headingRe) {
   return out.join('\n');
 }
 
+// (5) `bashBlockContaining` (SKILL-121) — CINQUIÈME dispositif : le bloc
+// ```bash qui CONTIENT une aiguille donnée, quand les ancres de section
+// borneraient trop large (la prose de tolérance vit AVANT l'appel du script,
+// donc une tranche démarrant à l'aiguille la manquerait). Ni (2) ni (3) : la
+// délimitation ne part pas d'ancres fournies par l'appelant, elle se déduit des
+// fences qui entourent l'aiguille.
+//
+// Promu depuis `__tests__/sdd-push-wiring-coherence.test.js` (SKILL-55), où il
+// était local et non exporté, le jour où `telemetry-autostart-coherence.test.js`
+// (SKILL-121) en a eu besoin pour la MÊME convention de câblage best-effort dans
+// `commands/send.md` — même garde `[ -f "$TOOL" ]`, même `|| true`. Le recopier
+// aurait produit une copie homonyme divergente, exactement ce que la politique
+// de specs/skill-88.md proscrit, et le seuil de promotion de specs/skill-34.md
+// est atteint dès le second appelant pour un helper qui porte DÉJÀ un finding de
+// gate (n° 8, ci-dessous).
+//
+// ⚠️ Finding de gate SKILL-55 n° 8, CONSERVÉ mot pour mot à la promotion :
+// `lastIndexOf('```bash', at)` trouve la fence OUVRANTE la plus proche AVANT
+// l'aiguille, et `indexOf('```', …)` la fence FERMANTE la plus proche après
+// cette ouverture — mais rien ne garantit que l'aiguille tombe ENTRE les deux.
+// Si l'aiguille cesse un jour d'être dans un bloc ```bash (fence renommée en
+// ```sh, appel déplacé en prose), la fonction remonterait silencieusement le
+// bloc `bash` VOISIN et validerait un câblage disparu. La garde ci-dessous exige
+// que l'aiguille soit STRICTEMENT contenue dans le bloc rendu — sinon `null`,
+// traduit en échec explicite par l'appelant (même convention que
+// `extractBlockAfterMarker` et `extractBetween` : JAMAIS une chaîne vide).
+export function bashBlockContaining(raw, needle) {
+  const at = raw.indexOf(needle);
+  if (at === -1) return null;
+  const openTag = '```bash';
+  const open = raw.lastIndexOf(openTag, at);
+  if (open === -1) return null;
+  const bodyStart = open + openTag.length;
+  const close = raw.indexOf('```', bodyStart);
+  if (close === -1) return null;
+  if (at < bodyStart || at >= close) return null; // l'aiguille n'est PAS dans ce bloc
+  return raw.slice(bodyStart, close);
+}
+
+// Échappe un texte littéral pour l'utiliser comme RegExp exacte. PROMU au
+// troisième appelant réel (`echapper` de `decoupe-fichier-coherence.test.js`,
+// puis `echapperPourRegExp` de `helpers/bandeau-supersession.js`, SKILL-131) —
+// avant cette promotion, les trois copies indépendantes du même échappement
+// étaient exactement le défaut que ce dépôt promeut ailleurs (seuil du
+// DEUXIÈME appelant réel, en-tête de `helpers/bandeau-amendement.js`).
+export function echapperPourRegExp(texte) {
+  return texte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // Un titre de section est cherché EN DÉBUT DE LIGNE et doit être suivi d'un
 // blanc ou d'une fin de ligne. ⚠️ Un `includes` (ou un `startsWith` nu) rendrait
 // l'assertion « `## Étape 0` est présent » trivialement vraie dès que
 // `## Étape 0.1` existe — `## Étape 0` en est un préfixe.
 export function hasSectionHeading(raw, heading) {
-  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = echapperPourRegExp(heading);
   return new RegExp(`^${escaped}(\\s|$)`, 'm').test(raw);
 }
 

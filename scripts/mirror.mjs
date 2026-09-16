@@ -50,7 +50,6 @@ const SOURCES = [
     defaultPath: path.join(os.homedir(), '.claude'),
     flag: '--claude-config',
     horsPerimetre: [
-      ['specs', 'historique de spécification interne — non publié'],
       ['memory', 'échantillonné : trois fichiers d’exemple, pas la mémoire privée'],
       ['backlog.json', 'donnée de backlog vivante, pas du livrable'],
       ['epics.json', 'donnée de backlog vivante, pas du livrable'],

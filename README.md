@@ -1112,7 +1112,21 @@ run**. It is not a test of the CLI but a test a *host* repository owns — it re
 [`reading/`](reading/) holds English translations of part of the system, made for
 reading, with a table stating how stale each one is. [`examples/`](examples/)
 holds five real tickets taken unedited from the system's own backlog, plus the
-synthetic pair this README walks through.
+synthetic pair this README walks through — a curated entry point, not the
+archive.
+
+The archive itself is now published too, at
+[`claude-config/specs/`](claude-config/specs/): 135 ticket specs, the generated
+`backlog.md` view beside them. It was held back at first as one person's pile of
+decisions, which it is. It is here because the guards need it — a third of the
+coherence tests assert that a skill and the ticket which introduced one of its
+clauses still say the same thing, and without the tickets those assertions are
+not weakened, they are **absent**. One of them sweeps every `specs/*.md` looking
+for a malformed escalation heading, and its own comment says why: it is the only
+thing that would catch a case deposited tomorrow. On a curated subset it would
+pass while sweeping nothing, which is the manufactured evidence this repository
+complains about elsewhere. Publishing half would have been worse than publishing
+none.
 
 ### What is deliberately not here
 
@@ -1137,9 +1151,9 @@ a plain checkout differ by those strings alone — about 1.4 KB, entirely inside
 comments. Compare behaviour, not `cmp`.
 
 The **metrics corpus** written by `tools/review-log/`:
-the code is here, the data repository is private. And the system's **own 135
-tickets**: five representative ones are in `examples/`, which is the useful part
-without being an archive of one person's decisions.
+the code is here, the data repository is private. And the **live backlog data** —
+`backlog.json`, `epics.json` — which is state, not a deliverable: the tickets it
+indexes are published as their specs, in `claude-config/specs/`.
 
 The split between `prompts/` and `steps/` is the one described in
 [The skill became a program](#the-skill-became-a-program-and-it-has-a-size-budget):
@@ -1646,24 +1660,24 @@ purpose: each step is something you should look at before it is in your harness.
    These 35 files are the honest way to find out whether your copy is coherent —
    they assert the size ceilings, the agent-def coherence, the reviewer spawn
    shapes, the escalation wiring. Run against this repository as published, they
-   give **1,491 passing and 22 failing, in 12 files**, and the failures have
-   exactly two causes, both of them consequences of what is deliberately not
-   published:
+   give **1,623 passing and 2 failing, in a single file**.
 
-   - **Tests that read the system's own `specs/*.md`.** Twenty-one of the
-     twenty-two. They assert coherence between a skill and the ticket that
-     introduced a clause — `specs/skill-55.md`, `specs/skill-66.md` and so on.
-     Only five representative tickets are published, in `examples/`. These
-     assertions are **not portable by nature**: they will fail on your machine
-     too, because they are about this author's archive, not about your copy.
-   - **`backlog-bundle-coherence.test.js`**, which asserts that the executing
-     bundle is byte-identical to the committed one. It looks for
-     `tools/backlog/backlog.mjs`, which is not published — see
-     [What is deliberately not here](#what-is-deliberately-not-here). Once you
-     have run step 1, this one has something to compare and passes.
+   Those two are worth reading rather than skipping, because they show the one
+   thing a mirror cannot do in pieces.
+   `commands-shape-coherence.test.js` forbids dangling references to test files
+   that were renamed. Upstream it carries an exemption for `specs/skill-136.md` —
+   the ticket that *describes* that very guard, and which spells the old names in
+   the course of describing them. The copy published here predates the exemption,
+   so it flags a spec it should ignore.
 
-   So: a green run is not the target. **The 23 fully-passing files are**, and any
-   failure outside those two causes is a real problem with your copy.
+   Refreshing that one file makes it worse, not better: at its current version it
+   also asserts against `commands/suivi.md` and `prompts/escalade.md`, which this
+   snapshot never extracted, and the count goes from 2 failures to 18. A mirror is
+   coherent as a whole or not at all — which is the argument for
+   [checking its freshness with the manifest](#how-to-tell-whether-this-mirror-is-current)
+   rather than by reading it.
+
+   So: any failure outside that one file is a real problem with your copy.
 
 9. **On Windows, copy `claude-config/.gitattributes` too.** Every line in it is a
    real incident: a CRLF `.mjs` makes Vitest report a false `SyntaxError`, and a
