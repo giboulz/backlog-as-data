@@ -26,7 +26,13 @@ résolue par `preflight resolve` (§ Étape 1) — jamais présumée égale au d
 session ; `<RACINE_SESSION>` la valeur de `--session-root`, distincte de la cible et
 jamais confondue avec elle ; `<TICKET-ID>`
 l'id d'un ticket **du lot**, celui qui **porte** l'escalade ; `<TICKET_TRAITANT>`
-l'id du ticket qui **traite** une escalade, souvent hors du lot ; `<TAG_ESCALADE>`
+l'id du ticket qui **traite** une escalade, souvent hors du lot — n'a de valeur que
+dans le régime **nominal** (`--by`, § Étape 4) : le régime sur place (`--on-site`)
+n'ouvre aucun ticket traitant, ce trou n'y existe pas ; `<LOCUS_AMENDEMENT>` le
+fichier et la section où le bandeau d'amendement (ou la clause corrigée) a été
+posé pour le régime sur place — souvent la spec du ticket porteur elle-même
+(§ Étape 4), mais pas nécessairement ; symétrique de `<TICKET_TRAITANT>`, n'a de
+valeur que dans le régime **sur place** (`--on-site`) ; `<TAG_ESCALADE>`
 le tag de grammaire d'une escalade (`E1` ou `E3`, avec son `(finding N)`) ;
 `<MODELE>`, `<EFFORT>` et `<REVUE>` les trois valeurs du triplet ;
 `<DATE_DU_JOUR>` la date du jour au format AAAA-MM-JJ ; `<NOUVEL_ID>` et
@@ -239,6 +245,22 @@ escalade grave un marqueur dans une spec, c'est une mutation comme les autres.
 | (e) escalade **déjà close** (visible en `escalations --all`) | **ne rien faire** : ne pas re-fermer, ne pas ré-écrire son marqueur |
 | tout régime où l'arbitrage produit du **travail** (le cas fréquent en (b), parfois en (a)/(c)) | **en plus** : le **ticket traitant** ouvert (ci-dessous), son id connu, **avant** le `close` — même contrainte d'ordre qu'en (d) : l'outil grave `--by` verbatim sans validation, un id pas encore attribué grave un ticket qui n'existe pas |
 
+Son pendant, **exclusif de la ligne précédente** — l'arbitrage n'est jamais les
+deux à la fois : tout régime où l'arbitrage est traité **sur place** — un bandeau
+d'amendement posé dans la spec, une clause corrigée — n'ouvre **aucun** ticket
+traitant, même si poser ce bandeau est lui-même du travail. C'est justement ce qui
+distingue les deux lignes : la précédente vise le travail qui exige un ticket
+**ailleurs**, celle-ci le travail fait **ici même**, dans la spec, **avant** le
+`close` — même contrainte d'ordre qu'en (d) et pour le ticket traitant : le
+marqueur `→ Traitée sur place` atteste que ce travail est fait, ne le grave pas
+avant de l'avoir réellement posé. `--on-site` remplace `--by` dans l'appel de
+fermeture. Ce pendant ne dispense d'aucune autre exigence du tableau ci-dessus :
+le régime sur place reste soumis au diagnostic de méthode de (a)/(b)/(c) et, si ce
+diagnostic vaut `aucun`, au ticket `SKILL-NN` de (d) — deux exigences indépendantes
+de l'absence de ticket traitant, qui peuvent s'appliquer dans la même passe. Ce
+n'est **pas** un sixième régime du tableau ci-dessus : un `(f)` ferait croire qu'un
+régime sur place dispense du diagnostic de méthode, ce qui n'est pas le cas.
+
 En (a), (b) et (c), si la ligne manque, **ne la fabrique pas** : demande-la par le
 format de l'Étape 3, écris ce que l'utilisateur tranche, puis ferme.
 
@@ -251,12 +273,21 @@ verbe :
 cd "<RACINE_CIBLE>" && node "$HOME/.claude/tools/backlog/backlog.mjs" escalations close "<TICKET-ID>" --by "<TICKET_TRAITANT>" --date "<DATE_DU_JOUR>" --which "<TAG_ESCALADE>"
 ```
 
+Régime sur place — aucun ticket traitant, l'arbitrage est fait ici même
+(specs/skill-133.md, § D1) :
+
+```bash
+cd "<RACINE_CIBLE>" && node "$HOME/.claude/tools/backlog/backlog.mjs" escalations close "<TICKET-ID>" --on-site --date "<DATE_DU_JOUR>" --which "<TAG_ESCALADE>"
+```
+
 ⛔ **Le positionnel et `--by` ne sont pas la même valeur.** Le positionnel est le
 ticket **porteur** de l'escalade — il est dans le lot. `<TICKET_TRAITANT>` est celui
 qui la **traite**, souvent le ticket **suivant**, donc souvent hors lot. L'outil
 grave `--by` **verbatim** dans le marqueur `→ Traitée par …` sans rien valider :
 lui passer le porteur par réflexe rend un ticket « traité par lui-même », en exit 0,
-et perd la seule traçabilité que ce marqueur existe pour porter.
+et perd la seule traçabilité que ce marqueur existe pour porter. Sans ticket
+traitant — l'arbitrage traité sur place —, la sortie n'est **pas** de repasser le
+porteur : c'est `--on-site`, ci-dessus.
 
 `--which` est **requis** dès qu'un ticket porte plus d'une escalade — sans lui la
 cible est ambiguë. ⚠️ Sa valeur n'est **pas** la ligne qu'affiche `escalations` :
@@ -527,6 +558,24 @@ vocabulaires et la doctrine « quand choisir `deep` » vivent chez `/backlog` ;
 l'échelle de choix du modèle, dans `rules/maturation.md`. Ce skill n'en pose pas de
 seconde copie.
 
+Avant d'appeler l'outil, **relis le § Portée que l'Étape 5 vient d'écrire** : s'il
+satisfait le critère « doc-only » de `commands/backlog.md`, § Étape 1 (« Quand
+choisir `none` ») — c'est là qu'il vit, pas ici —, **propose** `review none` dans
+la ligne `Triplet` du récap, avec son motif. Même format que l'Étape 5.5 : tu lis
+les signaux, tu proposes le cas dans le récap, l'utilisateur peut override. ⛔
+Aucune copie du critère ici : ni les trois conditions, ni l'exclusion — même
+interdiction que celle que cette étape s'applique déjà pour « quand choisir
+`deep` ».
+
+⚠️ **La proposition écrite en continuation détermine `<REVUE>`, elle ne s'y
+ajoute pas.** La ligne `Triplet` et l'appel `mature … --review "<REVUE>"` de ce
+même § Étape 6 partagent le même trou `<REVUE>` : quand la proposition `none`
+est affichée et n'est pas overridée par la réponse au § Récap, `<REVUE>` **vaut**
+`none` — au même titre que les deux autres variantes de la même ligne (« aucun
+appel », « STOP ») remplacent la valeur plutôt que de la compléter. `<REVUE>`
+n'est jamais indéterminé : c'est soit la valeur déjà connue avant la proposition,
+soit la valeur proposée si elle tient et n'est pas overridée.
+
 ### Régime de re-maturation — indexé sur le STATUT, pas sur le triplet
 
 La promotion de statut, dont le § Récap dit ce qu'elle vaut, n'est **pas** le
@@ -537,10 +586,10 @@ triplet, et un `maturing` d'origine peut aussi bien ne pas en porter.
 
 | Statut | Ce que fait l'Étape 6 |
 |---|---|
-| `maturing` | **appeler `mature`** — c'est la maturation nominale, qu'un triplet préexiste ou non |
-| `todo` · `wip` · `merged` · `shipped`, **et** triplet à changer | **appeler `mature`** — le triplet est de la donnée, on le corrige ; le statut, lui, ne bougera pas |
-| `todo` · `wip` · `merged` · `shipped`, **et** triplet identique | **ne pas appeler `mature`**, et le dire dans le récap — l'appel **réécrirait `matured`** à la date du jour, effaçant la date à laquelle le triplet a réellement été décidé |
-| `parked` · `wont` | **stopper** et le dire : l'outil refuse (`exec: interdit pour le statut « … »`), l'invariant `exec` n'admettant le triplet que sur `todo`/`wip`/`merged`, et optionnellement `shipped`. Ces deux statuts sont un **engagement**, pas une étape de cycle : un ticket parqué se dé-parque (`set status=maturing`) avant d'être maturé, il ne se mature pas en place |
+| `maturing` | **appeler `mature`** — c'est la maturation nominale, qu'un triplet préexiste ou non. La proposition `none` est **faite** si le critère tient — c'est le cas nominal |
+| `todo` · `wip` · `merged` · `shipped`, **et** triplet à changer | **appeler `mature`** — le triplet est de la donnée, on le corrige ; le statut, lui, ne bougera pas. La proposition `none` est **faite** : l'appel a lieu, le triplet est de la donnée qu'on corrige |
+| `todo` · `wip` · `merged` · `shipped`, **et** triplet identique | **ne pas appeler `mature`**, et le dire dans le récap — l'appel **réécrirait `matured`** à la date du jour, effaçant la date à laquelle le triplet a réellement été décidé. **Aucune proposition** `none` : il n'y a pas d'appel `mature` à informer, et la ligne `Triplet` porte déjà sa variante « aucun appel » |
+| `parked` · `wont` | **stopper** et le dire : l'outil refuse (`exec: interdit pour le statut « … »`), l'invariant `exec` n'admettant le triplet que sur `todo`/`wip`/`merged`, et optionnellement `shipped`. Ces deux statuts sont un **engagement**, pas une étape de cycle : un ticket parqué se dé-parque (`set status=maturing`) avant d'être maturé, il ne se mature pas en place. **Aucune proposition** `none` : le régime est un STOP, la ligne `Triplet` porte déjà sa variante |
 
 ---
 
@@ -577,7 +626,7 @@ Maturation du lot :
   Lot        : <TICKET-ID> « … »   (maturing)
                … une ligne par id résolu
   Escalades  : <TICKET-ID> · <TAG_ESCALADE> → ce que l'utilisateur a tranché
-               traitée par : <TICKET_TRAITANT>
+               traitée par : <TICKET_TRAITANT>   | traitée sur place : <LOCUS_AMENDEMENT>
                hors lot, signalées et NON traitées : …
   Ouverture  : <NOUVEL_ID> « <TITRE_TICKET> » dans <DEPOT_OUVERTURE>   (régime (d))
                <NOUVEL_ID_TRAITANT> « <TITRE_TICKET_TRAITANT> » dans <DEPOT_OUVERTURE>   (ticket traitant)
@@ -589,6 +638,7 @@ Maturation du lot :
   Triplet    : <TICKET-ID> → model <MODELE> · effort <EFFORT> · review <REVUE>
                | ⚠️ aucun appel — triplet déjà posé et inchangé
                | ⛔ STOP — statut <parked|wont> : engagement, pas maturable en l'état
+               | ⚠️ proposition `none` — § Portée doc-only : <les fichiers qui la satisfont>
                (voir le régime de l'Étape 6)
 
 Procéder ? (oui / non — défaut oui)

@@ -56,8 +56,9 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
   render-md                     régénère specs/backlog.md (vue lisible)
   epic <new|set|start|abandon|epic-snapshot> …   pilotage des épics (specs/epics/)
   escalations [--all]           liste les escalades E1/E3 (D10) ouvertes ; --all inclut les closes
-  escalations close <ID> --by <ID> --date <YYYY-MM-DD> [--which <tag>]
-                                marque une escalade traitée (insère le marqueur, rien d'autre)
+  escalations close <ID> (--by <ID> | --on-site) --date <YYYY-MM-DD> [--which <tag>]
+                                marque une escalade traitée (insère le marqueur, rien d'autre) ;
+                                --on-site s'exclut de --by : régime sur place, sans ticket traitant
   hook <start <ID>|merge|ship>  cycle auto (posé par /sdd-run-ticket, /send, /deploy)
   self-update                   réinstalle le bundle dans ~/.claude/tools/backlog/
   help                          ce rappel

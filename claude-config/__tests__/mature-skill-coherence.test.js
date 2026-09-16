@@ -21,6 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
+import { estBandeauDe, texteBandeau } from './helpers/bandeau-supersession.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -28,6 +29,7 @@ const REPO_ROOT = path.join(__dirname, '..');
 const MATURE_FILE = 'commands/mature.md';
 const SDD_FILE = 'commands/sdd-run-ticket.md';
 const REGLE_FILE = 'rules/maturation.md';
+const BACKLOG_FILE = 'commands/backlog.md';
 
 // Lecture TOLÉRANTE à l'absence (rend `null`) : c'est le cas 1 ci-dessous qui doit
 // rougir en NOMMANT le fichier manquant, pas la phase de collecte de vitest qui
@@ -59,11 +61,33 @@ function section(raw, titre) {
   return lignes.slice(debut, fin).join('\n');
 }
 
-function sectionOuEchec(raw, titre) {
+function sectionOuEchec(raw, titre, nomFichier = MATURE_FILE) {
   const s = section(raw, titre);
-  expect(s, `${MATURE_FILE} : aucune section \`## …${titre}…\` — la structure de D2 ` +
+  expect(s, `${nomFichier} : aucune section \`## …${titre}…\` — la structure de D2 ` +
     `n'est pas une suggestion, le § Tests s'y ancre.`).not.toBeNull();
   return s;
+}
+
+// Extraction dédiée au format « liste de puces contiguës » de
+// `commands/backlog.md` § Étape 1 — même fonction que
+// `extractBulletContaining` de `__tests__/backlog-skill-msys-coherence.test.js`
+// (non partagée entre les deux fichiers, pas de module commun à ce jour) : on
+// repère la ligne de tête de la puce qui contient `needle` (une ligne
+// commençant par `- `), puis on capture jusqu'à la ligne suivante qui
+// commence elle-même par `- ` (puce suivante) ou une ligne vide (fin de
+// liste) — jamais au-delà.
+function extractBulletContaining(text, needle) {
+  const lines = text.split('\n');
+  const startIdx = lines.findIndex((l) => l.includes(needle));
+  if (startIdx === -1) return null;
+  let bulletStart = startIdx;
+  while (bulletStart > 0 && !/^-\s/.test(lines[bulletStart])) bulletStart--;
+  if (!/^-\s/.test(lines[bulletStart])) return null;
+  let bulletEnd = bulletStart + 1;
+  while (bulletEnd < lines.length && !/^-\s/.test(lines[bulletEnd]) && lines[bulletEnd].trim() !== '') {
+    bulletEnd++;
+  }
+  return lines.slice(bulletStart, bulletEnd).join('\n');
 }
 
 describe('MAT1 (SKILL-98, D2) — le skill /mature existe', () => {
@@ -1856,10 +1880,13 @@ describe('MAT43 (SKILL-101, § Tests 9) — le bandeau de supersession est posé
   // ⚠️ Mutation-témoin : retirer un des deux bandeaux → rouge.
   it(`${SKILL99_FILE} porte DEUX bandeaux « Supersédé par SKILL-101 » — un par section supersédée`, () => {
     const raw = lireOuVide(SKILL99_FILE);
-    const occurrences = raw.match(/Supersédé par SKILL-101/g) ?? [];
+    // Comptage par découpe sur le texte littéral — pas une regex — pour ne
+    // pas réintroduire un motif local que le helper est censé être seul à
+    // porter (§ Tests, Volet B, cas 4).
+    const nbOccurrences = raw.split(texteBandeau('SKILL-101')).length - 1;
     expect(
-      occurrences.length,
-      `${SKILL99_FILE} : ${occurrences.length} bandeau(x) « Supersédé par ` +
+      nbOccurrences,
+      `${SKILL99_FILE} : ${nbOccurrences} bandeau(x) « Supersédé par ` +
         `SKILL-101 » trouvé(s), deux attendus — un pour la table de dosage (D1), ` +
         `un pour le régime de spawn (D2). Sans les deux, une des deux sections ` +
         `supersédées reste présentée comme un contrat toujours vivant.`
@@ -1872,11 +1899,11 @@ describe('MAT43 (SKILL-101, § Tests 9) — le bandeau de supersession est posé
     const raw = lireOuVide(SKILL99_FILE);
     const lignesBandeau = raw
       .split('\n')
-      .filter((l) => l.includes('Supersédé par SKILL-101'));
+      .filter((l) => l.includes(texteBandeau('SKILL-101')));
     expect(lignesBandeau.length).toBeGreaterThan(0);
     for (const ligne of lignesBandeau) {
       expect(
-        /^>\s*⚠️\s*\*\*Supersédé par SKILL-101\*\*/.test(ligne.trim()),
+        estBandeauDe(ligne.trim(), 'SKILL-101'),
         `${SKILL99_FILE} : la ligne ${JSON.stringify(ligne)} n'est pas de la ` +
           `forme blockquote attendue « > ⚠️ **Supersédé par SKILL-101** ».`
       ).toBe(true);
@@ -1896,10 +1923,10 @@ describe('MAT43 (SKILL-101, § Tests 9) — le bandeau de supersession est posé
   it(`${SKILL99_FILE} : le bandeau du spawn est ATTACHÉ à la puce « Le spawn », celui du dosage à son paragraphe`, () => {
     const lignes = lireOuVide(SKILL99_FILE).split('\n');
     const iSpawnBandeau = lignes.findIndex((l) =>
-      l.includes('Supersédé par SKILL-101') && l.includes('régime de spawn')
+      l.includes(texteBandeau('SKILL-101')) && l.includes('régime de spawn')
     );
     const iDosageBandeau = lignes.findIndex((l) =>
-      l.includes('Supersédé par SKILL-101') && l.includes('table de dosage')
+      l.includes(texteBandeau('SKILL-101')) && l.includes('table de dosage')
     );
     expect(iSpawnBandeau, `${SKILL99_FILE} : bandeau du spawn introuvable.`).toBeGreaterThan(-1);
     expect(iDosageBandeau, `${SKILL99_FILE} : bandeau du dosage introuvable.`).toBeGreaterThan(-1);
@@ -1924,5 +1951,638 @@ describe('MAT43 (SKILL-101, § Tests 9) — le bandeau de supersession est posé
         `lignes vides) n'est pas le paragraphe « **Dosage à 4 cas … » qu'il est ` +
         `censé superséder — il pourrait être détaché de sa section.`
     ).toMatch(/^\*\*Dosage à 4 cas/);
+  });
+});
+
+// Familles MAT44 à MAT47 — SKILL-124 (specs/skill-124.md, § Tests, cas 1 à 4).
+//
+// ⚠️ Deux de ces familles assertent sur `commands/backlog.md`, un fichier qui
+// n'est pas `/mature`. C'est délibéré et ce n'est pas neuf : `MAT31` asserte déjà
+// sur `rules/maturation.md`, pour la même raison — un renvoi et sa cible ne se
+// testent pas séparément, sinon le pointeur survit à la disparition du texte
+// pointé.
+
+describe('MAT44 (SKILL-124, § Tests 1) — le critère « doc-only » existe chez /backlog (D1)', () => {
+  const etape1 = () => sectionOuEchec(lireOuVide(BACKLOG_FILE), 'Étape 1', BACKLOG_FILE);
+
+  // ⚠️ Mutation-témoin : retirer la puce « Quand choisir `none` » → rouge sur
+  // les trois `it()` de cette famille (même raison que MAT9/MAT37 : une
+  // assertion unique en laisserait disparaître deux sans rougir).
+  it(`${BACKLOG_FILE} § Étape 1 porte une puce « Quand choisir \`none\` »`, () => {
+    const s = etape1();
+    expect(
+      /Quand choisir `none`/.test(s),
+      `${BACKLOG_FILE} § Étape 1 ne porte aucune puce « Quand choisir \`none\` » ` +
+        `— le critère doc-only de SKILL-124 (D1) n'y est pas écrit.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : garder la puce en supprimant sa phrase d'exclusion →
+  // rouge sur cette assertion et la suivante seulement (c'est précisément le
+  // défaut qu'on veut voir : un critère jugé par extension).
+  it(`${BACKLOG_FILE} § Étape 1 porte la locution « livrable exécutable » (ancre de l'exclusion)`, () => {
+    const s = etape1();
+    expect(
+      s.includes('livrable exécutable'),
+      `${BACKLOG_FILE} § Étape 1 ne porte pas la locution « livrable exécutable » ` +
+        `— l'exclusion de la condition 2 (D1) n'est pas ancrée.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Bornée à la PUCE elle-même (pas à la section entière) : `commands/` et
+  // `rules/` apparaissent tous deux ailleurs dans la section « Étape 1 » pour
+  // d'autres raisons (renvoi `commands/sdd-run-ticket.md` de cette même puce,
+  // et puce « Choix du modèle » qui nomme `rules/maturation.md`) — une
+  // assertion sur la section entière resterait verte même si l'énumération
+  // du cas fondateur disparaissait de la puce (finding de revue SKILL-124).
+  it(`${BACKLOG_FILE} § Étape 1 nomme au moins deux dossiers du cas fondateur et CLAUDE.md`, () => {
+    const puce = extractBulletContaining(etape1(), 'Quand choisir `none`');
+    expect(
+      puce,
+      `${BACKLOG_FILE} § Étape 1 : aucune puce « Quand choisir \`none\` » à borner.`
+    ).not.toBeNull();
+    const dossiers = ['commands/', 'prompts/', 'steps/', 'rules/'];
+    const nommes = dossiers.filter((d) => puce.includes(d));
+    expect(
+      nommes.length,
+      `${BACKLOG_FILE} § Étape 1, puce « Quand choisir \`none\` » : ne nomme que ` +
+        `${nommes.length} dossier(s) du cas fondateur (${dossiers.join(', ')}) — au ` +
+        `moins deux attendus.`
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      puce.includes('CLAUDE.md'),
+      `${BACKLOG_FILE} § Étape 1, puce « Quand choisir \`none\` » : ne nomme pas ` +
+        `CLAUDE.md — le cas fondateur de l'exclusion (D1) n'est pas complet.`
+    ).toBe(true);
+  });
+});
+
+describe('MAT45 (SKILL-124, § Tests 2) — /mature propose et renvoie, sans recopier (D2)', () => {
+  const etape6 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 6 — Poser le triplet');
+
+  // ⚠️ Mutation-témoin : retirer `propose`/`override` → rouge.
+  it(`${MATURE_FILE} § Étape 6 porte le format « propose … override » de l'Étape 5.5`, () => {
+    const s = etape6();
+    expect(/propose/i.test(s), `${MATURE_FILE} § Étape 6 ne contient pas « propose ».`).toBe(true);
+    expect(/override/i.test(s), `${MATURE_FILE} § Étape 6 ne contient pas « override ».`).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer le renvoi `commands/backlog.md` en laissant la
+  // proposition → rouge (pointeur mort).
+  it(`${MATURE_FILE} § Étape 6 renvoie à ${BACKLOG_FILE} pour le critère`, () => {
+    const s = etape6();
+    expect(
+      s.includes(BACKLOG_FILE),
+      `${MATURE_FILE} § Étape 6 ne nomme pas ${BACKLOG_FILE} — le renvoi au ` +
+        `critère doc-only (D1) est absent.`
+    ).toBe(true);
+  });
+
+  it(`${MATURE_FILE} § Étape 6 nomme \`none\` et le § Portée — la proposition a un objet`, () => {
+    const s = etape6();
+    expect(/`none`/.test(s), `${MATURE_FILE} § Étape 6 ne nomme pas \`none\`.`).toBe(true);
+    expect(/§ Portée/.test(s), `${MATURE_FILE} § Étape 6 ne nomme pas « § Portée ».`).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : recopier la phrase d'exclusion de backlog.md dans
+  // l'Étape 6 → rouge. C'est la même interdiction que celle que l'Étape 6
+  // s'applique déjà pour « quand choisir `deep` ».
+  it(`${MATURE_FILE} § Étape 6 NE recopie PAS la locution « livrable exécutable »`, () => {
+    const s = etape6();
+    expect(
+      s.includes('livrable exécutable'),
+      `${MATURE_FILE} § Étape 6 recopie la locution « livrable exécutable » — ` +
+        `c'est une seconde copie du critère que D2 interdit explicitement.`
+    ).toBe(false);
+  });
+
+  // D2 interdit la copie « dans `commands/mature.md` » — le FICHIER entier,
+  // pas la seule section « Étape 6 » — et la Vérification 3 de la spec la
+  // mesure sur le fichier entier (`grep -c "livrable exécutable"
+  // commands/mature.md`, attendu 0). L'assertion ci-dessus, bornée à la
+  // section, laisserait passer une copie ajoutée ailleurs dans le fichier
+  // (§ Récap, Étape 5.5…) — celle-ci ferme ce trou (finding de revue SKILL-124).
+  // ⚠️ Mutation-témoin : ajouter la locution « livrable exécutable » ailleurs
+  // dans commands/mature.md (hors § Étape 6) → rouge ici, vert sur l'assertion
+  // ci-dessus.
+  it(`${MATURE_FILE} entier NE recopie PAS la locution « livrable exécutable » (Vérification 3)`, () => {
+    const raw = lireOuVide(MATURE_FILE);
+    expect(
+      raw.includes('livrable exécutable'),
+      `${MATURE_FILE} recopie la locution « livrable exécutable » quelque part ` +
+        `dans le fichier — la Vérification 3 de specs/skill-124.md attend 0 ` +
+        `occurrence.`
+    ).toBe(false);
+  });
+});
+
+describe('MAT46 (SKILL-124, § Tests 3) — le gabarit de récap porte la proposition et son MOTIF (D3)', () => {
+  // Bornée au BLOC DE GABARIT (le bloc clôturé par `Procéder ?`), pas à la
+  // section entière — la prose de la section nomme `none` par ailleurs et
+  // absorberait la disparition de la ligne.
+  const gabarit = () => {
+    const s = sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord');
+    const m = s.match(/```\n([\s\S]*?Procéder \?[\s\S]*?)\n```/);
+    expect(
+      m,
+      `${MATURE_FILE} § Récap avant effets de bord : aucun bloc de gabarit clôturé ` +
+        `par « Procéder ? » trouvé.`
+    ).not.toBeNull();
+    return m[1];
+  };
+
+  // Borne le bloc `Triplet` par un CRITÈRE (la ligne blanche qui sépare le
+  // dernier champ du gabarit de « Procéder ? »), pas par un nombre de lignes
+  // figé : le bloc réel grandit à chaque variante ajoutée (SKILL-124 en est la
+  // troisième) sans qu'aucun repère structurel ne bouge (finding de revue
+  // SKILL-124 — une fenêtre `+5` fige un compte qui n'a pas vocation à l'être).
+  function blocDepuisTriplet(lignes) {
+    const iTriplet = lignes.findIndex((l) => l.includes('Triplet'));
+    expect(iTriplet, `${MATURE_FILE} : le gabarit ne porte pas de ligne \`Triplet\`.`).toBeGreaterThan(-1);
+    let fin = iTriplet + 1;
+    while (fin < lignes.length && lignes[fin].trim() !== '') fin++;
+    return lignes.slice(iTriplet, fin).join('\n');
+  }
+
+  // ⚠️ Mutation-témoin : réduire la variante à `| none` sans motif → vert ici,
+  // rouge sur l'assertion suivante.
+  it('une ligne du gabarit réunit `Triplet` (ou sa continuation) et `none`', () => {
+    const g = gabarit();
+    const lignes = g.split('\n');
+    const blocTriplet = blocDepuisTriplet(lignes);
+    expect(
+      /`none`|\bnone\b/.test(blocTriplet),
+      `${MATURE_FILE} : le bloc \`Triplet\` du gabarit ne porte aucune variante ` +
+        `\`none\` — la proposition de SKILL-124 (D3) n'y est pas écrite.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : réduire la variante à `| none` sans motif → rouge.
+  it('cette même ligne porte un motif, ancré sur `Portée`', () => {
+    const g = gabarit();
+    const lignes = g.split('\n');
+    const blocTriplet = blocDepuisTriplet(lignes);
+    const ligneTriplet = blocTriplet.split('\n')[0];
+    const ligneNone = blocTriplet
+      .split('\n')
+      .find((l) => /\bnone\b/.test(l) && l !== ligneTriplet);
+    expect(
+      ligneNone,
+      `${MATURE_FILE} : aucune ligne dédiée à la variante \`none\` (distincte de ` +
+        `la ligne \`Triplet\` elle-même) dans le bloc — le motif n'a nulle part où ` +
+        `s'écrire.`
+    ).toBeDefined();
+    expect(
+      /Portée/.test(ligneNone ?? ''),
+      `${MATURE_FILE} : la ligne de la variante \`none\` (${JSON.stringify(ligneNone)}) ` +
+        `ne porte pas de motif ancré sur « Portée » — la valeur seule ne suffit pas.`
+    ).toBe(true);
+  });
+});
+
+describe('MAT47 (SKILL-124, § Tests 4) — les quatre régimes de l’Étape 6 sont couverts (D4)', () => {
+  const etape6 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 6 — Poser le triplet');
+
+  // Chaque régime tient sur une ligne de la table « Régime de re-maturation »
+  // (une ligne `| Statut | ... |` par régime). ⚠️ Chercher `/aucune proposition/i`
+  // sur la SECTION ENTIÈRE ne co-localise pas la clause avec le régime qu'elle
+  // vise : la locution apparaît deux fois (une par régime), et `triplet
+  // identique`/`parked`/`wont` préexistaient au ticket — un `it()` qui teste
+  // les deux motifs indépendamment sur toute la section reste vert tant qu'UNE
+  // SEULE des deux clauses subsiste, y compris celle de l'autre régime
+  // (finding de revue SKILL-124). On isole donc la ligne de table concernée et
+  // on exige les deux motifs SUR CETTE LIGNE.
+  function ligneDuRegime(motifRegime) {
+    const lignes = etape6().split('\n');
+    return lignes.find((l) => l.startsWith('|') && motifRegime.test(l));
+  }
+
+  // ⚠️ Mutation-témoin : retirer « Aucune proposition … » de la ligne « triplet
+  // identique » (en gardant celle de `parked`/`wont`) → rouge.
+  it(`${MATURE_FILE} § Étape 6, ligne « triplet identique » : dit explicitement qu'aucune proposition n'est faite`, () => {
+    const ligne = ligneDuRegime(/triplet identique/i);
+    expect(
+      ligne,
+      `${MATURE_FILE} § Étape 6 : aucune ligne de table ne nomme le régime ` +
+        `« triplet identique ».`
+    ).toBeDefined();
+    expect(
+      /aucune proposition/i.test(ligne ?? ''),
+      `${MATURE_FILE} § Étape 6 : la ligne du régime « triplet identique » ` +
+        `(${JSON.stringify(ligne)}) ne dit pas explicitement qu'aucune proposition ` +
+        `\`none\` n'est faite quand \`mature\` n'est pas appelé.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer « Aucune proposition … » de la ligne
+  // `parked`/`wont` (en gardant celle de « triplet identique ») → rouge.
+  it(`${MATURE_FILE} § Étape 6, ligne \`parked\`/\`wont\` : dit explicitement qu'aucune proposition n'est faite`, () => {
+    const ligne = ligneDuRegime(/parked/i);
+    expect(
+      ligne,
+      `${MATURE_FILE} § Étape 6 : aucune ligne de table ne nomme le régime ` +
+        `\`parked\`/\`wont\`.`
+    ).toBeDefined();
+    expect(
+      /aucune proposition/i.test(ligne ?? '') && /wont/i.test(ligne ?? ''),
+      `${MATURE_FILE} § Étape 6 : la ligne du régime \`parked\`/\`wont\` ` +
+        `(${JSON.stringify(ligne)}) ne dit pas explicitement qu'aucune proposition ` +
+        `\`none\` n'est faite sur ces statuts.`
+    ).toBe(true);
+  });
+});
+
+// Famille MAT48 — SKILL-130 (specs/skill-130.md, § Tests, cas 1 à 3).
+//
+// SKILL-124 a livré la condition 2 du critère doc-only avec un prédicat faux
+// (« lu par un agent … au cours d'un cycle ») qui excluait `specs/**` alors
+// même que la condition 1 venait de l'inclure : aucun ticket touchant une
+// spec n'était jamais doc-only. SKILL-130 corrige le prédicat pour qu'il
+// porte sur le RÔLE (mode d'emploi vs contrat), pas sur la lecture.
+
+const SKILL124_FILE = 'specs/skill-124.md';
+
+// Partagée entre MAT48 (§ Tests 1) et MAT48 (§ Tests 2) : les deux bornent la
+// même puce « Quand choisir `none` », une seule extraction évite deux
+// littéraux d'ancrage à tenir d'accord.
+const puce = () =>
+  extractBulletContaining(
+    sectionOuEchec(lireOuVide(BACKLOG_FILE), 'Étape 1', BACKLOG_FILE),
+    'Quand choisir `none`'
+  );
+
+describe('MAT48 (SKILL-130, § Tests 1) — la condition 2 porte sur le RÔLE (D1)', () => {
+  // ⚠️ Mutation-témoin : retirer la formulation de rôle en laissant le reste
+  // → rouge sur cette assertion, la seconde restant verte.
+  it(`${BACKLOG_FILE}, puce « Quand choisir \`none\` » : la condition 2 porte « comme mode d'emploi » ou « prescrit une conduite »`, () => {
+    const p = puce();
+    expect(p, `${BACKLOG_FILE} : aucune puce « Quand choisir \`none\` » à borner.`).not.toBeNull();
+    expect(
+      /comme mode d'emploi/.test(p) || /prescrit une conduite/.test(p),
+      `${BACKLOG_FILE}, puce « Quand choisir \`none\` » : ne porte ni « comme mode ` +
+        `d'emploi » ni « prescrit une conduite » — la condition 2 ne porte pas sur ` +
+        `le RÔLE du fichier (SKILL-130, D1).`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : réintroduire « au cours d'un cycle » dans la puce →
+  // rouge sur cette seule assertion.
+  it(`${BACKLOG_FILE}, puce « Quand choisir \`none\` » : NE porte PLUS « au cours d'un cycle »`, () => {
+    const p = puce();
+    expect(p, `${BACKLOG_FILE} : aucune puce « Quand choisir \`none\` » à borner.`).not.toBeNull();
+    expect(
+      p.includes("au cours d'un cycle"),
+      `${BACKLOG_FILE}, puce « Quand choisir \`none\` » : porte encore « au cours ` +
+        `d'un cycle » — c'est le quantificateur indéfini qui a produit l'E1 de ` +
+        `SKILL-124 (exclusion de \`specs/**\`), il doit disparaître (SKILL-130, D1).`
+    ).toBe(false);
+  });
+});
+
+describe("MAT48 (SKILL-130, § Tests 2) — specs/ est nommé du côté documentation (D2)", () => {
+  // ⚠️ Mutation-témoin : corriger la condition 2 SANS ajouter la phrase sur les
+  // specs → rouge sur ce seul `it()`, les deux de MAT48 (§ Tests 1) restant
+  // verts — c'est exactement le demi-correctif qu'on veut voir refusé.
+  it(`${BACKLOG_FILE}, puce « Quand choisir \`none\` » : porte « contrat » (specs/** nommé côté documentation)`, () => {
+    const p = puce();
+    expect(p, `${BACKLOG_FILE} : aucune puce « Quand choisir \`none\` » à borner.`).not.toBeNull();
+    expect(
+      p.includes('contrat'),
+      `${BACKLOG_FILE}, puce « Quand choisir \`none\` » : ne porte pas « contrat » ` +
+        `— le bord entrant (\`specs/**\` reste de la documentation) n'est pas nommé ` +
+        `(SKILL-130, D2).`
+    ).toBe(true);
+  });
+});
+
+describe(`MAT48 (SKILL-130, § Tests 3) — le bandeau de supersession est posé sur ${SKILL124_FILE}`, () => {
+  // ⚠️ Mutation-témoin : retirer le bandeau → rouge.
+  it(`${SKILL124_FILE} porte le bandeau « Supersédé par SKILL-130 », forme blockquote`, () => {
+    const raw = lireOuVide(SKILL124_FILE);
+    const lignesBandeau = raw
+      .split('\n')
+      .filter((l) => l.includes(texteBandeau('SKILL-130')));
+    expect(
+      lignesBandeau.length,
+      `${SKILL124_FILE} : aucun bandeau « Supersédé par SKILL-130 » trouvé.`
+    ).toBeGreaterThan(0);
+    for (const ligne of lignesBandeau) {
+      expect(
+        estBandeauDe(ligne.trim(), 'SKILL-130'),
+        `${SKILL124_FILE} : la ligne ${JSON.stringify(ligne)} n'est pas de la forme ` +
+          `blockquote attendue « > ⚠️ **Supersédé par SKILL-130** ».`
+      ).toBe(true);
+    }
+  });
+
+  // ⚠️ Mutation-témoin : déplacer le bandeau en tête de fichier → rouge.
+  it(`${SKILL124_FILE} : le bandeau est ATTACHÉ au titre « Le critère lui-même … »`, () => {
+    const lignes = lireOuVide(SKILL124_FILE).split('\n');
+    const iBandeau = lignes.findIndex((l) => l.includes(texteBandeau('SKILL-130')));
+    expect(iBandeau, `${SKILL124_FILE} : bandeau introuvable.`).toBeGreaterThan(-1);
+    let j = iBandeau - 1;
+    while (j >= 0 && lignes[j].trim() === '') j--;
+    expect(
+      lignes[j],
+      `${SKILL124_FILE} : la ligne qui précède le bandeau (lignes vides ignorées) ` +
+        `n'est pas le titre « ### Le critère lui-même … » qu'il est censé superséder.`
+    ).toMatch(/^### Le critère lui-même/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SKILL-133 — le régime de fermeture d'une escalade traitée SUR PLACE
+// (`--on-site`, livré par BLG-13) : § Étape 4 gagne le pendant de sa dernière
+// ligne, pas un régime `(f)` ; la clause du porteur cite la sortie ; le
+// § Substitutions borne `<TICKET_TRAITANT>` au régime nominal ; le § Récap
+// porte les deux variantes de sa ligne `Escalades`.
+// ---------------------------------------------------------------------------
+
+describe('MAT49 (SKILL-133, D1) — le pendant de la ligne « produit du travail » existe, hors tableau', () => {
+  const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+
+  // ⚠️ Mutation-témoin : retirer la ligne qui nomme `--on-site` et l'absence de
+  // ticket traitant → rouge. Ancrée sur la phrase du PENDANT elle-même (pas sur
+  // `--on-site` / « sur place » seuls, qui réapparaissent ailleurs dans la
+  // section — l'intro de la seconde commande de MAT50) : sinon la mutation ne
+  // rougit pas, faute de discrimination.
+  it('§ Étape 4 nomme `--on-site` et le lie à l’absence de ticket traitant', () => {
+    const s = gate().replace(/\n/g, ' ');
+    expect(
+      /n'ouvre \*{0,2}aucun\*{0,2} ticket traitant/.test(s),
+      `${MATURE_FILE} § Étape 4 : le pendant de la ligne « produit du travail » ` +
+        `n'affirme pas que le régime sur place n'ouvre AUCUN ticket traitant ` +
+        `(SKILL-133, D1).`
+    ).toBe(true);
+    expect(
+      /--on-site.{0,40}remplace.{0,10}--by/.test(s),
+      `${MATURE_FILE} § Étape 4 : rien ne dit que \`--on-site\` REMPLACE \`--by\` ` +
+        `pour le régime traité sur place (SKILL-133, D1).`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : déplacer le pendant dans le tableau sous la forme
+  // `| (f) | … |` → rouge.
+  it('le pendant n’est PAS un régime `(f)` du tableau', () => {
+    const lignes = gate().split('\n');
+    const ligneF = lignes.find((l) => /^\|\s*\(f\)/.test(l.trim()));
+    expect(
+      ligneF,
+      `${MATURE_FILE} § Étape 4 : une ligne \`| (f) | … |\` est apparue dans le ` +
+        `tableau des régimes. Le tableau se lit comme un choix EXCLUSIF entre ses ` +
+        `lignes — un \`(f)\` ferait croire qu'il dispense du diagnostic de méthode ` +
+        `(a), ce qui n'est pas le cas : le pendant vit hors du tableau, avec la ` +
+        `ligne « produit du travail » (SKILL-133, D1).`
+    ).toBeUndefined();
+  });
+
+  // ⚠️ Mutation-témoin : déplacer le pendant DANS une ligne de tableau sans
+  // libellé `(f)` (ex. une ligne `| tout régime traité **sur place** | … |`
+  // ajoutée au tableau des régimes) → rouge. Complète l'assertion précédente,
+  // qui ne garde que l'orthographe `(f)` : celle-ci garde le fait que le
+  // pendant est un PARAGRAPHE, pas une ligne de tableau, quel que soit son
+  // libellé (gate de revue, finding 6).
+  it('le pendant vit hors du tableau — ce n’est pas une ligne `| … |`', () => {
+    const lignes = gate().split('\n');
+    const iPendant = lignes.findIndex((l) => l.includes('Son pendant'));
+    expect(
+      iPendant,
+      `${MATURE_FILE} § Étape 4 : la phrase « Son pendant » est introuvable.`
+    ).toBeGreaterThan(-1);
+    expect(
+      lignes[iPendant].trim().startsWith('|'),
+      `${MATURE_FILE} § Étape 4 : la ligne « Son pendant » commence par \`|\` — ` +
+        `le pendant a migré DANS une ligne du tableau, ce que D1 refuse même sans ` +
+        `le libellé \`(f)\` : un régime tabulaire, quel que soit son nom, se lit ` +
+        `comme exclusif des autres lignes (SKILL-133, D1).`
+    ).toBe(false);
+  });
+
+  // ⚠️ Mutation-témoin : retirer la clause « ne dispense d'aucune autre
+  // exigence … ticket SKILL-NN de (d) » ou la contrainte d'ordre « avant le
+  // `close` » du pendant → rouge (gate de revue, findings 1 et 3).
+  it('le pendant ne dispense ni du diagnostic (a)/(b)/(c) ni du ticket `SKILL-NN` de (d), et pose l’ordre « avant le `close` »', () => {
+    const s = gate();
+    const debut = s.indexOf('Son pendant');
+    expect(debut, `${MATURE_FILE} § Étape 4 : « Son pendant » introuvable.`)
+      .toBeGreaterThan(-1);
+    const finParagraphe = s.indexOf('\n\n', debut);
+    const paragraphe = (
+      finParagraphe === -1 ? s.slice(debut) : s.slice(debut, finParagraphe)
+    ).replace(/\n/g, ' ');
+    expect(
+      /ticket `SKILL-NN` de \(d\)/.test(paragraphe),
+      `${MATURE_FILE} § Étape 4 : le pendant ne dit plus explicitement qu'il ne ` +
+        `dispense pas du ticket \`SKILL-NN\` de (d) — un diagnostic \`aucun\` sur ` +
+        `une escalade traitée sur place resterait sans garde-fou écrit ` +
+        `(SKILL-133, D1 — gate de revue, finding 1).`
+    ).toBe(true);
+    expect(
+      /avant\*{0,2} le `close`/.test(paragraphe),
+      `${MATURE_FILE} § Étape 4 : le pendant ne pose plus la contrainte d'ordre ` +
+        `« avant le \`close\` » sur le travail fait sur place — ses deux frères ` +
+        `du tableau ((d), ticket traitant) la portent, le pendant devrait la ` +
+        `garder (SKILL-133, D1 — gate de revue, finding 3).`
+    ).toBe(true);
+  });
+});
+
+describe('MAT50 (SKILL-133, D2) — deux formes de la commande, la NOMINALE en premier', () => {
+  const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+
+  // ⚠️ Scanne la SECTION ENTIÈRE (prose + blocs bash), pas seulement les blocs
+  // bash : c'est l'extraction que fait déjà mature-skill-coherence.test.js:703
+  // (MAT16, « la commande `escalations close` distingue le ticket PORTEUR du
+  // ticket TRAITANT ») pour trouver SA première ligne. Une extraction bornée
+  // aux seuls blocs bash divergerait de MAT16 dès qu'une ligne `escalations
+  // close` apparaît dans la PROSE avant les blocs — gate de revue, finding 8.
+  function commandesClose() {
+    return gate()
+      .split('\n')
+      .filter((l) => /backlog\.mjs"?\s+escalations close/.test(l));
+  }
+
+  // ⚠️ Mutation-témoin : intervertir les deux blocs → rouge. Non-régression
+  // explicite de la contrainte que mature-skill-coherence.test.js:703 (MAT16)
+  // impose déjà implicitement à la PREMIÈRE ligne — sans cette assertion-ci, un
+  // futur ticket qui intervertit les blocs le découvrirait par l'échec d'un
+  // AUTRE test, dont le message parle d'autre chose.
+  it('la PREMIÈRE commande `escalations close` du § Étape 4 porte `--by`, la SECONDE porte `--on-site`', () => {
+    const cmds = commandesClose();
+    expect(
+      cmds.length,
+      `${MATURE_FILE} § Étape 4 : ${cmds.length} commande(s) \`escalations close\` ` +
+        `trouvée(s), deux attendues — la forme nominale (\`--by\`) et la forme sur ` +
+        `place (\`--on-site\`) (SKILL-133, D2).`
+    ).toBe(2);
+    expect(
+      cmds[0],
+      `${MATURE_FILE} § Étape 4 : la PREMIÈRE commande \`escalations close\` ne ` +
+        `porte pas \`--by\` — l'ordre nominal-puis-sur-place est une contrainte ` +
+        `mécanique (mature-skill-coherence.test.js:703 prend la première ligne) ` +
+        `(SKILL-133, D2).`
+    ).toMatch(/--by/);
+    expect(
+      cmds[0],
+      `${MATURE_FILE} § Étape 4 : la première commande porte déjà \`--on-site\` ` +
+        `— ce n'est pas la forme nominale (SKILL-133, D2).`
+    ).not.toMatch(/--on-site/);
+    expect(
+      cmds[1],
+      `${MATURE_FILE} § Étape 4 : la SECONDE commande \`escalations close\` ne ` +
+        `porte pas \`--on-site\` (SKILL-133, D2).`
+    ).toMatch(/--on-site/);
+    expect(
+      cmds[1],
+      `${MATURE_FILE} § Étape 4 : la seconde commande porte encore \`--by\` — ` +
+        `\`--on-site\` et \`--by\` s'excluent (SKILL-133, D2).`
+    ).not.toMatch(/--by/);
+  });
+});
+
+describe('MAT51 (SKILL-133, D3) — la clause du porteur nomme la sortie `--on-site`', () => {
+  const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+
+  // ⚠️ Mutation-témoin : retirer la phrase de sortie en gardant l'interdit →
+  // rouge.
+  it('le paragraphe « Le positionnel et `--by` ne sont pas la même valeur » cite `--on-site`', () => {
+    const s = gate();
+    const debut = s.indexOf('Le positionnel et');
+    expect(
+      debut,
+      `${MATURE_FILE} § Étape 4 : la clause du porteur (« Le positionnel et ` +
+        `\`--by\` ne sont pas la même valeur ») est introuvable.`
+    ).toBeGreaterThan(-1);
+    const finParagraphe = s.indexOf('\n\n', debut);
+    const paragraphe = s.slice(debut, finParagraphe === -1 ? undefined : finParagraphe);
+    expect(
+      /--on-site/.test(paragraphe),
+      `${MATURE_FILE} § Étape 4 : la clause du porteur n'indique pas où va le ` +
+        `lecteur qui n'a PAS de ticket traitant. Sans cette phrase, l'interdit ` +
+        `désigne une issue inexistante et le lecteur retombe sur le porteur — ` +
+        `exactement ce qu'il interdit (SKILL-133, D3).`
+    ).toBe(true);
+  });
+});
+
+describe('MAT52 (SKILL-133, D4) — `<TICKET_TRAITANT>` est borné au régime nominal', () => {
+  // ⚠️ Bornée au paragraphe `**Substitutions**` → `## Pré-requis` (même borne
+  // que le test D3 voisin, « § Substitutions (et LUI SEUL) déclare
+  // `<DEPOT_OUVERTURE>` », posé après un finding de revue pour le MÊME motif) :
+  // `<TICKET_TRAITANT>` est aussi UTILISÉ ailleurs dans le fichier (§ Étape 4,
+  // § Récap), où « nominal » et « on-site »/« sur place » peuvent cohabiter
+  // sans borner la déclaration — un `indexOf` fichier-entier serait vert sans
+  // qu'aucune des deux occurrences n'ait rien de bornant (gate de revue,
+  // finding 7).
+  function substitutions() {
+    const lignes = lireOuVide(MATURE_FILE).split('\n');
+    const debut = lignes.findIndex((l) => l.startsWith('**Substitutions**'));
+    const fin = lignes.findIndex((l) => l.startsWith('## Pré-requis'));
+    expect(
+      debut,
+      `${MATURE_FILE} : le paragraphe \`**Substitutions**\` est introuvable.`
+    ).toBeGreaterThan(-1);
+    expect(
+      fin,
+      `${MATURE_FILE} : la borne de fin \`## Pré-requis\` est introuvable.`
+    ).toBeGreaterThan(debut);
+    return lignes.slice(debut, fin).join('\n');
+  }
+
+  // ⚠️ Mutation-témoin : retirer la borne → rouge.
+  it('§ Substitutions dit que `<TICKET_TRAITANT>` n’a de valeur que dans le régime nominal (`--by`)', () => {
+    const raw = substitutions();
+    const debut = raw.indexOf('`<TICKET_TRAITANT>`');
+    expect(
+      debut,
+      `${MATURE_FILE} § Substitutions : \`<TICKET_TRAITANT>\` n'y est pas déclaré.`
+    ).toBeGreaterThan(-1);
+    const fenetre = raw.slice(debut, debut + 400);
+    expect(
+      /nominal/.test(fenetre) && /on-site/.test(fenetre),
+      `${MATURE_FILE} § Substitutions : la déclaration de \`<TICKET_TRAITANT>\` ` +
+        `ne borne pas sa valeur au régime NOMINAL (par opposition à \`--on-site\`) ` +
+        `— le trou est déclaré sans condition alors qu'il n'a de valeur que dans ` +
+        `un des deux régimes (SKILL-133, D4).`
+    ).toBe(true);
+  });
+});
+
+describe('MAT53 (SKILL-133, D4) — la ligne `Escalades` du § Récap porte ses DEUX variantes', () => {
+  const recap = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord');
+
+  // ⚠️ Mutation-témoin : retirer la seconde variante → rouge.
+  it('§ Récap porte « traitée par : » ET « traitée sur place »', () => {
+    const s = recap();
+    expect(
+      s,
+      `${MATURE_FILE} § Récap : la ligne \`Escalades\` a perdu sa variante ` +
+        `« traitée par : <TICKET_TRAITANT> » (régime nominal).`
+    ).toContain('traitée par :');
+    expect(
+      s,
+      `${MATURE_FILE} § Récap : la ligne \`Escalades\` ne porte pas « traitée ` +
+        `sur place » — le régime \`--on-site\` n'a aucune trace dans le gabarit ` +
+        `de récap (SKILL-133, D4).`
+    ).toContain('traitée sur place');
+  });
+
+  // ⚠️ Mutation-témoin : retirer `<LOCUS_AMENDEMENT>` de la ligne `Escalades`
+  // en gardant « traitée sur place » → rouge. Sans lui, la variante « traitée
+  // sur place » n'a aucun artefact nommé à confronter — contrairement à
+  // « traitée par : <TICKET_TRAITANT> », un id vérifiable — et l'opérateur du
+  // § Récap (barrière à défaut « oui ») ne peut pas distinguer un bandeau
+  // réellement posé d'un bandeau seulement annoncé (gate de revue, finding 4).
+  it('la variante « traitée sur place » nomme un artefact — `<LOCUS_AMENDEMENT>`', () => {
+    const s = recap();
+    expect(
+      /traitée sur place\s*:\s*<LOCUS_AMENDEMENT>/.test(s),
+      `${MATURE_FILE} § Récap : « traitée sur place » ne porte pas ` +
+        `\`<LOCUS_AMENDEMENT>\` — aucun locus constatable pour l'opérateur ` +
+        `(SKILL-133, D4 — gate de revue, finding 4).`
+    ).toBe(true);
+    const raw = lireOuVide(MATURE_FILE);
+    const lignes = raw.split('\n');
+    const debutSub = lignes.findIndex((l) => l.startsWith('**Substitutions**'));
+    const finSub = lignes.findIndex((l) => l.startsWith('## Pré-requis'));
+    const substitutions = lignes.slice(debutSub, finSub).join('\n');
+    expect(
+      substitutions,
+      `${MATURE_FILE} § Substitutions ne déclare pas \`<LOCUS_AMENDEMENT>\` — le ` +
+        `placeholder est UTILISÉ au § Récap sans y être déclaré (SKILL-133, D4).`
+    ).toContain('<LOCUS_AMENDEMENT>');
+  });
+});
+
+describe('MAT54 (SKILL-133) — le régime (d) reste intact (non-régression)', () => {
+  const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+
+  // ⚠️ Mutation-témoin : injecter `--on-site` dans la ligne (d) du tableau →
+  // rouge.
+  it('la ligne (d) du tableau ne mentionne ni `--on-site` ni l’absence de traitant', () => {
+    const lignes = gate().split('\n');
+    const ligneD = lignes.find((l) => /^\|\s*\(d\)/.test(l.trim()));
+    expect(ligneD, `${MATURE_FILE} § Étape 4 : la ligne (d) du tableau a disparu.`)
+      .toBeDefined();
+    expect(
+      /--on-site/.test(ligneD),
+      `${MATURE_FILE} § Étape 4 : la ligne (d) mentionne \`--on-site\` — (d) ` +
+        `répond à un diagnostic \`aucun\`, pas à l'absence de ticket traitant. ` +
+        `Les deux régimes sont distincts et peuvent coexister dans la même passe ` +
+        `(SKILL-133, hors-scope).`
+    ).toBe(false);
+  });
+});
+
+describe('MAT55 (SKILL-133, ancre de vie) — le bundle accepte bien `--on-site`', () => {
+  // ⚠️ Mutation-témoin : chercher un drapeau inexistant (ex. `--nulle-part`) →
+  // rouge.
+  it(`${BUNDLE_FILE} porte bien \`--on-site\` (ancre de vie, sur le modèle de MAT16/MAT17)`, () => {
+    expect(
+      bundle(),
+      `${BUNDLE_FILE} ne porte plus \`on-site\` — l'ancre de MAT55 est morte : ` +
+        `re-constate ce que le verbe \`escalations close\` accepte réellement ` +
+        `avant de relâcher ce test (SKILL-133).`
+    ).toContain('on-site');
   });
 });

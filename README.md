@@ -506,10 +506,16 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
   4 gate     closing engraves a marker in a spec, so it is gated. An E1 caused
              by a false clause needs its diagnosis line first — a number 1-7, or
              `none`. `none` additionally requires a ticket opened against the
-             method itself, its id cited in that same line. And any arbitration
-             that produces work needs its treating ticket opened first: the tool
-             engraves `--by` verbatim without validating it, so an id not yet
-             allocated engraves a ticket that does not exist
+             method itself, its id cited in that same line. An arbitration that
+             produces work ELSEWHERE needs its treating ticket opened first: the
+             tool engraves `--by` verbatim without validating it, so an id not
+             yet allocated engraves a ticket that does not exist. An arbitration
+             settled ON THE SPOT — an amendment banner written into the spec, a
+             clause corrected — opens no treating ticket at all, and closes with
+             `--on-site` in place of `--by`. The two are exclusive: the question
+             is not whether the arbitration produced work but WHERE, and passing
+             the carrying ticket back through `--by` for want of a treating one
+             engraves a ticket "treated by itself", in exit 0
              ⛔ ids are never invented, and never derived from a listing read
              earlier in the conversation — step 3 blocks for an arbitrarily long
              time, and a parallel session can take the number meanwhile. The
@@ -523,7 +529,14 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
 
   6 triplet  `backlog mature <ID> --model … --effort … --review … --date …`,
              one call per ticket, the date passed explicitly because the CLI
-             never invents one. The regime is indexed on the ticket's STATUS,
+             never invents one. Before the call, the scope just written is re-read
+             against the doc-only test, and `review none` is PROPOSED in the recap
+             when it holds — three cumulative conditions, the sharp one being that
+             no file in the scope is read as INSTRUCTIONS by an agent executing
+             it. Markdown that is a repo's executable deliverable is not
+             documentation: in `claude-config`, `commands/**` and `rules/**`
+             prescribe conduct, while `specs/**` stays documentation — a contract,
+             not a way to behave. The regime is indexed on the ticket's STATUS,
              not on whether the triplet changed — and a `todo`+ ticket whose
              triplet is unchanged gets NO call at all, because `mature` would
              rewrite `matured` to today and erase the date the triplet was
@@ -751,8 +764,11 @@ So the orchestrator writes it down, in the ticket's own spec file:
   and what makes it true (file, line, quote), why the implementer could not fix
   it, and the possible ways out — explicitly *not* ranked.
 
-Closing one is `escalations close <ID> --by <ID> --date …`, which inserts a
-marker — and **only that marker counts**. An escalation "closed" by editing its
+Closing one is `escalations close <ID> (--by <ID> | --on-site) --date …`, which
+inserts a marker — and **only that marker counts**. The two flags are exclusive
+and name where the arbitration landed: `--by` when another ticket treats it,
+`--on-site` when it was settled in the spec itself and there is no treating
+ticket to name. An escalation "closed" by editing its
 title in prose is not recognized and stays listed as open. That is a deliberate
 consequence, not an oversight: a state a machine reports must have exactly one
 writer, or the report becomes a matter of interpretation.
@@ -847,7 +863,7 @@ zeroes is indistinguishable, later, from a review that ran and found nothing.
 ## The skill became a program, and it has a size budget
 
 The orchestration skill is a little over 100 KB of markdown — its ceiling stands
-at 104,320 bytes as of this snapshot. At that size it is no longer prose with a
+at 108,398 bytes as of this snapshot. At that size it is no longer prose with a
 few commands in it — it is a program, and it acquired the two things programs
 need: modules, and a budget.
 
@@ -891,15 +907,15 @@ where the intent lives:
   could re-absorb every byte that had just been extracted into `prompts/`, by
   plain copy-paste, without a single test moving.
 - There are **five** ceilings, and the last two are singled out by their reader
-  rather than by their size. The global `CLAUDE.md` (13,125 bytes) is loaded by
+  rather than by their size. The global `CLAUDE.md` (13,589 bytes) is loaded by
   the harness on **every** session of **every** project and injected into every
   sub-agent spawned; `rules/` (9,659) holds the path-scoped rules, the maturation
   method among them. The first three cost something only inside a cycle. These
   two cost something always, which is why the method was moved *out* of
   `CLAUDE.md` into `rules/` and left only its seven titles behind.
 
-The five, as of this snapshot: skill 104,320 · `prompts/` 67,863 · `steps/`
-10,535 · `CLAUDE.md` 13,125 · `rules/` 9,659. They are in
+The five, as of this snapshot: skill 108,398 · `prompts/` 84,623 · `steps/`
+25,785 · `CLAUDE.md` 13,589 · `rules/` 9,659. They are in
 [`claude-config/__tests__/skill-size-ceiling-coherence.test.js`](claude-config/__tests__/skill-size-ceiling-coherence.test.js),
 where each one carries, in a comment, the dated reason it was last raised.
 

@@ -76,6 +76,25 @@ Statuts valides : `parked maturing todo wip merged shipped wont`.
   sur les 4 axes). Si l'utilisateur ne le précise pas, **le lui demander** plutôt
   que de choisir à sa place : c'est une décision de maturation, pas un détail
   d'exécution.
+- **Quand choisir `none`.** Un § Portée est doc-only, et `none` s'y propose, quand
+  **les trois conditions cumulatives** tiennent : (1) tous les fichiers que le
+  § Portée met en écriture sont de la documentation — `specs/**`, `*.md`, un
+  changelog, un README ; (2) **aucun** d'eux n'est lu **comme mode d'emploi** par un
+  agent qui l'exécute — aucun ne **prescrit une conduite** ; (3) le § Portée ne
+  prescrit aucune écriture de code ni de test. ⛔ **La condition 2 est l'exclusion,
+  et c'est le cœur du critère** : elle se constate dans le dépôt cible, pas sur
+  l'extension. Le markdown qui est le **livrable exécutable** d'un dépôt n'est pas
+  de la documentation — cas fondateur, `claude-config` (`$HOME/.claude`) :
+  `commands/**`, `prompts/**`, `steps/**`, `rules/**` et `CLAUDE.md`
+  **prescrivent une conduite** à l'agent qui les exécute, et un mode d'emploi faux
+  casse un cycle aussi sûrement qu'un bug. À l'inverse, `specs/**` reste de la
+  documentation : une spec porte le **contrat** d'un cycle — ce qu'il faut
+  construire, pas comment se conduire —, et cela vaut quel que soit le nombre
+  d'agents qui la lisent : l'implémenteur et les relecteurs la lisent tous les
+  deux, mais la lecture n'est justement plus le critère. Ce que `none` retire réellement, sans le redire
+  ici : voir `commands/sdd-run-ticket.md`, § Étape 6.2 — le détour conservé vers
+  6.6.5, et le fait que l'escalade déclarée par l'**implémenteur** est le **seul**
+  signal qui survit au dosage `none` y sont écrits, pas dupliqués.
 - **Quand choisir `deep`.** `light` est le défaut. `deep` s'achète quand **rater un
   défaut coûte cher** : un relecteur unique a une **variance élevée**, et on paie
   trois échantillons pour la réduire. Critère décisif — *si ce défaut passait,

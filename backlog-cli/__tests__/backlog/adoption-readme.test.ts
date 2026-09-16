@@ -33,6 +33,16 @@ describe("textes d'adoption", () => {
     expect(CHEATSHEET).toMatch(/coh[ée]rence/i);
   });
 
+  // BLG-13 (test 13) — CHEATSHEET documente --on-site et dit qu'il s'exclut
+  // de --by (sur le modèle des assertions de flags existantes, N11).
+  it("BLG-13 — CHEATSHEET documente --on-site et son exclusion avec --by", () => {
+    // mutation-témoin (finding 4) : retirer la ligne `--on-site` du
+    // CHEATSHEET (ou sa mention de l'exclusion avec --by) ferait rougir
+    // l'une de ces deux assertions.
+    expect(CHEATSHEET).toContain("--on-site");
+    expect(CHEATSHEET).toContain("s'exclut de --by");
+  });
+
   // INFRA-32 — --review rejoint model/effort/date comme flag requis à la
   // maturation : la cheatsheet ne doit plus le présenter entre crochets
   // (optionnel), et doit parler de « triplet » (pas « couple »).

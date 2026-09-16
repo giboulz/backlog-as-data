@@ -20,7 +20,8 @@ import { byCodeUnit } from "./snapshot";
 // les citations — c'est la prose que SKILL-31 laisse volontairement libre.
 
 export interface EscalationClosure {
-  by: string;
+  /** `null` = régime « sur place » (BLG-13) : aucun ticket traitant n'existe. */
+  by: string | null;
   date: string;
 }
 
@@ -60,6 +61,14 @@ export interface EscalationWarning {
  * ouverte (conséquence assumée, cf. spec D3 point 2).
  */
 const CLOSURE_RE = /^→ Traitée par (.+) \((\d{4}-\d{2}-\d{2})\)\.$/;
+
+/**
+ * BLG-13 (D2) — second motif de clôture, régime « sur place » : aucun ticket
+ * traitant n'existe (arbitrage fait dans la spec elle-même). Distinct de
+ * `CLOSURE_RE`, jamais une valeur sentinelle dans le groupe `by` de ce
+ * dernier — un id fabriqué serait un mensonge gravé dans la spec (D2).
+ */
+const ONSITE_CLOSURE_RE = /^→ Traitée sur place \((\d{4}-\d{2}-\d{2})\)\.$/;
 
 /**
  * BLG-11 (finding #4) — point unique de la liste des tokens de la grammaire E,
@@ -244,12 +253,19 @@ function dedupeWhich(entries: Escalation[]): Escalation[] {
   );
 }
 
-/** Marqueur D3 lu s'il occupe EXACTEMENT la ligne suivant le titre. */
+/**
+ * Marqueur D3 lu s'il occupe EXACTEMENT la ligne suivant le titre. Deux
+ * motifs reconnus (BLG-13, D2/D4) : `CLOSURE_RE` (régime nominal, `by` non
+ * `null`) et `ONSITE_CLOSURE_RE` (régime sur place, `by: null`) — les
+ * marqueurs déjà posés avant BLG-13 restent lus tels quels (D4).
+ */
 function closureAt(lines: string[], headingIdx: number): EscalationClosure | null {
   const next = lines[headingIdx + 1];
   if (next === undefined) return null;
   const m = CLOSURE_RE.exec(next);
-  return m ? { by: m[1]!, date: m[2]! } : null;
+  if (m) return { by: m[1]!, date: m[2]! };
+  const onsite = ONSITE_CLOSURE_RE.exec(next);
+  return onsite ? { by: null, date: onsite[1]! } : null;
 }
 
 interface FileEntry {
@@ -353,7 +369,11 @@ export async function findEscalationWarnings(specsDir: string): Promise<Escalati
 }
 
 export interface CloseOptions {
-  by: string;
+  /**
+   * `null` = régime « sur place » (BLG-13, D1/D2) : aucun ticket traitant.
+   * Jamais une chaîne sentinelle — voir `ONSITE_CLOSURE_RE`.
+   */
+  by: string | null;
   date: string;
   which?: string;
 }
@@ -363,10 +383,12 @@ export type CloseResult =
   | { ok: false; error: string };
 
 /**
- * D3/D4 — insère `→ Traitée par <by> (<date>).` immédiatement sous la ligne
- * `line` (1-indexée), sans toucher au reste du fichier. Reconstruit via des
- * segments « ligne + sa terminaison d'origine » (jamais un split/join naïf
- * qui uniformiserait un éventuel CRLF) : le reste du fichier reste identique
+ * D3/D4 — insère le marqueur de clôture (`markerText`, composé par l'appelant
+ * selon le régime : `→ Traitée par <by> (<date>).` ou, depuis BLG-13 D2,
+ * `→ Traitée sur place (<date>).`) immédiatement sous la ligne `line`
+ * (1-indexée), sans toucher au reste du fichier. Reconstruit via des segments
+ * « ligne + sa terminaison d'origine » (jamais un split/join naïf qui
+ * uniformiserait un éventuel CRLF) : le reste du fichier reste identique
  * octet pour octet.
  */
 export function insertClosureMarker(raw: string, line: number, markerText: string): string {
@@ -444,13 +466,18 @@ export async function closeEscalation(
 
   const target = candidates[0]!;
   if (target.closed) {
+    const regime = target.closed.by
+      ? `par ${target.closed.by}`
+      : "sur place";
     return {
       ok: false,
-      error: `${ticketId} : escalade « ${target.which} » déjà close (par ${target.closed.by}, ${target.closed.date})`,
+      error: `${ticketId} : escalade « ${target.which} » déjà close (${regime}, ${target.closed.date})`,
     };
   }
 
-  const marker = `→ Traitée par ${opts.by} (${opts.date}).`;
+  const marker = opts.by
+    ? `→ Traitée par ${opts.by} (${opts.date}).`
+    : `→ Traitée sur place (${opts.date}).`;
   const nextRaw = insertClosureMarker(file.raw, target.line, marker);
   await fs.writeFile(file.filePath, nextRaw, "utf8");
   return {

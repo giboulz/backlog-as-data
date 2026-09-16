@@ -17,7 +17,12 @@ import {
 // fonctions. Parité avec epic-cli.ts.
 
 const ESCALATIONS_FLAGS: FlagSpec = { all: "boolean" };
-const ESCALATIONS_CLOSE_FLAGS: FlagSpec = { by: "value", date: "value", which: "value" };
+const ESCALATIONS_CLOSE_FLAGS: FlagSpec = {
+  by: "value",
+  date: "value",
+  which: "value",
+  "on-site": "boolean",
+};
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -72,16 +77,22 @@ async function cmdEscalations(args: string[], specsDir: string): Promise<CliResu
 
   const lines = list.map((e) => {
     const base = `${e.ticketId} · ${e.file}:${e.line} · ${e.title}`;
-    return e.closed ? `${base} · traitée par ${e.closed.by} (${e.closed.date})` : base;
+    if (!e.closed) return base;
+    const regime = e.closed.by ? `traitée par ${e.closed.by}` : "traitée sur place";
+    return `${base} · ${regime} (${e.closed.date})`;
   });
   return { code: 0, stdout: lines.join("\n"), stderr };
 }
 
 /**
- * `escalations close <TICKET-ID> --by <TICKET-ID> --date <YYYY-MM-DD> [--which …]`
+ * `escalations close <TICKET-ID> (--by <TICKET-ID> | --on-site) --date <YYYY-MM-DD> [--which …]`
  * — D3/D4 : `--date` explicite (invariant du CLI : la date n'est jamais
  * inventée, même règle que `mature`) ; `--which` requis dès que le ticket
  * porte plusieurs escalades (`closeEscalation` liste alors les candidates).
+ * BLG-13 (D1) : exactement un des deux régimes — `--by <ID>` (un ticket
+ * traite l'escalade) ou `--on-site` (arbitrage fait sur place, aucun ticket
+ * traitant) ; ni `--by` rendu simplement optionnel (ça ferait taire le garde
+ * dans le cas nominal), ni les deux à la fois.
  * ⛔ Un seul positionnel (l'ID) : un `--which` tapé sans son drapeau (ex.
  * `close SKILL-79 E3 --by …`) doit échouer, pas se faire absorber en silence
  * — même garde que `cmdMature`/`cmdSet` (BLG-06/BLG-05).
@@ -93,7 +104,7 @@ async function cmdEscalationsClose(args: string[], specsDir: string): Promise<Cl
   const id = positionals[0];
   if (!id) {
     return err(
-      "usage: escalations close <TICKET-ID> --by <TICKET-ID> --date <YYYY-MM-DD> [--which <tag>]",
+      "usage: escalations close <TICKET-ID> (--by <TICKET-ID> | --on-site) --date <YYYY-MM-DD> [--which <tag>]",
     );
   }
   if (positionals.length > 1) {
@@ -103,17 +114,27 @@ async function cmdEscalationsClose(args: string[], specsDir: string): Promise<Cl
         .join(", ")} (un tag --which doit suivre son drapeau : --which <tag>)`,
     );
   }
-  if (!flags.by) return err("--by <TICKET-ID> requis");
+  const onSite = Boolean(flags["on-site"]);
+  if (onSite && flags.by) {
+    return err("--on-site et --by s'excluent (une escalade close a un seul régime)");
+  }
+  if (!onSite && !flags.by) {
+    return err(
+      "--by <TICKET-ID> ou --on-site requis (un ticket qui traite l'escalade, ou un arbitrage fait sur place)",
+    );
+  }
   if (!flags.date) return err("--date <YYYY-MM-DD> requis (le script n'invente pas la date)");
   if (!DATE_RE.test(flags.date)) return err(`--date attend le format YYYY-MM-DD → « ${flags.date} »`);
 
+  const by = onSite ? null : flags.by!;
   const res = await closeEscalation(specsDir, id, {
-    by: flags.by,
+    by,
     date: flags.date,
     which: flags.which,
   });
   if (!res.ok) return err(res.error);
-  return ok(`${id} → escalade ${res.escalation.which} close (par ${flags.by}, ${flags.date})`);
+  const regime = by ? `par ${by}` : "sur place";
+  return ok(`${id} → escalade ${res.escalation.which} close (${regime}, ${flags.date})`);
 }
 
 export async function runEscalationsCommand(
