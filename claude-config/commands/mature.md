@@ -57,7 +57,22 @@ challenger de l'Étape 5.5 ; `<IDS_LOT>`
 les ids **de tout le lot**, séparés par des virgules (ex. `SKILL-98,SKILL-99`) —
 distinct de `<TICKET-ID>` (un seul id), utilisé dans la `description` du spawn
 de l'Étape 5.5 puisque chaque challenger y couvre le lot **entier**, jamais un
-seul ticket.
+seul ticket ; `<CHEMIN_SPEC_PORTEUR>` le chemin **absolu** de la spec d'un
+ticket **porteur** — celui dont une escalade a été fermée par un ticket du lot
+—, rendu par la sonde du § Étape 1 dans la même normalisation que
+`<CHEMIN_SPEC>` ; `<CHEMINS_SPECS_PORTEUSES>` l'ensemble des
+`<CHEMIN_SPEC_PORTEUR>` de **tout le lot**, passé au challenger de l'Étape 5.5 ;
+`<PROFONDEUR>` le nombre de sauts d'escalade au-dessus d'un ticket — `0`, `1` ou
+`2+` —, constaté par la même sonde ; `<mode>` le champ `mode` de l'Étape 1
+(`same-repo` / `cross-repo`), le même que la ligne `Repo` du bandeau du
+§ Récap avant effets de bord recopie ; `<CAS_DOSAGE>` le cas retenu au bandeau
+du § Récap pour l'Étape 5.5 (`0` à `3`, plancher de profondeur compris),
+passé à `--case` de `challenges.mjs spawn` ; `<CHALLENGERS_POSES>` le nombre
+de challengers **réellement lancés** à cette même étape — peut différer de
+`<CAS_DOSAGE>` (D3 de specs/skill-151.md), passé à `--challengers` ;
+`<REVISEES>` et `<DEFENDUES>` le nombre d'objections révisées et défendues à
+la **clôture** de l'arbitrage de l'Étape 5.5 (« Arbitrage »), passés à
+`--revised`/`--defended` de `challenges.mjs outcome`.
 
 ⛔ Aucun de ces trous n'a de valeur par défaut, et **l'outil n'en rejette aucun** :
 un `<NOUVEL_ID>` laissé tel quel crée un ticket bien réel. Résous-les avant
@@ -98,10 +113,16 @@ node -e "console.log(require('path').join(require('os').homedir(),'.claude','rul
 - **`/mature <ID...>`** — un ou **plusieurs** ids séparés par des espaces
   (`/mature SKILL-98 SKILL-99`). Le lot est traité **dans l'ordre donné**.
 - **Sans argument** — le skill **propose** la liste des tickets dont la conversation
-  vient de parler, et ne mute rien avant le récap. Il ne devine **jamais** un lot
-  depuis le backlog : « tous les `maturing` » n'est pas ce que l'utilisateur a dit.
-- **`--repo <chemin>`** — **optionnel**. Racine du dépôt qui possède le lot, quand
-  ce n'est ni la session ni le dépôt harnais (`$HOME/.claude`). Passé **verbatim**
+  vient de parler, et ne mute rien avant le **rendu du bandeau** du § Récap avant
+  effets de bord. Ce mode d'entrée n'arme **par lui-même** aucun signal de la gate :
+  ce qu'il produit, c'est la **mention de constitution** que porte la ligne `Lot` du
+  bandeau — « proposé par le skill », là où un lot donné par l'utilisateur porte
+  « énuméré par l'utilisateur ». Le fait reste **devant** lui ; il ne l'arrête plus.
+  Il ne devine **jamais** un lot depuis le backlog : « tous les `maturing` » n'est
+  pas ce que l'utilisateur a dit.
+- **`--repo <chemin>`** — **optionnel**. Racine du dépôt qui possède le lot : un
+  dépôt tiers, que la résolution sans lui ne trouve pas, ou l'autre copie d'un
+  id ambigu (gate du § Récap : `--repo "$HOME/.claude"`). Passé **verbatim**
   à chaque appel `preflight resolve` (§ Étape 1), même sémantique que chez
   `/sdd-run-ticket` : présent, il désactive la recherche et l'outil ne scanne que
   cette racine.
@@ -157,7 +178,10 @@ racine (le champ `targetRoot` du JSON) pour le reste du skill. Le champ
 `absoluteSpecPath` du même JSON donne `<CHEMIN_SPEC>` — le chemin **absolu** de
 la spec de CE ticket : c'est lui qui ouvre le fichier plus bas et à l'Étape 5,
 jamais un chemin retapé sous `specs/` du dépôt de la session, ni du dépôt cible
-en le redéduisant à la main.
+en le redéduisant à la main. Le champ `ambiguous` du même JSON vaut `true` quand
+l'id existe dans la session **et** dans `$HOME/.claude`, deux dépôts git
+distincts — la session étant retenue : il arme la gate du § Récap avant effets
+de bord (signal `(i) dépôt ambigu`), pour chaque id du lot où il vaut `true`.
 
 Trois champs du JSON sont des **pièges** pour `/mature` — taillé pour
 `/sdd-run-ticket`, il ne les lit **pas**, sciemment :
@@ -167,6 +191,121 @@ Trois champs du JSON sont des **pièges** pour `/mature` — taillé pour
 | `guards.specOnMain` | vrai seulement si la spec est sur `main` **et** son statut y vaut `todo\|wip`. Un ticket `maturing` — l'entrée normale de `/mature` — le rend **false** : le lire comme une gate refuserait chaque ticket à maturer |
 | `guards.statusGate` | rend `already-shipped` sur une re-maturation, régime que `/mature` admet explicitement (ci-dessous). Le lire comme une gate casserait la fermeture d'escalade |
 | `review` | `resolve` pose le défaut `light` **dans le consommateur**, pas dans la donnée : un ticket sans `review` rend `light` comme s'il en portait un. `/mature` **pose** le triplet (§ Étape 6), il ne le lit pas — s'en servir ferait passer une valeur fabriquée pour une donnée |
+
+### Sonde d'origine et de profondeur
+
+Un ticket du lot est **ordinaire** ou **traitant** : traitant s'il a fermé
+l'escalade d'un autre ticket, qui devient son **porteur**. Ce fait est
+**calculable** — le verbe `escalations close` (§ Étape 4) grave dans la spec du
+porteur un marqueur de forme fixe —, et **deux gardes** en dépendent : la ligne
+porteuse du template de challenger (Étape 5.5), et la section `## Inventaire`
+(Étape 5). Le **plancher de dosage** de l'Étape 5.5 lit la même profondeur : il
+garantit à la première garde le challenger qu'elle enrichit.
+
+La sonde s'exécute **dans le dépôt cible**, jamais dans celui de la session :
+une fois par id du lot, **après** la résolution de `<RACINE_CIBLE>` ci-dessus et
+**avant** l'affichage du lot ci-dessous. Elle rend des **chemins absolus**,
+normalisés en barres obliques comme `<CHEMIN_SPEC>` l'est déjà :
+
+```bash
+cd "<RACINE_CIBLE>" && node -e "
+const fs = require('fs'), path = require('path');
+const dir = path.resolve('specs');
+if (!fs.existsSync(dir)) { console.error('sonde : aucun specs/ ici'); process.exit(2); }
+const re = /^→ Traitée par <TICKET-ID> \([0-9]{4}-[0-9]{2}-[0-9]{2}\)\.$/;
+const soi = '<CHEMIN_SPEC>';
+const porteurs = [];
+for (const nom of fs.readdirSync(dir, { recursive: true })) {
+  if (typeof nom !== 'string' || !nom.endsWith('.md')) continue;
+  const abs = path.resolve(dir, nom).split(path.sep).join('/');
+  if (abs === soi) continue;
+  const lignes = fs.readFileSync(abs, 'utf8').split(/\r?\n/);
+  if (lignes.some((l) => re.test(l))) porteurs.push(abs);
+}
+console.log(JSON.stringify(porteurs));
+"
+```
+
+⛔ **L'instrument est `node -e`, jamais `grep`** — trois motifs cumulés, tous
+constatables :
+
+- le shell par défaut est **PowerShell**, où `grep` n'existe pas : c'est déjà la
+  raison pour laquelle tout le reste de ce skill passe par `node -e` ;
+- un motif ancré en fin de ligne ne matche pas un fichier **CRLF**, et ce skill
+  est générique — son dépôt cible est arbitraire. La sonde découpe donc
+  elle-même les lignes en tolérant les deux fins de ligne ;
+- le **code de sortie** de `grep` vaut **1** quand il ne trouve rien et **2**
+  quand le chemin n'existe pas : deux cas qu'une sortie vide ne distingue pas,
+  alors que tout sépare ici « aucun porteur » de « sonde en échec ».
+
+⛔ Le motif est **ancré** sur la **ligne entière**, date comprise, jamais une
+sous-chaîne : une spec qui **cite** un marqueur dans sa prose deviendrait sinon
+un faux porteur. Il s'écrit en **littéral de regex**, jamais en chaîne passée à
+`new RegExp` — recopiée à travers un shell, une chaîne doublement échappée y
+perd ses antislashs en silence, et le motif accepte alors n'importe quoi.
+
+La sonde **retire d'abord** la spec du ticket lui-même (`<CHEMIN_SPEC>`), sur des
+chemins normalisés des deux côtés. ⛔ Le cas **mixte** — la propre spec du ticket
+**et** d'autres — est le cas **courant**, pas un cas limite ; c'est ce retrait
+préalable qui l'absorbe, et c'est pourquoi il ne reste que **deux** issues :
+
+- ce qui reste est **vide** → origine **ordinaire** ;
+- ce qui reste n'est **pas** vide → origine **traitant** : chaque chemin est une
+  `<CHEMIN_SPEC_PORTEUR>`, et leur réunion sur tout le lot forme
+  `<CHEMINS_SPECS_PORTEUSES>`, que l'Étape 5.5 passe au challenger.
+
+⛔ **Un échec de sonde n'est pas une origine ordinaire.** Si `<RACINE_CIBLE>` n'a
+pas de `specs/`, ou si la lecture échoue, la sonde sort en **code non nul** :
+**stopper le lot** en le disant, sans rien muter. Sans cela les deux gardes
+s'éteindraient en silence, ce qui est précisément le mode d'échec qu'elles
+existent pour fermer.
+
+**La profondeur se constate en rejouant la même sonde, au plus deux fois.** Deux
+sauts suffisent à répondre « la chaîne fait-elle trois maillons ou plus ? », et
+la borne rend la marche insensible aux cycles :
+
+1. **saut 1** — la sonde ci-dessus, sur `<TICKET-ID>`. Aucun porteur :
+   `<PROFONDEUR>` vaut `0`, et la marche s'arrête ;
+2. **saut 2** — la même sonde, rejouée sur l'id de **chaque** porteur. ⚠️ `soi`
+   suit : c'est la spec du ticket **sondé**, donc celle du porteur à ce saut-là,
+   jamais celle du ticket du lot — le retrait préalable porterait sinon sur le
+   mauvais fichier. Aucun porteur nulle part : `<PROFONDEUR>` vaut `1`. Au moins
+   un : `<PROFONDEUR>` vaut `2+`, et la marche **s'arrête là** — on ne remonte
+   pas un troisième saut.
+
+⚠️ **La marche conserve les chemins de chaque saut**, pas seulement le scalaire
+`<PROFONDEUR>` : les porteurs trouvés au saut 2 ne sont capturés par aucun autre
+résultat, et c'est la ligne `Profondeur` du bandeau (§ Récap avant effets de
+bord) qui les affiche — sans eux, elle annoncerait `2+` en ne montrant que le
+saut 1, c'est-à-dire précisément pas le maillon qui fait passer de 1 à `2+`.
+⛔ Ne les verse **pas** dans `<CHEMINS_SPECS_PORTEUSES>`, qui ne réunit que les
+porteurs **directs** (saut 1) : c'est cet ensemble-là, et lui seul, que le
+template de l'Étape 5.5 passe au challenger.
+
+Deux points que la sonde seule ne donne pas, et qui sont donc prescrits ici :
+
+- elle consomme un **id** et rend des **chemins**. L'id du porteur se lit dans le
+  champ `id:` du **frontmatter** de `<CHEMIN_SPEC_PORTEUR>`, **jamais déduit du
+  nom de fichier** : rien ne garantit que le nom d'un fichier de spec porte l'id
+  de son ticket, et c'est le frontmatter que le CLI lui-même lit ;
+- avec **plusieurs** porteurs, `<PROFONDEUR>` est le **maximum** sur les
+  branches, jamais celle de la première branche parcourue.
+
+⚠️ **Deux angles morts, écrits plutôt que tus.**
+
+- **Porteur cross-repo.** La sonde est bornée au `specs/` de `<RACINE_CIBLE>`.
+  Ce n'est pas une limite théorique : mesuré le 2026-09-18, **2 des 73**
+  marqueurs de `whereismycard` y désignent un traitant maturé **ailleurs**
+  (`SKILL-94` et `SKILL-96`, maturés depuis `$HOME/.claude`) — c'est le
+  **porteur** qui vit hors du dépôt de maturation, jamais le ticket du lot,
+  lequel est par construction maturé là où il vit. Sondé depuis ce dépôt-là, un
+  tel ticket n'a aucun porteur **visible** : la sonde rend « ordinaire »,
+  `<PROFONDEUR>` vaut `0`, et les deux gardes ne s'arment jamais pour ces
+  chaînes-là.
+- **Le ticket du régime (d)** (§ Étape 4). Son id est **cité** dans la ligne de
+  diagnostic, jamais passé en `--by` : il ne porte donc **aucun marqueur** et
+  reste « ordinaire » pour la sonde, bien qu'il soit rédigé dans le même état de
+  conviction qu'un traitant.
 
 Le lot résolu, **afficher** ce qu'il contient, ne **rien** muter. Pour chacun,
 lire sa spec — le fichier à `<CHEMIN_SPEC>`, jamais un chemin reconstruit à la
@@ -224,16 +363,18 @@ Une escalade à la fois, **trois blocs, dans cet ordre** :
 3. **La préco** — ton choix, en **une** phrase, et pourquoi.
 
 Puis **attendre**. Tu rends la main et tu ne refermes **rien** tant que
-l'utilisateur n'a pas tranché : c'est le **seul point d'arrêt bloquant** de ce
-skill, et il n'a **aucun défaut implicite** — contrairement au récap de fin, dont le
-défaut est « oui ».
+l'utilisateur n'a pas tranché : cet arbitrage n'a **aucun défaut implicite**. Ce
+n'est plus le dernier arrêt bloquant du skill — la gate du **§ Récap avant effets
+de bord** en est un second, rendue seulement sur signal —, et le récap, lui, n'a
+plus aucun défaut : son bandeau ne pose pas de question.
 
 ---
 
 ## Étape 4 — Gate de fermeture
 
 ⛔ **Pas de `escalations close` sans ce que la colonne de droite exige** — et rien
-de tout ce qui suit avant l'aval du **§ Récap avant effets de bord** : fermer une
+de tout ce qui suit avant le **rendu du bandeau** du § Récap avant effets de bord,
+ni, quand la gate y est armée, avant la **réponse** à cette gate : fermer une
 escalade grave un marqueur dans une spec, c'est une mutation comme les autres.
 
 | Régime | Exigé AVANT `escalations close` |
@@ -372,8 +513,9 @@ le seul signal mécanique qu'une section n'a pas été rédigée, et rien en ava
 rattrape — l'Étape 6 promeut sans jamais lire le corps.
 
 ⛔ **Ces écritures de corps de spec sont des mutations**, et les plus lourdes du
-skill : elles attendent l'aval du **§ Récap avant effets de bord** au même titre
-que les appels CLI. Aucun CLI ne les rejouera.
+skill : elles attendent le **rendu du bandeau** du § Récap avant effets de bord —
+et la **réponse** à la gate quand elle y est armée — au même titre que les appels
+CLI. Aucun CLI ne les rejouera.
 
 ⚠️ **Ouvre le fichier de méthode et lis-le.** Ne présume **jamais** qu'il est déjà
 chargé : la règle est path-scopée sur `specs/**/*.md` **relativement au répertoire
@@ -412,8 +554,54 @@ reste réservé aux plafonds — n'y mêle pas des assertions de prose. Le § Po
 que tu rédiges à cette même étape **nomme** ce fichier neuf.
 
 ⛔ **Le bandeau de supersession et le nommage du fichier de test sont, eux
-aussi, des mutations** : elles attendent le même aval du **§ Récap avant effets
-de bord** que les écritures de corps de spec ci-dessus.
+aussi, des mutations** : elles attendent le **rendu du bandeau** du § Récap avant
+effets de bord — et la **réponse** à la gate quand elle y est armée — comme les
+écritures de corps de spec ci-dessus. ⚠️ Deux « bandeaus » se croisent ici sans
+rapport : celui de **supersession**, posé dans une spec livrée, et le **bandeau
+informatif** du § Récap, qui est un bloc de sortie du skill.
+
+### Profondeur ≥ 2 — une section `## Inventaire` avant le geste local
+
+Le prédicat est celui que la sonde de l'Étape 1 a constaté : `<PROFONDEUR>` vaut
+`2+`. C'est le **même** prédicat que le plancher de dosage de l'Étape 5.5 — une
+seule règle, jamais deux critères à composer sur la même frontière.
+
+Quand il tient, la passe rédige une section **`## Inventaire`** qui porte
+**quatre** choses :
+
+1. le **mécanisme en cause** — celui sur lequel la chaîne d'escalades revient ;
+2. **tous ses chemins**, énumérés un par un ;
+3. **ce qui est fermé** à ce jour ;
+4. **ce qui ne l'est pas**.
+
+⚠️ **Position et ordre d'écriture sont deux choses distinctes, et toutes deux
+sont prescrites.** La **position** : `## Inventaire` est **appendue en fin de
+corps** de la spec, comme `## Escalades (D10)` et `## Challenge`. L'**ordre
+d'écriture** : elle est **rédigée avant** que le § Portée le soit. C'est l'ordre
+qui est la garde — un inventaire écrit après coup ne fait que décrire ce que la
+portée a déjà décidé. Le § Portée qui suit **couvre** les chemins ouverts, ou
+**nomme** ceux qu'il laisse ouverts.
+
+⚠️ **Le « même sujet » n'est pas calculé, et c'est délibéré.** Aucun prédicat
+mécanique ne distingue trois maillons portant sur un même mécanisme de trois
+maillons sans rapport. Le régime est donc : **armer sur le calcul, relâcher par
+l'écrit** — si la chaîne porte sur des sujets **étrangers** les uns aux autres,
+`## Inventaire` le dit **en une ligne** et le § Portée reprend son cours. Sans
+cette issue, la garde punirait le cas nominal.
+
+⛔ La rédaction de `## Inventaire` ne **recopie aucun titre de contrôle** de
+`rules/maturation.md`. Le geste prescrit ici en est **voisin**, il ne le cite
+pas. ⚠️ **Aucun test ne regarde la spec que tu écris**, et c'est le point :
+`__tests__/mature-skill-coherence.test.js` (MAT4 et MAT60) extrait les titres de
+contrôle de la règle à chaque run et rougit sur la reprise littérale de l'un
+d'eux — mais dans **ce fichier-ci**, jamais dans le `specs/…` que la passe
+produit. L'interdit ci-dessus s'exerce donc sur **l'écrivain**, à l'écriture ;
+ne compte sur aucun rouge pour l'attraper.
+
+⛔ **Cette écriture est une mutation** comme les autres de cette étape : elle
+attend le **rendu du bandeau** du § Récap avant effets de bord — et la
+**réponse** à la gate quand elle y est armée. Le § Récap la nomme dans le
+**quatrième** item de son énumération, jamais comme un item séparé.
 
 ---
 
@@ -435,14 +623,18 @@ le raisonnement qui l'a produit. ⛔ **Rien de la conversation ne franchit la
 barrière.** Le prompt du challenger (ci-dessous) ne contient **aucun** contenu de
 la conversation : ni résumé, ni justification des choix, ni « où regarder ».
 
-### Dosage — quatre cas, indexés sur la taille du LOT
+### Dosage — quatre cas, indexés sur la taille du LOT, que le plancher de profondeur relève
 
-Tu lis les signaux, tu **proposes** le cas dans le récap (§ Récap avant effets de
-bord) ; l'utilisateur peut **override**.
+Tu lis les signaux et tu **décides** le cas ; la ligne `Challenge` du bandeau du
+§ Récap avant effets de bord l'affiche, et la passe l'applique dans le même tour.
+⛔ Le dosage n'arme **aucune** gate et n'ouvre aucun canal pour le corriger à la
+volée : un autre dosage se demande **avant** l'invocation (§ Récap, « Coût
+assumé »), et la lecture a posteriori de ce que tu as décidé est la fiche de
+mesure (« Mesure », ci-dessous).
 
 | Cas | Nb | Lentilles | Déclencheurs |
 |---|---|---|---|
-| **0** | 0 | — | lot de **1 ou 2** tickets, **aucun** signal du cas 2 |
+| **0** | 0 | — | lot de **1 ou 2** tickets, **aucun** signal du cas 2 — sous réserve du **plancher** ci-dessous |
 | **1** | 1 | archi + sceptique **combinées** | lot de **3 à 5** tickets, aucun signal du cas 2 |
 | **2** | 2 | archi séparée · sceptique séparée | **au moins un** : multi-sous-systèmes · changement de schéma / modèle de données · gate ou dépendance externe · code déjà retiré ressuscité |
 | **3** | 3 | archi · sceptique · **découpage/séquencement** | lot de **≥ 6** tickets |
@@ -456,6 +648,31 @@ lignes seraient vraies en même temps et laisseraient l'orchestrateur choisir.
 **En cas 0, aucun challenger n'est spawné, et aucune section `## Challenge` n'est
 créée** — une section vide dirait qu'un challenge a eu lieu (même défaut que la
 section d'escalade fabriquée à vide, `/sdd-run-ticket` Étape 6.6.5).
+
+**Plancher de profondeur — le même prédicat que la garde de l'Étape 5.**
+
+> **À profondeur ≥ 2 sauts, le cas 0 est interdit.** Le tableau ci-dessus rend
+> son cas comme aujourd'hui, indexé sur la taille du lot ; le plancher le
+> **relève à 1** s'il valait 0, et **ne fait rien sinon**.
+
+`<PROFONDEUR>` se constate à l'Étape 1, jamais ici. Sur un **lot**, le plancher
+est celui du **ticket le plus profond** : le dosage est une décision de lot, la
+profondeur une propriété de ticket. Quand il s'applique, la ligne `Challenge` du
+bandeau le nomme dans ses `signaux` (§ Récap avant effets de bord).
+
+⛔ **Le plancher s'applique sans exception, et c'est le seul point où il se dit.**
+Rien ne **ramène jamais** le dosage au cas 0 tant qu'il s'applique — pas même un
+dosage demandé avant l'invocation —, parce que « le cas 0 est interdit » est un
+**interdit**, pas un choix. Sans cette phrase, deux clauses vraies séparément
+seraient fausses ensemble : un cas 0 éteindrait la garde D3 (aucun challenger,
+donc personne à qui donner la spec du porteur) alors même que la ligne
+`Challenge` du bandeau venait d'annoncer, dans ses `signaux`, que le plancher
+s'applique.
+
+⚠️ **C'est ce plancher qui crée le lecteur** de la ligne porteuse du template
+ci-dessous. L'inverse n'est pas vrai : cette ligne n'ajoute **aucun** challenger,
+elle enrichit celui qui existe — sans le plancher, une chaîne profonde tomberait
+en cas 0 et n'aurait personne à qui donner la spec du porteur.
 
 ### Spawn
 
@@ -476,9 +693,18 @@ Agent({
 })
 ```
 
-Chaque challenger ne reçoit que : les **chemins** des specs du lot, la racine
-projet et sa lentille. Recopie le **template figé** ci-dessous, verbatim,
-placeholders substitués — **rien d'autre**.
+Chaque challenger ne reçoit que : les **chemins** des specs du lot, **les chemins
+des specs porteuses quand le lot en a**, la racine projet et sa lentille.
+Recopie le **template figé** ci-dessous, verbatim, placeholders substitués —
+**rien d'autre**, à une **seule** exception près : quand le lot n'a **aucun**
+porteur, la ligne `Specs porteuses` et le **point de mission 5** **ne sont pas
+émis**. Un template qui nommerait un chemin vide dirait au challenger qu'un
+porteur a été lu, ce qui serait faux.
+
+⛔ **Cette condition d'émission ne se recopie PAS dans le bloc figé.** Elle
+s'adresse à toi ; le bloc, lui, est recopié **verbatim** dans le prompt d'un
+agent à qui l'on ne met « rien » d'étranger. Et elle n'a qu'**un** domicile —
+celui-ci : trois énoncés du même prédicat divergeraient au premier amendement.
 
 ### Template figé du prompt challenger
 
@@ -493,6 +719,7 @@ ci-dessous et le code du projet — jamais un transcript, jamais le contexte de 
 conversation.
 
 Specs du lot (à lire en entier) : <CHEMINS_SPECS>
+Specs porteuses, à lire aussi : <CHEMINS_SPECS_PORTEUSES>
 Racine du projet : <RACINE_CIBLE>
 Ta lentille : <LENTILLE>
 
@@ -513,6 +740,8 @@ ticket `bug`), à travers ta lentille, plus la cohérence du lot entre ses ticke
 3. Chaque spec doit se tenir SEULE. Si une décision n'a de sens qu'avec un
    contexte que la spec ne porte pas, c'est un trou : signale-le.
 4. Vérifie la cohérence ENTRE les tickets du lot : dépendances, ordre, doublons.
+5. Le même invariant a-t-il déjà échoué chez le porteur, et la spec du lot
+   ferme-t-elle un chemin de plus, ou le mécanisme ?
 
 Rends des objections STRUCTURÉES, jamais une réécriture. Une ligne par objection :
 
@@ -527,18 +756,91 @@ de la spec : tu attaques, l'orchestrateur arbitre.
 
 ### Arbitrage — gardé, pas perdu avec la conversation
 
-Présenter les objections **une à une**. Pour chacune, l'utilisateur arbitre :
+L'orchestrateur **classe** chaque objection, sous une **numérotation unique**
+qu'il attribue en fusionnant les rapports de tous les challengers posés (le
+template ne numérote pas ses puces, et un dosage à 2 ou 3 challengers en rend
+plusieurs) — pas de re-numérotation par niveau une fois cette fusion faite —,
+en **trois niveaux**, dans cet ordre :
+
+1. **« À trancher »** — l'issue est un **choix produit** : plusieurs issues
+   défendables, et la réponse change ce qui est construit ou ce que
+   l'utilisateur voit. Chaque item porte les options, leur coût et la préco.
+   **Aucun défaut** : une réponse qui ne le couvre pas fait reposer **ce seul
+   item**, rien n'est écrit pour lui entre-temps.
+2. **« À regarder »** — l'orchestrateur a une préco, mais elle fait subir un
+   **coût** à l'utilisateur (confort perdu, limite assumée, report en
+   hors-scope). Chaque item porte ce coût et la préco. Sans contestation, la
+   préco s'applique.
+3. **« Le reste »** — un trou de rédaction, de tests ou de vérification,
+   **sans choix produit**. Une ligne par objection : numéro, trou, issue
+   (révisée ou défendue). Sans contestation, la préco s'applique.
+
+Dans le doute entre deux niveaux, **le niveau le plus haut l'emporte** :
+sur-classer coûte une ligne de lecture, sous-classer retire une décision à
+l'utilisateur.
+
+Les items « À trancher » et « À regarder » sont écrits en termes d'**effet
+visible** (produit, usage), jamais de mécanique d'implémentation. Le rendu se
+clôt par une ligne **« Donc : … »** qui nomme exactement la réponse attendue,
+item par item (ex. « ton choix sur le 12, et un ok/non sur le 2 »). **Sans
+item « À trancher » ni « À regarder »**, cette ligne dit que les précos
+s'appliquent : **aucune question** n'est posée, et la passe **enchaîne dans le
+même tour**.
+
+Pour chaque item des deux premiers niveaux, et pour chaque objection du reste
+contestée :
 
 - **objection juste** → **réviser** la section visée de la spec du ticket ;
 - **objection à côté** → **défendre** (écrire la défense, pas la jeter).
 
 Les deux issues atterrissent dans une section **`## Challenge`** appendée au corps
 de la spec du ticket visé, sur le modèle de `## Escalades (D10)` : le frontmatter
-reste muté exclusivement par l'outil. **Ne clore l'étape que lorsque chaque
-objection a une issue écrite** dans `## Challenge`.
+reste muté exclusivement par l'outil. Chaque issue dit **qui l'a décidée** :
+**tranchée par l'utilisateur**, ou **préco non contestée**. **Ne clore l'étape
+que lorsque chaque objection a une issue écrite** dans `## Challenge`.
 
-⛔ **Cette écriture est une mutation** : elle attend l'aval du
-**§ Récap avant effets de bord**, au même titre que les appels CLI.
+⛔ **Cette écriture est une mutation** : elle attend le **rendu du bandeau** du
+**§ Récap avant effets de bord** — et la **réponse** à la gate quand elle y est
+armée —, au même titre que les appels CLI.
+
+### Mesure
+
+SKILL-151 — la lecture a posteriori du dosage que ce § produit : **toi,
+orchestrateur**, tu lances `challenges.mjs`, **depuis ton propre outil shell**,
+jamais un sous-agent (même motif que l'écrivain de mesures de l'Étape 6.8 de
+`/sdd-run-ticket` : lancée par un sous-agent, la commande mesurerait autre
+chose, silencieusement).
+
+```bash
+CHALLENGES="$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','review-log','challenges.mjs'))")"
+node "$CHALLENGES" spawn --date "<DATE_DU_JOUR>" --repo "<RACINE_CIBLE>" --mode "<mode>" \
+  --lot "<IDS_LOT>" --case "<CAS_DOSAGE>" --challengers "<CHALLENGERS_POSES>" \
+  --lens "<LENTILLE>" --lens "<LENTILLE>" …
+```
+
+L'appel se place **juste après le spawn** des challengers — **y compris en cas
+0**, où il n'y a aucun challenger à spawner mais où le dosage **a quand même
+choisi zéro** : `--case 0 --challengers 0`, sans `--lens`. `--floor` accompagne
+l'appel quand le plancher de profondeur a relevé le cas de 0 à 1 (ci-dessus).
+Cette écriture n'est **pas** ancrée sur la gate ni sur aucun signal nommé du
+§ Récap avant effets de bord : elle se place **au spawn**, quel que soit ce que
+la gate décide ensuite d'afficher.
+
+Quand l'arbitrage des objections (ci-dessus, « Arbitrage ») se **clôt** — chaque
+objection a son issue écrite dans `## Challenge` — enregistre le rendement dans
+une seconde fiche, **jamais en cas 0** (aucun arbitrage n'a eu lieu) :
+
+```bash
+node "$CHALLENGES" outcome --date "<DATE_DU_JOUR>" --lot "<IDS_LOT>" \
+  --revised "<REVISEES>" --defended "<DEFENDUES>"
+```
+
+⛔ **Ne jamais commiter dans `~/sdd-metrics`** — même règle que l'écrivain de
+l'Étape 6.8 de `/sdd-run-ticket`. Un no-op (`~/sdd-metrics` absent ou sans
+`.git`, exit 0 sans chemin écrit) n'est **pas** une panne : son motif se
+reporte dans ta réponse finale, la passe continue normalement. La lecture a
+posteriori de ce que ces fiches accumulent se fait par
+`node "$CHALLENGES" summary` — hors de ce skill, à la demande.
 
 ---
 
@@ -553,28 +855,29 @@ cd "<RACINE_CIBLE>" && node "$HOME/.claude/tools/backlog/backlog.mjs" mature "<T
 ```
 
 Un ticket du lot par appel **quand cet appel a lieu** (voir le régime ci-dessous),
-et seulement une fois obtenu l'aval du **§ Récap avant effets de bord**. Les trois
+et seulement après le **rendu du bandeau** du **§ Récap avant effets de bord** —
+et, quand la gate y est armée, après la **réponse** à cette gate. Les trois
 vocabulaires et la doctrine « quand choisir `deep` » vivent chez `/backlog` ;
 l'échelle de choix du modèle, dans `rules/maturation.md`. Ce skill n'en pose pas de
 seconde copie.
 
 Avant d'appeler l'outil, **relis le § Portée que l'Étape 5 vient d'écrire** : s'il
 satisfait le critère « doc-only » de `commands/backlog.md`, § Étape 1 (« Quand
-choisir `none` ») — c'est là qu'il vit, pas ici —, **propose** `review none` dans
-la ligne `Triplet` du récap, avec son motif. Même format que l'Étape 5.5 : tu lis
-les signaux, tu proposes le cas dans le récap, l'utilisateur peut override. ⛔
-Aucune copie du critère ici : ni les trois conditions, ni l'exclusion — même
-interdiction que celle que cette étape s'applique déjà pour « quand choisir
-`deep` ».
+choisir `none` ») — c'est là qu'il vit, pas ici —, **décide** `review none` : la
+ligne `Triplet` du bandeau l'affiche, avec son motif (`review none — § Portée
+doc-only : …`). Même régime que le dosage de l'Étape 5.5 : tu lis les signaux, tu
+décides, le bandeau l'affiche, et aucune question n'en naît — une autre revue se
+demande avant l'invocation. ⛔ Aucune copie du critère ici : ni les trois
+conditions, ni l'exclusion — même interdiction que celle que cette étape
+s'applique déjà pour « quand choisir `deep` ».
 
-⚠️ **La proposition écrite en continuation détermine `<REVUE>`, elle ne s'y
-ajoute pas.** La ligne `Triplet` et l'appel `mature … --review "<REVUE>"` de ce
-même § Étape 6 partagent le même trou `<REVUE>` : quand la proposition `none`
-est affichée et n'est pas overridée par la réponse au § Récap, `<REVUE>` **vaut**
+⚠️ **La décision `none` détermine `<REVUE>`, elle ne s'y ajoute pas.** La ligne
+`Triplet` et l'appel `mature … --review "<REVUE>"` de ce même § Étape 6 partagent
+le même trou `<REVUE>` : quand le critère doc-only tient, `<REVUE>` **vaut**
 `none` — au même titre que les deux autres variantes de la même ligne (« aucun
 appel », « STOP ») remplacent la valeur plutôt que de la compléter. `<REVUE>`
-n'est jamais indéterminé : c'est soit la valeur déjà connue avant la proposition,
-soit la valeur proposée si elle tient et n'est pas overridée.
+n'est jamais indéterminé : c'est soit la valeur déjà connue, soit `none` quand le
+critère tient.
 
 ### Régime de re-maturation — indexé sur le STATUT, pas sur le triplet
 
@@ -586,10 +889,10 @@ triplet, et un `maturing` d'origine peut aussi bien ne pas en porter.
 
 | Statut | Ce que fait l'Étape 6 |
 |---|---|
-| `maturing` | **appeler `mature`** — c'est la maturation nominale, qu'un triplet préexiste ou non. La proposition `none` est **faite** si le critère tient — c'est le cas nominal |
-| `todo` · `wip` · `merged` · `shipped`, **et** triplet à changer | **appeler `mature`** — le triplet est de la donnée, on le corrige ; le statut, lui, ne bougera pas. La proposition `none` est **faite** : l'appel a lieu, le triplet est de la donnée qu'on corrige |
-| `todo` · `wip` · `merged` · `shipped`, **et** triplet identique | **ne pas appeler `mature`**, et le dire dans le récap — l'appel **réécrirait `matured`** à la date du jour, effaçant la date à laquelle le triplet a réellement été décidé. **Aucune proposition** `none` : il n'y a pas d'appel `mature` à informer, et la ligne `Triplet` porte déjà sa variante « aucun appel » |
-| `parked` · `wont` | **stopper** et le dire : l'outil refuse (`exec: interdit pour le statut « … »`), l'invariant `exec` n'admettant le triplet que sur `todo`/`wip`/`merged`, et optionnellement `shipped`. Ces deux statuts sont un **engagement**, pas une étape de cycle : un ticket parqué se dé-parque (`set status=maturing`) avant d'être maturé, il ne se mature pas en place. **Aucune proposition** `none` : le régime est un STOP, la ligne `Triplet` porte déjà sa variante |
+| `maturing` | **appeler `mature`** — c'est la maturation nominale, qu'un triplet préexiste ou non. La décision `none` est **prise** si le critère tient — c'est le cas nominal |
+| `todo` · `wip` · `merged` · `shipped`, **et** triplet à changer | **appeler `mature`** — le triplet est de la donnée, on le corrige ; le statut, lui, ne bougera pas. La décision `none` est **prise** : l'appel a lieu, le triplet est de la donnée qu'on corrige |
+| `todo` · `wip` · `merged` · `shipped`, **et** triplet identique | **ne pas appeler `mature`**, et le dire dans le récap — l'appel **réécrirait `matured`** à la date du jour, effaçant la date à laquelle le triplet a réellement été décidé. **Aucune décision** `none` : il n'y a pas d'appel `mature` à informer, et la ligne `Triplet` porte déjà sa variante « aucun appel » |
+| `parked` · `wont` | **stopper** et le dire : l'outil refuse (`exec: interdit pour le statut « … »`), l'invariant `exec` n'admettant le triplet que sur `todo`/`wip`/`merged`, et optionnellement `shipped`. Ces deux statuts sont un **engagement**, pas une étape de cycle : un ticket parqué se dé-parque (`set status=maturing`) avant d'être maturé, il ne se mature pas en place. **Aucune décision** `none` : le régime est un STOP, la ligne `Triplet` porte déjà sa variante |
 
 ---
 
@@ -598,11 +901,19 @@ triplet, et un `maturing` d'origine peut aussi bien ne pas en porter.
 ⚠️ **Cette section est une barrière, pas une conclusion.** Elle est écrite en
 dernier parce que le lot et les arbitrages doivent être connus pour la remplir, mais
 elle s'affiche **avant la première mutation, quelle qu'elle soit**. Les
-Étapes 4, 5, 5.5 et 6 y renvoient et **ne mutent rien** tant qu'elle n'a pas eu son
-aval : un récap affiché après coup ne protège de rien, répondre « non »
-n'annulerait plus rien.
+Étapes 4, 5, 5.5 et 6 y renvoient et **ne mutent rien** avant le **rendu du
+bandeau** ci-dessous — ni, quand la gate est armée, avant la **réponse** à cette
+gate : un récap affiché après coup ne protège de rien.
 
-Elle énumère **les cinq mutations** que la suite produira :
+⚠️ **Deux blocs, deux rôles, et c'est le bandeau qui rend la barrière tenable.**
+Le bandeau **n'est pas interrogatif** : n'attendant aucune réponse, il est **rendu
+avant les mutations dans le même tour**, sans que tu rendes la main. La gate, elle,
+n'est rendue que sur signal — et là, tu t'arrêtes pour de bon. C'est la
+contradiction que ce § portait jusqu'ici qui se referme : « barrière avant la
+première mutation » **et** une question dont l'absence de réponse valait
+acceptation ne se satisfaisaient pas ensemble dans un seul tour d'agent.
+
+Elle énumère **les six mutations** que la suite produira :
 
 1. la fermeture d'escalade — `escalations close`, qui grave un marqueur dans le
    corps d'une spec ;
@@ -611,20 +922,34 @@ Elle énumère **les cinq mutations** que la suite produira :
 3. l'ouverture du **ticket traitant** (§ Étape 4) — `new`, dans le dépôt de son
    livrable, quand l'arbitrage produit du travail plutôt qu'une simple fermeture ;
 4. les écritures de **corps de spec** de l'Étape 5 (§ Portée, § Tests, § Vérification,
-   plus les sections de diagnostic d'un `bug`), et l'écriture de la section
+   les sections de diagnostic d'un `bug`, et la section `## Inventaire` quand
+   `<PROFONDEUR>` vaut `2+`), et l'écriture de la section
    `## Challenge` de l'Étape 5.5 quand le dosage n'est pas le cas 0 ;
 5. la pose du triplet — `mature`, quand l'Étape 6 l'appelle réellement (voir le
-   régime de l'Étape 6).
+   régime de l'Étape 6) ;
+6. la fiche de mesure du dosage (§ Étape 5.5, « Mesure ») — `challenges.mjs
+   spawn`/`outcome`, écrite **hors du dépôt versionné par ce skill**
+   (`~/sdd-metrics`, jamais commitée) : listée ici pour que « la première
+   mutation, quelle qu'elle soit » reste vrai même pour un effet de bord qui
+   n'atterrit dans aucun des dépôts à commiter ci-dessous.
 
 La ligne `Repo` — lue du champ `mode` de l'Étape 1 (`same-repo` / `cross-repo`) —
 est le **seul** endroit où un changement de dépôt devient visible **avant** la
 première mutation.
 
+**Le bandeau — toujours rendu, jamais interrogatif.**
+
 ```
 Maturation du lot :
   Repo       : <RACINE_CIBLE>   ← même dépôt que la session | ⚠️ CROSS-REPO
-  Lot        : <TICKET-ID> « … »   (maturing)
-               … une ligne par id résolu
+  Lot        : énuméré par l'utilisateur | proposé par le skill   ← comment il a été constitué
+               <TICKET-ID> « … »   (maturing)
+               … une ligne par id résolu — et ce lot affiché EST le lot : aucun id
+                 ne s'y ajoute ensuite, quelle que soit la façon dont il a été constitué
+  Profondeur : <TICKET-ID> → <PROFONDEUR> saut(s)
+               chaîne porteuse de <TICKET-ID> : <CHEMIN_SPEC_PORTEUR> (saut 1) ← <CHEMIN_SPEC_PORTEUR> (saut 2)
+               … une ligne par id du lot, et TOUS les sauts que la marche a parcourus —
+                 jamais le seul saut 1, qui n'est pas ce qui fait passer de 1 à 2+ ; rien à 0 saut
   Escalades  : <TICKET-ID> · <TAG_ESCALADE> → ce que l'utilisateur a tranché
                traitée par : <TICKET_TRAITANT>   | traitée sur place : <LOCUS_AMENDEMENT>
                hors lot, signalées et NON traitées : …
@@ -635,17 +960,77 @@ Maturation du lot :
   Specs      : <TICKET-ID> → sections réécrites : …
   Challenge  : cas <0|1|2|3> → <n> challenger(s) vierge(s)
                signaux : <ce que tu as lu — taille du lot, schéma, code ressuscité, gate externe…>
+                         <+ plancher de profondeur, nommé quand il s'applique : cas relevé de 0 à 1>
   Triplet    : <TICKET-ID> → model <MODELE> · effort <EFFORT> · review <REVUE>
                | ⚠️ aucun appel — triplet déjà posé et inchangé
                | ⛔ STOP — statut <parked|wont> : engagement, pas maturable en l'état
-               | ⚠️ proposition `none` — § Portée doc-only : <les fichiers qui la satisfont>
+               | review none — § Portée doc-only : <les fichiers qui la satisfont>
                (voir le régime de l'Étape 6)
-
-Procéder ? (oui / non — défaut oui)
 ```
 
-Réponse explicitement `non` ou `n` → **arrêter**. Sinon **continuer** : un skill
-invoqué explicitement ne redemande pas l'autorisation qu'il vient de recevoir.
+Tu l'émets, puis tu **enchaînes dans le même tour** : ce bloc ne pose aucune
+question, et un skill invoqué explicitement ne redemande pas l'autorisation qu'il
+vient de recevoir.
+
+**La gate — rendue SEULEMENT sur signal, et alors bloquante.**
+
+Un signal l'arme. La liste est **fermée**, et c'est le **seul** critère : aucun
+signal → aucune question, le chemin est nominal. ⛔ N'écris **jamais**, à côté
+d'elle, une règle visuelle du type « un bandeau dont aucune ligne ne porte `⚠️` ou
+`⛔` n'est suivi d'aucune question » : **marquage et armement sont indépendants,
+dans les deux sens**. La ligne `Repo` porte à elle seule les deux : sa variante
+`⚠️ CROSS-REPO` n'arme aucun signal — un id trouvé seulement dans `$HOME/.claude`,
+ou nommé par `--repo`, n'a pas été deviné —, pas plus que la variante `⚠️ aucun
+appel` de la ligne `Triplet` ; et ni l'une ni l'autre ne le doit à son
+pictogramme, puisque ce qui arme est le **prédicat** écrit dans la prose de la
+ligne de gate, jamais le marqueur. Réciproquement, **un signal peut s'armer sans
+qu'aucune ligne du bandeau porte de marqueur**, parce que le fait qui l'arme se
+lit alors dans une ligne ordinaire — ainsi de (i) : un dépôt ambigu retient la
+session, et la ligne `Repo` qui le porte dit `← même dépôt que la session`, sans
+marqueur. ⚠️ Ce qui porte la clause est la **propriété**, jamais l'instance :
+celles qu'on vient de citer ne sont que des **illustrations**, et la clause reste
+vraie quand la liste change — l'exemple, lui, a déjà dû être re-choisi trois
+fois. Les deux clauses seraient vraies séparément et fausses ensemble.
+
+```
+⛔ Gate — n'affiche QUE les signaux réellement armés :
+  (i) dépôt ambigu — <TICKET-ID> existe aussi dans $HOME/.claude ; <RACINE_CIBLE>,
+      le dépôt de la session, a été retenue (l'autre copie : --repo "$HOME/.claude")
+      … une ligne par id du lot où `ambiguous` vaut `true`
+
+Procéder ? (oui / non)
+```
+
+Réponse `oui` → **continuer**. **Toute autre réponse, y compris l'absence de
+réponse → arrêter.** Cette gate n'a **aucun défaut**, dans aucune de ses deux
+moitiés : une question rendue sur un cas anormal se répond, elle ne se présume pas.
+
+**Ce qu'« oui » autorise, signal par signal** — une question sans défaut rend
+l'indétermination coûteuse, alors elle dit ce qu'elle achète :
+
+- **(i)** les mutations du lot partent dans `<RACINE_CIBLE>` — le dépôt de la
+  session, retenu —, et la copie de `$HOME/.claude` n'est jamais touchée. L'autre
+  copie se prend par une nouvelle invocation avec `--repo` (§ Arguments).
+
+**Le chemin nominal n'a aucune question.** Le dosage de challenge (Étape 5.5) et
+la revue `none` (Étape 6) sont des **décisions** du skill, affichées au bandeau
+et appliquées dans le même tour : aucun signal ne s'arme sur eux, quel que soit le
+cas. Tant que (i) n'est pas armé, le bandeau est rendu, **aucune question n'est
+posée**, et la passe enchaîne dans le même tour.
+
+⛔ **Le dosage ne désarme pas la gate** — (i) lui est orthogonal, et s'arme sur un
+petit lot comme sur un grand : un dépôt deviné arme (i), fût-ce sur un lot de 1 en
+cas 0. Le critère reste **celui de la liste fermée, et il n'y en a pas de
+second** : la gate est rendue dès que (i) est armé, et c'est sa réponse qui
+conditionne la première mutation.
+
+⚠️ **Coût assumé.** Le dosage cesse d'être overridable à la volée **dans tous les
+cas**, et la revue `none` de même : demander un challenge, un autre dosage ou une
+autre revue devient un geste **avant** l'invocation, pas une réponse à une
+question. C'est le prix du chemin nominal sans question, et il est écrit ici pour
+qu'il ne se re-litige pas au premier agacement. Le dosage décidé se lit a
+posteriori par `challenges.mjs summary` (§ Étape 5.5, « Mesure ») ; la revue
+décidée, dans le `exec.review` du ticket, que pose l'appel `mature` de l'Étape 6.
 
 ⛔ **Ce skill ne commite pas** — et les dépôts à commiter se **dérivent**, jamais
 une liste fermée à un nombre fixe : chaque `<DEPOT_OUVERTURE>` réellement utilisé

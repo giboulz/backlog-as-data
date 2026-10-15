@@ -83,18 +83,118 @@ Sinon (aucun fichier `*-coherence.test.{js,ts}`) : étape sautée silencieusemen
 
 Afficher le résultat de `git status`.
 
-- Si le working tree est **propre** (rien à committer) : passer directement à l'étape 2.
-- Sinon :
-  - Si `$ARGUMENTS` est fourni → l'utiliser directement comme message de commit.
-  - Sinon → demander le message de commit à l'utilisateur et **attendre sa réponse**.
+⚠️ **Ce que devient un `$ARGUMENTS` non repris** — règle valable dans les
+**deux** régimes ci-dessous, working tree propre compris. Un argument qui n'est
+pas capté par cette étape reste une **demande en attente**, honorée par
+l'Étape 6 de ce même skill, plus bas — jamais perdu. Ne jamais laisser cette
+demande disparaître en silence.
 
-  Puis exécuter :
-  ```bash
-  git add -A
-  git commit -m "<message>"
-  ```
+- Si le working tree est **propre** (rien à committer) : passer directement à
+  l'étape 2 — `$ARGUMENTS`, s'il était fourni, reste une demande en attente
+  pour l'Étape 6 : c'est le régime le plus fréquent, celui qui suit un
+  `/sdd-run-ticket` dont l'implémenteur a déjà commité.
+- Sinon : `/send` compose le message de commit lui-même, l'affiche, et committe.
+  Le message n'est **jamais** demandé à l'utilisateur ; l'affichage est un
+  constat, pas une demande de confirmation.
 
-  - Si l'exit code est non-zéro : **stopper immédiatement**, afficher l'erreur.
+### La convention de message, et pourquoi elle est stricte
+
+Forme : `type(scope): sujet` — un type parmi `feat`, `fix`, `docs`, `chore`,
+`refactor`, `test` ou `perf`, un scope entre parenthèses, un `!` optionnel, les
+deux-points, une espace, un sujet non vide. Le scope, parenthèses comprises, est
+**facultatif** : `type: sujet` est aussi conforme — c'est la forme du repli
+ci-dessous, et elle est acceptée en entrée pour la même raison qu'elle est émise
+en sortie. Sans scope, aucun ticket n'est promu, ce qui est correct : il n'y en a
+aucun à promouvoir.
+
+⛔ **Seuls `feat` et `fix` promeuvent un ticket.** Le hook `merge` de l'Étape 4.5
+n'extrait un id que des sujets de ces deux types, et seulement si leur scope a la
+forme d'un id. Un commit qui porte le travail d'un ticket sous un autre type ne
+promeut rien, et le fait **en silence** : le hook sort toujours 0 (tolérance
+INFRA-11), le ticket reste bloqué en `wip`, et aucun test ne bouge.
+
+### Composer le message
+
+**1. Reprise verbatim de `$ARGUMENTS`** — dans deux cas, et deux seulement :
+
+- il matche la grammaire ci-dessus ;
+- il commence par `-m ` — le reste de la chaîne est le message, quelle que soit
+  sa forme.
+
+Tout autre `$ARGUMENTS` est du contexte libre : il **n'est pas pris pour
+message**. Il n'est pas perdu pour autant — c'est une demande ordinaire, à
+honorer **après** la fin du `/send`.
+
+**2. Sinon, dérivation** — observer ce que le commit porte :
+
+```bash
+git status --porcelain
+git diff --stat
+```
+
+- **type** — `feat` si le commit apporte une capacité neuve, `fix` s'il corrige.
+  En cas de doute, ou sur un diff mixte qui porte les deux : `fix`. ⛔ **Jamais
+  `docs` ni `chore`** pour un commit qui porte le travail du ticket, même quand
+  le diff ne touche que des `.md` : c'est le silence décrit ci-dessus. `docs` et
+  `chore` restent le type juste pour un commit qui ne porte aucun travail de
+  ticket — ouverture ou clôture d'escalade, ouverture ou maturation de ticket,
+  mutation de backlog — où l'absence de promotion est l'effet voulu. Cette
+  liste est là pour rendre la frontière **lisible**, pas pour être atteinte
+  ici : cette étape ne compose jamais un tel message. Deux mises en garde, parce
+  que le contraire se croit facilement :
+  - l'Étape 4.5 émet le sien (`chore(backlog): merge`) toute seule, sans passer
+    par ici ;
+  - `/mature`, lui, **ne commite pas du tout** (`commands/mature.md` : « ⛔ Ce
+    skill ne commite pas ») — ses artefacts restent à committer à la main, dans
+    **chaque** dépôt qu'il a touché, qui n'est pas forcément celui d'où part ce
+    `/send`. ⛔ Ne jamais conclure d'ici qu'une maturation est déjà commitée :
+    un dépôt ouvert et laissé sale perd son ticket neuf au prochain `/sync` ou
+    reset.
+- **scope** — deux sources, la première qui rend une valeur gagne.
+  1. Les commits déjà sur la branche :
+
+     ```bash
+     git log main..HEAD --format=%s
+     ```
+
+     Prendre le scope du sujet **le plus récent** qui matche `feat(…):` ou
+     `fix(…):` et dont le scope a la forme d'un id,
+     `^[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+$` — `git log` imprime en ordre
+     antéchronologique, c'est donc la **première** ligne rendue qui compte.
+     Source vide par construction au premier `/send` d'une branche déjà
+     fast-forwardée, et sur toute branche sans commit d'implémentation.
+  2. Le nom de la branche courante, par
+     `^claude/([a-z]+(?:-[a-z]+)*-[0-9]+)(?:-|$)`, mis en majuscules. Le
+     suffixe après le numéro est facultatif : `claude/skill-09` → `SKILL-09` ;
+     `claude/blg-11-skill-64-fcd415` → `BLG-11` ;
+     `claude/skill-send-improvement-d1b09e` → rien (aucun segment de chiffres).
+- **repli** — si les deux sources sont muettes : `type: sujet`, sans
+  parenthèses. Forme conventionnelle valide, sans promotion — ce qui est correct
+  ici : aucun ticket n'est en jeu.
+- **sujet** — en français, en minuscules, ce que fait le diff.
+
+**3. Afficher, puis committer.** Avant le commit, afficher une ligne qui donne
+le message retenu et d'où il vient — repris verbatim, ou dérivé. Deux mentions
+s'y ajoutent selon le cas :
+
+- si le message retenu ne remplit pas les **deux** conditions de promotion
+  rappelées plus haut — le type (`feat` ou `fix`) **et** un scope qui a la forme
+  d'un id — avertir qu'il ne promouvra aucun ticket. Les deux moitiés comptent :
+  un `fix(cli): …` repris verbatim a le bon type et un scope qui n'est pas un
+  id ; il ne promeut rien, exactement comme un `docs(…)`. Le repli sans scope y
+  tombe aussi ;
+- si un `$ARGUMENTS` non conforme était présent : dire qu'il n'a pas été pris
+  pour message, et qu'il sera traité comme une demande après le `/send`.
+
+⛔ Cette ligne n'est **pas** un point d'arrêt : `/send` n'attend aucune réponse,
+et enchaîne immédiatement sur
+
+```bash
+git add -A
+git commit -m "<message>"
+```
+
+- Si l'exit code est non-zéro : **stopper immédiatement**, afficher l'erreur.
 
 ---
 
@@ -102,7 +202,8 @@ Afficher le résultat de `git status`.
 
 **Substitutions utilisées dans ce skill** : `<chemin_main>` (résolu ci-dessous),
 `<branche_courante>` (la branche depuis laquelle `/send` est lancé), `<message>`
-(le message de commit — `$ARGUMENTS` ou demandé à l'utilisateur, Étape 1).
+(le message de commit composé par l'Étape 1 — repris verbatim de `$ARGUMENTS`
+seulement s'il était déjà conforme ou marqué `-m`, dérivé du diff sinon).
 
 ```bash
 git worktree list
@@ -118,14 +219,29 @@ Ne jamais l'utiliser pour lire ou écrire des fichiers (`Read`, `Edit`, `Write`)
 
 ## Étape 3 — Rebase sur main
 
-Depuis le worktree courant, replacer les commits de la branche sur la pointe de main :
+Depuis le worktree courant, replacer les commits de la branche sur la pointe de main
+(cette étape peut être rejouée depuis l'Étape 4, quand `main` a avancé) :
 
 ```bash
 git rebase main
 ```
 
-- Si l'exit code est non-zéro (conflits) : **stopper immédiatement**.
-  Afficher l'erreur et indiquer à l'utilisateur de résoudre les conflits puis de relancer.
+Si l'exit code est non-zéro (conflits), lancer d'abord l'outil de régénération
+(SKILL-158) : un conflit qui ne porte **que** sur des artefacts générés du backlog
+(`backlog.json`, `specs/backlog.md`, `epics.json`) se résout par régénération
+depuis le frontmatter, `git add`, `git rebase --continue`, en boucle ; tout autre
+conflit laisse le rebase en cours et sort en exit non nul.
+
+```bash
+node "$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','rebase','regen-generated.mjs'))")"
+```
+
+- Outil en exit 0 : rebase terminé → poursuivre à l'Étape 3.5, qui se relance
+  **obligatoirement** (le rebase a touché les artefacts du backlog).
+- Outil en exit non-zéro — outil `regen-generated.mjs` absent compris : **stopper
+  immédiatement**. Afficher son message et indiquer à l'utilisateur de résoudre
+  les fichiers qu'il nomme, puis de relancer l'outil s'il le demande (artefacts
+  du backlog encore en conflit — jamais la version de `main`), puis `/send`.
 
 ---
 
@@ -171,7 +287,28 @@ git -C <chemin_main> merge <branche_courante> --ff-only
 ```
 
 - `--ff-only` garantit qu'aucun commit de merge n'est créé.
-- Si l'exit code est non-zéro : **stopper immédiatement**, afficher l'erreur.
+- Exit code zéro : poursuivre à l'Étape 4.5.
+- Exit code non-zéro : constater **pourquoi**, depuis le worktree courant (même
+  dépôt git que `<chemin_main>`, donc même ref `main`) :
+
+  ```bash
+  git merge-base --is-ancestor main HEAD
+  ```
+
+  - **Exit 1** — `main` contient des commits absents de la branche : il a
+    seulement avancé depuis le rebase de l'Étape 3 (cas normal sur un checkout
+    partagé par plusieurs sessions, pas une anomalie). Tant que moins de
+    5 tentatives de fast-forward (la première comprise) ont été faites : afficher
+    une ligne (`main a avancé pendant /send — re-rebase, tentative <n+1>/5`, non
+    bloquante, sans question posée), rejouer l'Étape 3 (rebase ; outil de
+    régénération sur conflit) puis l'Étape 3.5, puis retenter cette Étape 4. Si
+    la 5e tentative est refusée à son tour : **stopper**, nommer le nombre de
+    tentatives et la pointe de `main` du dernier refus
+    (`git rev-parse --short main`), et dire que relancer `/send` reprend le même
+    mécanisme.
+  - **Exit 0** (`main` est déjà ancêtre : le refus a une autre cause) ou tout
+    autre code (erreur git) : **stopper immédiatement**, afficher l'erreur du
+    merge.
 
 ### Étape 4.5 — Backlog-as-data : statut `merge`
 
@@ -199,7 +336,10 @@ if [ -f "$TOOL" ]; then
   # « [backlog:hook] merge : rien à faire » ne matche pas (event en minuscules).
   PATHS=""
   for id in $(printf '%s\n' "$OUT" | sed -n 's/^\[backlog:hook\] \([A-Z][A-Z0-9]*\(-[A-Za-z0-9]\{1,\}\)\{1,\}\) : .*/\1/p'); do
-    PATHS="$PATHS specs/$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]').md"
+    # Chemin RÉEL de la spec, lu dans backlog.json (régénéré par le hook) : jamais
+    # recalculé depuis l'id (specs en sous-dossiers, noms suffixés).
+    F="$( cd "<chemin_main>" && node -e "const t=require('./backlog.json').tickets.find((x)=>x.id===process.argv[1]);if(t)console.log(t.file)" "$id" )"
+    if [ -n "$F" ]; then PATHS="$PATHS $F"; else printf '[backlog] ⚠️ %s : aucune entrée dans backlog.json — spec non commitée\n' "$id"; fi
   done
   if [ -n "$PATHS" ]; then
     PATHS="backlog.json $PATHS"
@@ -209,6 +349,10 @@ if [ -f "$TOOL" ]; then
     # voisine y aurait stagé. `--only` se limite aux chemins nommés.
     git -C "<chemin_main>" diff --cached --quiet -- $PATHS \
       || git -C "<chemin_main>" commit -q --only -m "chore(backlog): merge" -- $PATHS
+    # `merge` a réécrit les fichiers AVANT le commit : un `add` ou `commit` en échec
+    # les laisse modifiés. On le dit au lieu de finir en silence.
+    SALE=$(git -C "<chemin_main>" --no-optional-locks status --porcelain -- $PATHS)
+    [ -z "$SALE" ] || printf 'MERGE NON COMMITE — les transitions ne sont PAS commitées :\n%s\n' "$SALE"
   fi
 fi
 ```
@@ -250,7 +394,8 @@ if [ -f "$TOOL" ] && { [ "$MODE" = "none" ] || [ "$MODE" = "push" ]; }; then
   # Commit scopé, même raison qu'à l'étape 4.5 (checkout main partagé).
   PATHS=""
   for id in $(printf '%s\n' "$OUT" | sed -n 's/^\[backlog:hook\] \([A-Z][A-Z0-9]*\(-[A-Za-z0-9]\{1,\}\)\{1,\}\) : .*/\1/p'); do
-    PATHS="$PATHS specs/$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]').md"
+    F="$( cd "<chemin_main>" && node -e "const t=require('./backlog.json').tickets.find((x)=>x.id===process.argv[1]);if(t)console.log(t.file)" "$id" )"
+    if [ -n "$F" ]; then PATHS="$PATHS $F"; else printf '[backlog] ⚠️ %s : aucune entrée dans backlog.json — spec non commitée\n' "$id"; fi
   done
   if [ -n "$PATHS" ]; then
     PATHS="backlog.json $PATHS"
@@ -258,6 +403,8 @@ if [ -f "$TOOL" ] && { [ "$MODE" = "none" ] || [ "$MODE" = "push" ]; }; then
     git -C "<chemin_main>" add -- $PATHS
     git -C "<chemin_main>" diff --cached --quiet -- $PATHS \
       || git -C "<chemin_main>" commit -q --only -m "chore(backlog): ship" -- $PATHS
+    SALE=$(git -C "<chemin_main>" --no-optional-locks status --porcelain -- $PATHS)
+    [ -z "$SALE" ] || printf 'SHIP NON COMMITE — les transitions ne sont PAS commitées :\n%s\n' "$SALE"
   fi
 fi
 ```
@@ -336,6 +483,44 @@ git -C <chemin_main> log --oneline -5
 
 ---
 
+## Étape 6 — Honorer la demande restée en attente
+
+Si `$ARGUMENTS` était **absent** — `/send` invoqué **sans argument** : ne rien
+afficher, ne rien exécuter. C'est le cas de l'invocation par `/sdd-run-ticket`
+(sa propre Étape 6.7 l'invoque sans lui passer de paramètre) — une ligne
+« aucune demande en attente » serait du bruit de routine à chaque cycle SDD.
+
+Si `$ARGUMENTS` était présent mais a déjà été **repris comme message de
+commit** à l'Étape 1 (point 1 de « Composer le message » : il matchait la
+grammaire, ou commençait par `-m `) : ne rien afficher non plus, ne rien
+exécuter — il a déjà été honoré, comme message ; il n'y a plus de demande en
+attente.
+
+Sinon, `$ARGUMENTS` porte une demande restée en attente depuis l'Étape 1 (elle
+n'a été prise ni pour message de commit — working tree propre ou sale — ni
+reprise par le cas ci-dessus). Deux gestes, dans cet ordre :
+
+1. Afficher une ligne qui **nomme** cette demande.
+2. L'**exécuter**, comme si l'utilisateur venait de la formuler. Une demande
+   qui est un slash command s'invoque par son skill — jamais paraphrasée.
+   Cette exécution reste soumise aux Règles strictes ci-dessous : si l'honorer
+   exigerait de pousser hors de l'unique cas de l'Étape 4.6, ou de lancer des
+   tests autres que les garde-fous structurels des étapes 0 et 3.5, ne pas
+   l'exécuter — la nommer (geste 1) suffit, et signaler l'obstacle au lieu de
+   l'exécuter.
+
+⚠️ Cette étape n'est atteinte que si `/send` est allé jusqu'à l'Étape 5, et
+seulement si `$ARGUMENTS` était présent et n'a pas déjà été honoré comme
+message de commit (les deux cas ci-dessus). Sur tout arrêt prescrit ailleurs
+dans ce skill (Prérequis, Étapes 0, 1, 3, 3.5, 4, ou le push de l'Étape 4.6) :
+si une telle demande existe, la dernière ligne affichée **nomme** la demande
+qui reste en attente, sans l'exécuter — l'utilisateur décide s'il la rejoue
+après avoir corrigé ce qui a arrêté `/send`. Si `$ARGUMENTS` était absent, ou
+déjà honoré comme message, un arrêt n'a rien à nommer à ce titre : ne rien
+ajouter.
+
+---
+
 ## Règles strictes
 
 - Ne **jamais** exécuter `git push`, **sauf** l'unique cas de l'Étape 4.6 : le projet
@@ -352,3 +537,7 @@ git -C <chemin_main> log --oneline -5
   mais vérifient l'intégrité de sources typées (avant ET après rebase).
 - Ne **jamais** toucher à `lib/changelog.ts`.
 - Exit code non-zéro à n'importe quelle étape → stopper, expliquer, ne pas continuer.
+  Première exception : l'exit du `git rebase main` de l'Étape 3, qui passe d'abord
+  par `regen-generated.mjs` — c'est l'exit de cet outil qui compte. Seconde
+  exception : le `merge --ff-only` de l'Étape 4 refusé parce que `main` a
+  avancé, qui reboucle (cf. Étape 4).

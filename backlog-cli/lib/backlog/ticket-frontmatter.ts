@@ -333,7 +333,15 @@ const baseSchema = z.object({
   priority: z.enum(TICKET_PRIORITIES).optional(),
   // INFRA-41 — bug|feature, optionnel (absent = feature). Calqué sur `surface`.
   kind: z.enum(TICKET_KINDS).optional(),
-  epic: z.string().min(1).optional(),
+  // BLG-14 D3 — mêmes refinements que `title` : le sérialiseur écrit
+  // `epic: ${fm.epic}` sur une ligne (saut de ligne = clé injectée) et le parseur
+  // trim à la relecture (espace de queue = pas de round-trip).
+  epic: z
+    .string()
+    .min(1)
+    .refine((s) => s.trim() === s, "epic: pas d'espaces de tête/queue")
+    .refine((s) => !/[\r\n]/.test(s), "epic: doit tenir sur une seule ligne")
+    .optional(),
   // INFRA-12 — annotations de pilotage (ex-RoadmapTicketRef). `blockedBy` est un
   // tableau d'ids (issu d'un scalaire comma-séparé, cf. LIST_KEYS) ; `note` reste
   // mono-ligne (round-trip-sûr, le parser est single-line).
@@ -527,7 +535,7 @@ export function serializeTicketFile(
   ];
   if (fm.priority) lines.push(`priority: ${fm.priority}`);
   if (fm.kind) lines.push(`kind: ${fm.kind}`);
-  if (fm.epic) lines.push(`epic: ${fm.epic}`);
+  if (fm.epic) lines.push(`epic: ${yamlScalar(fm.epic)}`);
   if (fm.surface) lines.push(`surface: ${fm.surface}`);
   if (fm.blockedBy && fm.blockedBy.length > 0) {
     lines.push(`blockedBy: ${fm.blockedBy.join(", ")}`);

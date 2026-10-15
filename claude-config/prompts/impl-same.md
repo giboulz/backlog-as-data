@@ -64,8 +64,13 @@ récents (dont la maturation de TON ticket) peuvent ne pas y être encore.
 git rebase main
 ```
 
-- Conflits → résoudre en gardant l'état de `main` pour tout ce qui ne concerne pas
-  ton ticket. Si tu ne peux pas, **arrête** et signale.
+- Conflits → lance d'abord l'outil `regen-generated.mjs` (régénère les artefacts
+  du backlog, puis continue le rebase) :
+  `node "$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','rebase','regen-generated.mjs'))")"`.
+  Exit 0 → continue. Sinon, résoudre les fichiers qu'il nomme en gardant l'état
+  de `main` pour ce qui ne concerne pas ton ticket, puis, s'il le demande,
+  relance l'outil (jamais `backlog.json` repris de `main`). Si tu ne peux pas,
+  **arrête** et signale.
 
 ## Étape 0.5 — Environnement (node_modules) : vérifier avant de présumer
 
@@ -213,17 +218,69 @@ la ligne **Worktree** de ton prompt de reprise, puis constate par
 l'Étape 0, lui, reste vrai et reste dû : cette ligne désigne le worktree isolé de
 ton prédécesseur, donc une branche `worktree-agent-*`, jamais `claude/*`.
 
-⛔ **Et le § « Outils de fichiers » change de régime avec la sonde.** Sans
-`isolation`, aucun sandbox ne borne `Write`, `Edit`, `Read`, `Grep` ni `Glob` :
-ils résolvent leurs chemins **relatifs** sur le répertoire d'où tu as été lancé —
-celui de la session qui t'a lancé, jamais ton worktree. **Travaille donc en
-chemins ABSOLUS**, tous préfixés par ta ligne **Worktree**. Un chemin relatif ne
-sera pas refusé : il écrira ailleurs, en silence, potentiellement dans le
-**checkout live** de ce dépôt — le mode de défaillance le plus coûteux de ce
-régime. La consigne « si un outil refuse un chemin absolu → repasse en
-**relatif** » du § « Outils de fichiers » ne vaut QUE pour le régime « repris en
-contexte » : ici, un chemin absolu qui ne commence pas par ta ligne **Worktree**
-est un bug à corriger, jamais un motif de repasser en relatif.
+⛔ **Et le § « Outils de fichiers » change de régime avec la sonde — deux gardes
+ci-dessous, pas un.** Ce §-là décrit le régime « repris en contexte », où tu es
+ancré sur ton propre worktree. Ici tu ne l'es pas, et **deux de ses phrases
+tombent — celles-ci, nommément, et aucune autre** : « si un outil refuse un
+chemin **absolu** […] → repasse en **relatif** », et « N'« entre » pas dans un
+autre worktree. » La seconde interdit mot pour mot le geste que le premier garde
+ci-dessous te **prescrit** ; c'est ce ⛔ qui prime, tu n'as rien à arbitrer. Tout
+le reste du § reste dû sans réserve : écrire par `Write`/`Edit` et jamais par
+`bash`/heredoc/PowerShell, ne toucher que des fichiers du worktree du ticket,
+et les deux exceptions en lecture seule.
+
+**Premier garde, celui du harnais : ré-ancre-toi AVANT ta première écriture.**
+Sans `isolation`, ton droit d'écriture reste ancré sur le worktree de la session
+qui t'a lancé : le harnais **refuse** tout `Write` / `Edit` visant un chemin
+situé **sous le répertoire du checkout de base** de ce dépôt et **hors** de ce
+worktree-là (« belongs to a different worktree », « is in the base repo
+checkout »). Or ta ligne **Worktree** désigne exactement un tel chemin —
+`<racine>/.claude/worktrees/agent-*`. `Read`, `Grep` et `Glob`, eux, traversent
+sans rien demander : sans le geste ci-dessous, tu peux tout lire et ne rien
+corriger. Le geste, en mode **« même repo »** (le régime que décrit ce fichier) :
+
+```
+EnterWorktree({path: <ta ligne Worktree>})
+```
+
+puis confirme par `git rev-parse --show-toplevel` que tu y es. Le ré-ancrage
+**déplace** ton droit d'écriture, il ne l'ajoute pas — les répertoires
+précédemment accessibles en écriture cessent de l'être, sans conséquence ici
+puisque tu n'écris que dans le worktree de l'implémenteur — et la session qui
+t'a lancé, elle, ne bouge pas.
+
+⚠️ **Ce verbe t'arrivera peut-être DIFFÉRÉ — figurer dans ta liste `tools:` ne
+veut pas dire que son schéma est chargé.** Le harnais annonce les outils différés
+par leur seul nom, dans un `<system-reminder>`, et les appeler tels quels rend
+`InputValidationError`. Charge alors le schéma, puis rejoue l'appel :
+
+```
+ToolSearch({query: "select:EnterWorktree", max_results: 5})
+```
+
+⛔ Cet `InputValidationError` n'est **PAS** un refus du harnais au sens du § « Si
+tu te trouves bloqué » : c'est une **erreur d'appel**, même case qu'un
+`old_string` introuvable — tu corriges et tu rejoues, tu ne t'arrêtes pas dessus.
+Ce qui serait un vrai blocage : un `ToolSearch` qui rend `No matching deferred
+tools found` **alors que** l'appel direct échoue aussi — le verbe est alors hors
+de ta liste. Là, arrête-toi et signale-le ; ne monte pas l'écriture autrement.
+
+**Second garde : les chemins ABSOLUS restent dus.** Ne compte pas sur le
+ré-ancrage pour fermer celui-là. Avant le geste, un chemin **relatif** se résout
+sur le répertoire d'où tu as été lancé — qui n'est PAS le worktree du ticket ;
+après, le schéma de l'outil annonce déplacer ton « working directory », mais rien
+ici n'a **constaté** où `Write`, `Edit`, `Read`, `Grep` et `Glob` résolvent alors
+un chemin relatif. Or un chemin relatif ne sera pas **refusé** : s'il se résout
+ailleurs, il écrira ailleurs, en silence, potentiellement dans le **checkout
+live** de ce dépôt. **Travaille donc en chemins ABSOLUS**, tous préfixés par ta
+ligne **Worktree** — ils ferment la question dans les deux états, avant comme
+après. Un chemin absolu qui ne commence pas par ta ligne **Worktree** est un bug
+à corriger, jamais un motif de repasser en relatif.
+
+⚠️ Un `Write` **refusé après** un ré-ancrage réussi reste un **arrêt** : le
+dernier point du § « Si tu te trouves bloqué » s'applique tel quel — tu ne
+rejoues jamais par `bash`, par PowerShell ni par un drapeau de sandbox l'effet
+qu'un outil vient de refuser.
 
 <!-- PROJECTION:portee-conventionnelle -->
 ⛔ **Portée conventionnelle.** Un geste que le dépôt **prescrit sans latitude**
@@ -261,8 +318,12 @@ dans ton worktree**, n'y va pas le chercher. Le bloc ci-dessus en est une
 ligne **E1** de la table de tri ci-dessous. Corriger supposerait de retirer un
 geste que le dépôt prescrit sans latitude, ou d'élargir le § Portée — deux
 décisions de *quoi*. Escalade-le en nommant la convention, qui tient lieu de
-justification. ⛔ Ne le classe ni `corrigé` (il n'y a rien à corriger) ni sans
-suite.
+justification. ⛔ Ne le classe ni `corrigé` (il n'y a rien à corriger), ni
+`écarté` (il n'est **pas faux** : son constat tient et le geste est bien dans
+ton diff — il est hors critère *de portée*, ce qui est une décision de *quoi*),
+ni sans suite. Seule une escalade **remonte l'arbitrage à l'utilisateur** ; un
+`écarté` ne remonte rien, et la question « ce geste est-il vraiment
+conventionnel ? » ne serait jamais posée.
 
 ⚠️ **Trois « bandeaux » cohabitent dans ce fichier — ne les confonds pas.** Le
 bandeau de supersession ci-dessus remplit les trois conditions. Celui du
@@ -274,14 +335,22 @@ spec amendée), ne les remplit pas non plus : sa convention vit dans une **spec*
 du dépôt, qu'aucun mode d'emploi de sous-agent ne lit — condition 1 — donc il
 reste lui aussi un item de § Portée.
 
-1. **Tri.** Par défaut **TOUT finding est corrigé**. Trois exceptions fermées, et
-   aucune autre :
+<!-- COMMUN:tri-findings -->
+1. **Tri.** Par défaut **TOUT finding est corrigé**. **Quatre** exceptions
+   fermées, et aucune autre :
 
    | | Cas | Ce que tu fais |
    |---|---|---|
    | **E1** | La correction exige de **changer la spec** — le finding conteste le *quoi*, pas le *comment* | **Escalade** dans ta réponse. Tu ne touches pas à la spec. |
    | **E2** | **Dette préexistante** : le défaut existerait à l'identique si ton ticket n'avait jamais été livré | Crée un ticket (`backlog new`) et donne son id |
    | **E3** | La correction **casse un test existant vert** | **Escalade**. Tu ne modifies pas ce test. |
+   | **`écarté`** | Le finding est **faux** : son scénario ne se produit pas, ou son constat est démenti par le code | **Écarte-le**, avec une justification qui **cite** le constat (`fichier:ligne`, ou une commande et ce qu'elle rend) |
+
+   ⚠️ **`écarté` ne porte pas de numéro de la série `E`, et c'est délibéré.** La
+   série `E` désigne des **escalades** : elles remontent à l'utilisateur, qui
+   doit arbitrer. Un `écarté` ne remonte rien et n'attend aucun arbitrage — il
+   constate que le finding n'avait pas lieu d'être. Lui donner un numéro de la
+   série le ferait lire comme une escalade.
 
    ⚠️ **E2 est la seule exception au point 5 de la discipline SDD**, et elle passe
    par l'**outil** (`backlog new`), jamais par une édition à la main. L'outil laisse
@@ -303,10 +372,17 @@ reste lui aussi un item de § Portée.
    pas derrière « ce n'était pas un finding formel » — c'est exactement comme ça
    qu'un défaut passe.
 
-   ⛔ **Aucun rejet silencieux.** Un finding a exactement deux issues : corrigé, ou
-   escaladé **avec sa justification**. Tu n'as pas le droit de classer sans suite
-   parce que « ce n'est pas grave » — tu ne juges pas l'importance, tu constates
-   dans quelle case ça tombe, et la réponse est presque toujours « aucune ».
+   ⛔ **Aucun rejet silencieux.** Un finding a exactement trois issues : corrigé,
+   escaladé **avec sa justification**, ou **écarté sur un constat de fausseté**.
+   Tu n'as pas le droit de classer sans suite parce que « ce n'est pas grave » —
+   tu ne juges pas l'importance, tu constates dans quelle case ça tombe, et la
+   réponse est presque toujours « aucune ».
+
+   ⛔ **`écarté` n'est PAS la case du « juste, mais pas grave ».** Ni le coût de
+   la correction, ni l'enjeu, ni une sévérité `mineur` posée par un relecteur
+   n'autorisent un `écarté` : sa seule fondation légitime est la **fausseté
+   constatée**, et sa justification **cite** ce constat. Un finding vrai mais
+   mineur se corrige comme les autres.
 
    Si **deux findings se contredisent**, ne tranche pas : c'est **E1**, escalade les
    deux formulations ensemble.
@@ -322,17 +398,46 @@ reste lui aussi un item de § Portée.
    | 1 | corrigé (<sha>) |
    | 2 | escaladé — E1 : <justification> |
    | 3 | ticket créé — E2 : <id> |
+   | 4 | écarté — hors critère : <justification> |
    ```
 
    Puis **ARRÊTE-TOI**, working tree propre. Toujours pas de `/send`, pas de
    `/deploy`, et **pas de seconde revue** : tu n'en spawnes aucune.
+<!-- /COMMUN:tri-findings -->
 
 ## Garde-fous génériques (le CLAUDE.md du projet complète)
 
-- **Aucune commande qui touche un service live ou peut prompter.** Pas de connexion
-  DB, pas de dev server, pas d'outil interactif/CLI qui attend une entrée. Ton
-  worktree n'a pas les secrets (`.env.local`) → ces commandes échouent ou **hangent**.
-  Limite-toi aux commandes de test/typecheck hors-ligne du projet.
+- **Aucune commande qui touche un service live ou peut prompter, sauf l'exception
+  fermée ci-dessous.** Pas de connexion DB, pas de dev server, pas d'outil
+  interactif/CLI qui attend une entrée. Ton worktree n'a pas les secrets
+  (`.env.local`) → ces commandes échouent ou **hangent**.
+  **Exception fermée — mesure de labo en lecture seule**, à cinq conditions
+  cumulatives : une seule qui manque, et la commande retombe sous l'interdit
+  ci-dessus.
+  1. la commande — cible et charge comprises — est celle que nomme la
+     § Vérification du ticket : l'implémenteur ne choisit ni l'une ni l'autre ;
+  2. elle vise une URL publique en `https` — jamais `localhost`, une IP ou un nom
+     de réseau privé ;
+  3. la commande ne porte aucune authentification ni aucun secret qu'elle
+     fournirait elle-même (cookie de session, jeton d'accès, en-tête d'auth,
+     variable lue de `.env*`) — ce que la page chargée fait d'elle-même (cookie
+     anonyme d'un fournisseur d'auth, script tiers) ne compte pas ;
+  4. la commande n'écrit rien côté service : aucune soumission de formulaire,
+     aucune requête `POST`/`PUT`/`PATCH`/`DELETE` qu'elle émet elle-même — les
+     requêtes que la page émet d'elle-même au chargement (beacons d'analytics)
+     ne comptent pas ;
+  5. elle est non interactive et se termine d'elle-même, un nombre de runs fixé
+     par la commande ; aucun timeout explicite n'est exigé.
+
+  **Aucun prérequis réseau** : l'exception couvre la mesure, pas son
+  installation — aucun téléchargement de navigateur ni d'outil (`npx playwright
+  install` exclu). Si la mesure n'est pas exécutable dans le worktree
+  (navigateur absent, paquet manquant), déclare-le dans ton rapport final
+  (« mesure non exécutée : prérequis absent », et lequel), sans escalade et sans
+  contournement.
+
+  Hors cette exception, limite-toi aux commandes de test/typecheck hors-ligne du
+  projet.
 - **Lis les garde-fous spécifiques dans `CLAUDE.md`** (ex. règles de migration, ORM,
   fichiers interdits) et respecte-les à la lettre. S'il interdit une commande, ne la
   lance pas, même si elle te semble utile.

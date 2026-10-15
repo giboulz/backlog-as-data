@@ -195,17 +195,6 @@ Chaque `app/api/**/route.ts` doit avoir au minimum un test couvrant :
 
 Les tests E2E Playwright ne remplacent **pas** les tests unitaires de route.
 
-### Fichier > 800 lignes à découper avant d'y ajouter
-Tout fichier `db/repo/*.ts`, `lib/**/*.ts` ou `components/**/*.tsx` qui
-dépasse **800 lignes** doit être découpé **avant** d'y ajouter de nouvelles
-fonctions.
-
-Raison : seuil ergonomique pour l'agent. L'agent lit jusqu'à ~2000 lignes
-en un appel, mais navigue mal au-delà de 800 (offset/limit ciblés, repères
-perdus). Ne pas splitter prématurément un fichier cohérent sous 800 — le
-coût (commit, redistribution des tests, refonte des imports) dépasse le
-bénéfice.
-
 ### Environnement de test — `node_modules`, vérifier avant de présumer
 
 Un worktree ne résout pas toujours le `node_modules` de main : hors de
@@ -226,6 +215,23 @@ vivent en `<home>/claude-config-wt/<nom>`, hors de son arborescence, et
 Le mode d'emploi opératoire (quoi faire de chaque issue) vit dans
 `prompts/impl-same.md` et `prompts/impl-cross.md`, § « Étape 0.5 — Environnement
 (node_modules) », depuis SKILL-25 — pas ici.
+
+## Découper un fichier : au jugement, pas à un seuil
+
+Le risque réel n'est pas de se perdre dans un gros fichier : au-delà d'un plafond de
+l'outil de lecture, une lecture intégrale revient **tronquée** — et l'outil le dit : son
+message de troncature nomme la ligne de coupe et prévient de ne pas répondre sur la
+seule page rendue. Le signal n'est donc pas un nombre à maintenir, c'est cet
+avertissement.
+
+Découper est au **jugement de l'agent** : quand il peine réellement à lire ou modifier
+le fichier, pas à un nombre de lignes. ⛔ Ne plus ouvrir de ticket « fichier trop gros »
+par automatisme. ⛔ Ne plus disposer un finding de revue « fichier trop gros » comme
+obligatoire. Réserve inchangée : ne pas découper prématurément un fichier cohérent — le
+coût (commit, tests, imports) dépasse le bénéfice.
+
+Constaté le 2026-09-12, SKILL-127 : une lecture intégrale d'un gros fichier de ce dépôt
+revient tronquée par l'outil, qui prévient au lieu de laisser répondre en silence.
 
 ## Migrations Drizzle (tout projet utilisant Drizzle)
 

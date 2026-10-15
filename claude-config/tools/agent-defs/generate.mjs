@@ -64,9 +64,17 @@ export const SENTINEL =
 // (doc sub-agents.md). Volontairement SANS `Agent` (l'implémenteur ne spawne
 // jamais de relecteur — c'est l'orchestrateur qui conduit la gate) ni les outils
 // d'orchestration (SendMessage, Monitor…) ni les MCP (aucun service live).
+//
+// `EnterWorktree` (SKILL-119) : le CORRECTEUR de l'Étape 6.5 est spawné SANS
+// `isolation` et doit écrire dans le worktree de l'implémenteur. Le harnais
+// refuse désormais toute écriture visant un chemin sous le répertoire du
+// checkout de base et hors du worktree de la session qui l'a lancé
+// (specs/skill-119.md § Cause racine) : sans ré-ancrage explicite, l'Étape 6.5
+// est injouable en mode `same-repo`. Cette liste est un allowlist TERMINAL —
+// `ToolSearch` ne la contourne pas, d'où l'ajout ici et nulle part ailleurs.
 export const SHARED = Object.freeze({
   tools:
-    'Read, Grep, Glob, Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, TodoWrite, Skill, ToolSearch',
+    'Read, Grep, Glob, Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, TodoWrite, Skill, ToolSearch, EnterWorktree',
   body: [
     SENTINEL,
     '<!-- Régénérer : node tools/agent-defs/generate.mjs',
@@ -119,8 +127,18 @@ export const REVIEWER = Object.freeze({
 // agent-def annoncer des axes « dans le prompt d'invocation » : le relecteur
 // les y chercherait, ne les trouverait pas, et conclurait à un prompt tronqué —
 // alors que son mode d'emploi lui interdit d'en improviser.
+//
+// ⛔ SKILL-119 : `tools:` a son PROPRE littéral, il n'est plus aliasé sur
+// `SHARED.tools`. L'alias ferait hériter au relecteur le `EnterWorktree` ajouté
+// pour le correcteur — donc le droit d'écrire dans le worktree qu'il relit,
+// alors que `commands/sdd-run-ticket.md` pose qu'il est spawné sans
+// `isolation` et n'écrit JAMAIS dans ce worktree. Cette liste est donc
+// volontairement une COPIE, tenue identique à SHARED.tools À L'EXCEPTION de ce
+// verbe ; `__tests__/agent-defs-coherence.test.js` (SKILL-119, cas 2 et 5)
+// énumère les deux attendus et rougit si quelqu'un les ré-aliase.
 export const REVIEWER_SHARED = Object.freeze({
-  tools: SHARED.tools,
+  tools:
+    'Read, Grep, Glob, Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, TodoWrite, Skill, ToolSearch',
   body: [
     SENTINEL,
     '<!-- Régénérer : node tools/agent-defs/generate.mjs',
@@ -157,6 +175,90 @@ export function buildReviewerDef(shared = REVIEWER_SHARED) {
     shared.body +
     '\n';
   return { name: REVIEWER.name, filename: `${REVIEWER.name}.md`, content };
+}
+
+// --- Écrivain d'escalade (SKILL-120) -----------------------------------------
+//
+// Problème (specs/skill-120.md, qui traite l'escalade E1 finding 1 de
+// specs/skill-119.md) : le harnais refuse toute écriture visant un chemin sous
+// le répertoire du checkout de base et hors du worktree de la session. SKILL-119
+// a ré-ancré le CORRECTEUR (Étape 6.5) ; l'Étape 6.6.5, elle, demandait à
+// l'ORCHESTRATEUR d'écrire l'escalade dans `<WORKTREE_IMPL>` — en mode
+// `same-repo`, `<racine>/.claude/worktrees/agent-*`, exactement la géométrie
+// refusée. Le cycle restait donc bloqué une étape plus loin, et l'escalade
+// mourait avec la session : la « péremption » que cette étape existe pour
+// empêcher.
+//
+// Décision : un agent-def DÉDIÉ, `agents/sdd-escalade.md`, à qui
+// l'orchestrateur délègue le seul geste mécanique (append verbatim + commit),
+// en gardant pour lui le jugement (la COMPOSITION de l'entrée, passée par
+// FICHIER, jamais en prose dans le prompt). Réglage épinglé comme le relecteur
+// — `model: opus`, `effort: high` — pour la même raison : ne dépendre ni du
+// modèle ni de l'effort de la session orchestratrice. Le geste est court (une
+// poignée d'appels d'outil), mais un ré-ancrage manqué ou un texte paraphrasé
+// est exactement la panne que ce ticket ferme.
+export const ESCALADE = Object.freeze({
+  name: 'sdd-escalade',
+  model: 'opus',
+  effort: 'high',
+  description:
+    "Écrivain d'escalade SDD : se ré-ancre sur le worktree du ticket, appende " +
+    "verbatim l'entrée composée par l'orchestrateur dans la spec, et commite. " +
+    "Épinglé à un réglage fixe (model opus, effort high). Généré ; invoqué par " +
+    "l'Étape 6.6.5 de /sdd-run-ticket via subagent_type.",
+});
+
+// ⛔ `tools:` est un littéral PROPRE — jamais un alias de `SHARED.tools` ni de
+// `REVIEWER_SHARED.tools` (specs/skill-120.md, D3) : c'est le piège que
+// SKILL-119 vient de désamorcer sur le relecteur, et le rouvrir par la bande
+// serait une régression immédiate. La liste est délibérément COURTE : ce
+// sous-agent lit un fichier, appende dans un autre, commite. Il ne spawne rien
+// (pas d'`Agent`) et ne touche à aucun service.
+//
+// `EnterWorktree` est la SEULE chose qui rende le geste jouable, et
+// `ToolSearch` la seule qui rende `EnterWorktree` appelable : le verbe arrive
+// DIFFÉRÉ (son nom seul, dans un `<system-reminder>`), et un allowlist
+// d'agent-def est TERMINAL — `ToolSearch select:EnterWorktree` rend `No
+// matching deferred tools found` à un agent dont la liste ne le porte pas
+// (mesuré, SKILL-119). D'où les deux verbes ici, et nulle part ailleurs.
+export const ESCALADE_SHARED = Object.freeze({
+  tools: 'EnterWorktree, ToolSearch, Read, Edit, Write, Grep, Glob, Bash',
+  body: [
+    SENTINEL,
+    '<!-- Régénérer : node tools/agent-defs/generate.mjs',
+    '     Cohérence vérifiée par __tests__/agent-defs-coherence.test.js (npm test). -->',
+    '',
+    "Écrivain d'escalade SDD (Spec-Driven Development).",
+    '',
+    'Ta tâche concrète — le ticket, la spec à amender, le worktree où écrire et le',
+    "fichier qui porte le texte à recopier — arrive dans le **prompt d'invocation**",
+    "de l'Étape 6.6.5 de `/sdd-run-ticket`, pas ici. Ce prompt ne porte que ces",
+    "variables : il te pointe vers ton mode d'emploi (`prompts/escalade.md`), qui",
+    'porte tout le reste — ré-ancrage, placement, interdictions, commit. Lis-le en',
+    "entier avant d'écrire quoi que ce soit. Ce fichier-ci ne fixe qu'un réglage :",
+    'le modèle et le palier de reasoning (`model` / `effort` du frontmatter),',
+    'épinglés fixes — `opus` / `high` — indépendamment du modèle et de l’effort',
+    'de la session orchestratrice qui te spawne. Suis à la lettre le prompt reçu :',
+    'tu recopies un texte déjà écrit, tu n’en rédiges aucun et tu n’arbitres rien.',
+    '',
+  ].join('\n'),
+});
+
+// Construit l'agent-def de l'écrivain d'escalade, en mémoire. Fonction PURE de
+// ses entrées → idempotente (même contrat que buildReviewerDef).
+export function buildEscaladeDef(shared = ESCALADE_SHARED) {
+  const content =
+    '---\n' +
+    `name: ${ESCALADE.name}\n` +
+    `description: ${ESCALADE.description}\n` +
+    `tools: ${shared.tools}\n` +
+    `model: ${ESCALADE.model}\n` +
+    `effort: ${ESCALADE.effort}\n` +
+    '---\n' +
+    '\n' +
+    shared.body +
+    '\n';
+  return { name: ESCALADE.name, filename: `${ESCALADE.name}.md`, content };
 }
 
 // --- Fonctions pures ---------------------------------------------------------
@@ -246,6 +348,18 @@ export function writeReviewerDef(dir = AGENTS_DIR, shared = REVIEWER_SHARED) {
   return def;
 }
 
+// Écrit l'agent-def de l'écrivain d'escalade (SKILL-120). SÉPARÉ de
+// writeAgentDefs et de writeReviewerDef, pour la même raison qu'eux : ce def
+// n'est pas un palier, et le test de cohérence de chacun compare le disque à la
+// sortie de SA fonction — les mêler ferait dépendre un test d'un fichier que sa
+// fonction ne produit pas.
+export function writeEscaladeDef(dir = AGENTS_DIR, shared = ESCALADE_SHARED) {
+  fs.mkdirSync(dir, { recursive: true });
+  const def = buildEscaladeDef(shared);
+  fs.writeFileSync(path.join(dir, def.filename), def.content);
+  return def;
+}
+
 // Exécution directe : `node tools/agent-defs/generate.mjs` régénère les fichiers.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const defs = writeAgentDefs();
@@ -254,4 +368,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const reviewerDef = writeReviewerDef();
   process.stdout.write(`écrit agents/${reviewerDef.filename}\n`);
+  const escaladeDef = writeEscaladeDef();
+  process.stdout.write(`écrit agents/${escaladeDef.filename}\n`);
 }

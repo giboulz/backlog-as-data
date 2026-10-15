@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { readNormalized, sectionEntre } from './helpers/prompt-blocks.js';
+import { readNormalized, sectionEntre, bashBlockContaining } from './helpers/prompt-blocks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -21,31 +21,13 @@ const REPO_ROOT = path.join(__dirname, '..');
 const SEND_FILE = 'commands/send.md';
 const DEPLOY_FILE = 'commands/deploy.md';
 
-// Le bloc `bash` qui contient une aiguille donnée, sans dépendre d'ancres qui
-// bornent LARGEMENT (la prose de tolérance vit AVANT l'appel du script, donc
-// une tranche démarrant à l'aiguille la manquerait).
-//
-// ⚠️ Finding de gate SKILL-55 n° 8 : `lastIndexOf('```bash', at)` trouve la
-// fence OUVRANTE la plus proche AVANT l'aiguille, et `indexOf('```', …)` la
-// fence FERMANTE la plus proche après cette ouverture — mais rien ne garantit
-// que l'aiguille tombe ENTRE les deux. Si `'sdd-push'` cesse un jour d'être
-// dans un bloc ```bash (fence renommée en ```sh, appel déplacé en prose), la
-// fonction remonterait silencieusement le bloc `bash` VOISIN (un hook
-// backlog, gardé lui aussi) et validerait un câblage disparu. La garde
-// ci-dessous exige que l'aiguille soit STRICTEMENT contenue dans le bloc
-// rendu — sinon `null`, traduit en échec explicite par l'appelant.
-function bashBlockContaining(raw, needle) {
-  const at = raw.indexOf(needle);
-  if (at === -1) return null;
-  const openTag = '```bash';
-  const open = raw.lastIndexOf(openTag, at);
-  if (open === -1) return null;
-  const bodyStart = open + openTag.length;
-  const close = raw.indexOf('```', bodyStart);
-  if (close === -1) return null;
-  if (at < bodyStart || at >= close) return null; // l'aiguille n'est PAS dans ce bloc
-  return raw.slice(bodyStart, close);
-}
+// ⚠️ `bashBlockContaining` vivait ICI, local et non exporté, jusqu'à SKILL-121 :
+// il est REMONTÉ dans `./helpers/prompt-blocks.js` (dispositif (5)) le jour où
+// `telemetry-autostart-coherence.test.js` en a eu besoin pour la même convention
+// de câblage best-effort. ⛔ Ne pas le recopier ici : une copie homonyme qui
+// diverge est exactement ce que la politique de specs/skill-88.md proscrit. Le
+// finding de gate n° 8 (l'aiguille doit être STRICTEMENT dans le bloc rendu) et
+// son test de non-régression, plus bas, ont suivi la fonction.
 
 describe('SKILL-55 — câblage dans commands/send.md', () => {
   const raw = readNormalized(REPO_ROOT, SEND_FILE);

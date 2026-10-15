@@ -33,19 +33,29 @@ import { readNormalized, sectionEntre, platir } from './helpers/prompt-blocks.js
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
-const SDD_FILE = 'commands/sdd-run-ticket.md';
+// ⚠️ SKILL-122 : le producteur contrôlé ici n'est plus `commands/sdd-run-ticket.md`
+// mais `steps/escalades.md`. Tout ce que CE fichier assert — la forme du titre du
+// `###`, ses trois tags, sa suffixation, sa profondeur — vit dans le CORPS de
+// l'Étape 6.6.5, parti dans le fichier de step ; le skill n'en garde que le
+// pointeur, sa condition de déclenchement et le bloc `<!-- APPEL:escalade -->`,
+// dont aucune assertion de ce fichier ne parle (elles sont dans
+// `escalation-wiring-coherence.test.js`, qui lit les DEUX sources). Le corpus
+// `specs/*.md` contrôlé plus bas, lui, n'a pas bougé.
+const STEPS_ESCALADES = 'steps/escalades.md';
 const SKILL56_FILE = 'specs/skill-56.md';
 const SKILL62_FILE = 'specs/skill-62.md';
 const SKILL65_FILE = 'specs/skill-65.md';
 
-const readSkill = () => readNormalized(REPO_ROOT, SDD_FILE);
+const readEscalades = () => readNormalized(REPO_ROOT, STEPS_ESCALADES);
 const readSkill56 = () => readNormalized(REPO_ROOT, SKILL56_FILE);
 const readSkill62 = () => readNormalized(REPO_ROOT, SKILL62_FILE);
 const readSkill65 = () => readNormalized(REPO_ROOT, SKILL65_FILE);
 
-// Même découpe que escalation-wiring-coherence.test.js (SKILL-31) : bornée à l'Étape
-// 6.6.5, entre 6.6 et 6.7.
-const etape665 = (raw) => sectionEntre(raw, '## Étape 6.6.5', '## Étape 6.7', SDD_FILE);
+// Même découpe que escalation-wiring-coherence.test.js (SKILL-31), transposée par
+// SKILL-122 : bornée au corps de l'Étape 6.6.5, du titre jusqu'à la section de
+// substitutions qui ferme le fichier de step.
+const corps665 = (raw) =>
+  sectionEntre(raw, '## Étape 6.6.5', '## Substitutions déjà résolues', STEPS_ESCALADES);
 
 // ⚠️ Reprise (findings 3 et 4) : les trois premiers tests de ce fichier
 // cherchaient leur motif dans TOUTE la section 6.6.5 — donc, entre autres,
@@ -54,13 +64,20 @@ const etape665 = (raw) => sectionEntre(raw, '## Étape 6.6.5', '## Étape 6.7', 
 // sans rapport avec D1. Une mutation du SEUL paragraphe ajouté par ce ticket
 // pouvait donc laisser ces assertions vertes. Bornées ici au paragraphe
 // AJOUTÉ par SKILL-64 lui-même, entre ses deux ancres littérales.
+//
+// ⚠️ SKILL-122 : l'ancre de FIN a changé, parce que les deux ancres n'ont pas
+// suivi le même chemin. « Le registre (6.6) et l'Étape 7 continuent de
+// publier… » est la phrase de queue de l'étape : elle est RESTÉE dans le skill
+// (elle borne aussi la section côté skill), tandis que le paragraphe D1 est
+// parti dans le fichier de step, dont il est le dernier bloc. La borne de fin
+// est donc désormais le titre de la section de substitutions qui ferme ce
+// fichier — même tranche de texte qu'avant, autre sentinelle.
 const paragrapheD1 = (raw) => {
-  const section = etape665(raw);
   return sectionEntre(
-    section,
+    raw,
     'Une seule contrainte de forme',
-    "Le registre (6.6) et l'Étape 7 continuent de publier",
-    SDD_FILE
+    '## Substitutions déjà résolues',
+    STEPS_ESCALADES
   );
 };
 
@@ -70,10 +87,10 @@ describe('SKILL-64 — D1 : le titre du `###` d’escalade commence par son tag'
   // un lecteur mécanique comme `backlog escalations` (BLG-08) continue
   // d'inférer une convention que le producteur ne garantit pas.
   it('le paragraphe D1 prescrit que le titre du `###` commence par le tag E1/E3', () => {
-    const p = paragrapheD1(readSkill());
+    const p = paragrapheD1(readEscalades());
     expect(
       /titre du\s*\n?\s*`###`[\s\S]{0,40}commence par son tag/.test(p),
-      `${SDD_FILE} § 6.6.5 ne prescrit plus explicitement, dans le paragraphe ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne prescrit plus explicitement, dans le paragraphe ` +
         `D1, que le titre du \`###\` d'une escalade COMMENCE PAR son tag.`
     ).toBe(true);
   });
@@ -81,10 +98,10 @@ describe('SKILL-64 — D1 : le titre du `###` d’escalade commence par son tag'
   // ⚠️ Mutation-témoin : retirer l'exemple de titre conforme (le bloc de code
   // montrant un `###` dont le tag est en tête) → rouge.
   it('le paragraphe D1 porte un exemple de titre conforme, tag en tête', () => {
-    const p = paragrapheD1(readSkill());
+    const p = paragrapheD1(readEscalades());
     expect(
       /```[^`]*###\s+E1[^`]*```/.test(p),
-      `${SDD_FILE} § 6.6.5 ne porte plus d'exemple de titre \`###\` dont le ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne porte plus d'exemple de titre \`###\` dont le ` +
         `tag E1 est en tête, dans le paragraphe D1.`
     ).toBe(true);
   });
@@ -99,10 +116,10 @@ describe('SKILL-64 — D1 : le titre du `###` d’escalade commence par son tag'
   // test vert. Cherché ici dans le paragraphe D1 seul, avec une regex
   // tolérante au wrap.
   it('le paragraphe D1 précise que seule la position du tag est prescrite, rien d’autre', () => {
-    const p = paragrapheD1(readSkill());
+    const p = paragrapheD1(readEscalades());
     expect(
       /pas de gabarit\s*\n?\s*littéral/.test(p) && /préfixe verrouillé/.test(p),
-      `${SDD_FILE} § 6.6.5 : le paragraphe D1 ne précise plus explicitement ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le paragraphe D1 ne précise plus explicitement ` +
         `que seule la POSITION du tag (un préfixe) est prescrite, le reste ` +
         `du titre et le contenu restant libres.`
     ).toBe(true);
@@ -116,10 +133,10 @@ describe('SKILL-64 — D1 : les trois tags acceptés et la suffixation', () => {
   // SKILL-31), donc une assertion non bornée restait verte même après avoir
   // retiré ces deux tags de l'énumération D1 elle-même.
   it('le paragraphe D1 nomme les trois tags acceptés E1, E3 et E1/E3', () => {
-    const p = paragrapheD1(readSkill());
-    expect(p.includes('`E1`'), `${SDD_FILE} : le paragraphe D1 ne nomme plus \`E1\`.`).toBe(true);
-    expect(p.includes('`E3`'), `${SDD_FILE} : le paragraphe D1 ne nomme plus \`E3\`.`).toBe(true);
-    expect(p.includes('E1/E3'), `${SDD_FILE} : le paragraphe D1 ne nomme plus \`E1/E3\`.`).toBe(
+    const p = paragrapheD1(readEscalades());
+    expect(p.includes('`E1`'), `${STEPS_ESCALADES} : le paragraphe D1 ne nomme plus \`E1\`.`).toBe(true);
+    expect(p.includes('`E3`'), `${STEPS_ESCALADES} : le paragraphe D1 ne nomme plus \`E3\`.`).toBe(true);
+    expect(p.includes('E1/E3'), `${STEPS_ESCALADES} : le paragraphe D1 ne nomme plus \`E1/E3\`.`).toBe(
       true
     );
   });
@@ -129,10 +146,10 @@ describe('SKILL-64 — D1 : les trois tags acceptés et la suffixation', () => {
   // suffixé (le cas réel de `specs/skill-56.md`, réparé par ce même ticket)
   // resterait dans une zone grise non couverte par la prescription.
   it('le paragraphe D1 mentionne explicitement la suffixation du tag', () => {
-    const p = paragrapheD1(readSkill());
+    const p = paragrapheD1(readEscalades());
     expect(
       /suffix/i.test(p),
-      `${SDD_FILE} § 6.6.5 : le paragraphe D1 ne mentionne plus la ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le paragraphe D1 ne mentionne plus la ` +
         `possibilité de suffixer le tag (ex. \`E1-a\`, \`E1 (finding 2)\`).`
     ).toBe(true);
   });
@@ -156,21 +173,21 @@ describe('SKILL-105 — D1 : la troisième source est taguée `E1`, avec sa form
       platir(paragrapheD1(raw)),
       "Une escalade de source « constat d'orchestrateur »",
       'Un lecteur mécanique',
-      SDD_FILE
+      STEPS_ESCALADES
     );
 
   // ⚠️ Mutation : autoriser `E3` pour cette source (« taguée `E1` ou `E3` ») →
   // rouge sur la seconde assertion.
   it('la phrase de la troisième source impose `E1`, et n’ouvre PAS `E3`', () => {
-    const p = phraseTroisiemeSource(readSkill());
+    const p = phraseTroisiemeSource(readEscalades());
     expect(
       p.includes('`E1`'),
-      `${SDD_FILE} § 6.6.5 : la phrase de la troisième source ne prescrit plus ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la phrase de la troisième source ne prescrit plus ` +
         `le tag \`E1\`.`
     ).toBe(true);
     expect(
       /E3/.test(p),
-      `${SDD_FILE} § 6.6.5 : la phrase de la troisième source nomme \`E3\` — ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la phrase de la troisième source nomme \`E3\` — ` +
         `un constat conteste le *quoi*, il n'a aucun test à faire rougir.`
     ).toBe(false);
   });
@@ -179,10 +196,10 @@ describe('SKILL-105 — D1 : la troisième source est taguée `E1`, avec sa form
   // en usage : en changer garderait les trois entrées existantes lisibles par
   // le préfixe, mais perdrait la continuité de lecture du corpus.
   it("la phrase cite la forme de suffixe en usage, `E1 (constat d'Étape 6.6)`", () => {
-    const p = phraseTroisiemeSource(readSkill());
+    const p = phraseTroisiemeSource(readEscalades());
     expect(
       p.includes("(constat d'Étape 6.6)"),
-      `${SDD_FILE} § 6.6.5 : la phrase de la troisième source ne cite plus la ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la phrase de la troisième source ne cite plus la ` +
         `forme de suffixe déjà en usage, \`E1 (constat d'Étape 6.6)\`.`
     ).toBe(true);
   });
@@ -199,10 +216,10 @@ describe('SKILL-64 — D1 bis : la profondeur du titre (`###`) est elle aussi pr
   // trou que celui que D1 ferme pour la position, déplacé vers la profondeur
   // (revue, finding 6).
   it('la section 6.6.5 prescrit que chaque escalade est un titre de niveau 3 (`###`)', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /niveau 3 \(`###`\)/.test(section),
-      `${SDD_FILE} § 6.6.5 ne prescrit plus explicitement que chaque ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne prescrit plus explicitement que chaque ` +
         `escalade est un titre de niveau 3 (\`###\`) sous le conteneur.`
     ).toBe(true);
   });

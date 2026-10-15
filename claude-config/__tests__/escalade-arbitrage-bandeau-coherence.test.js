@@ -59,6 +59,9 @@ const SPEC_105 = 'specs/skill-105.md';
 const ID_106 = 'SKILL-106';
 const SPEC_106 = 'specs/skill-106.md';
 
+const ID_110 = 'SKILL-110';
+const SPEC_110 = 'specs/skill-110.md';
+
 const SKILL_101 = 'specs/skill-101.md';
 const SKILL_107 = 'specs/skill-107.md';
 const SKILL_86 = 'specs/skill-86.md';
@@ -148,15 +151,62 @@ const POINTS = [
     fichier: SKILL_27,
     amendeur: ID_106,
     specRenvoi: SPEC_106,
-    startAnchor: '- L\'Étape 4.5 garde ses deux assertions de garde-fou',
+    // ⚠️ COUPURE DÉLIBÉRÉE — la locution citée ici est écrite en DEUX
+    // littéraux concaténés, la coupure tombant à l'intérieur d'elle
+    // (specs/skill-115.md § D1). ⛔ Ne pas les rejoindre, ⛔ ne pas raccourcir
+    // l'ancre non plus : la valeur d'exécution doit rester IDENTIQUE, pour que
+    // `startAnchor` continue de couvrir tout ce que `corpsIntact` doit pouvoir
+    // voir disparaître (cf. l'en-tête de ce fichier). Trois clauses LIVRÉES en
+    // dépendent, et les rejoindre les rend fausses sans faire rougir quoi que
+    // ce soit : le § Vérification 4 de specs/skill-110.md, et les deux constats
+    // de specs/skill-106.md (« obtient **zéro occurrence** », « rend **0** sur
+    // chaque fichier ») — tous trois exigent que le titre d'`it` transcrit par
+    // la puce Étape 4.5 de specs/skill-27.md n'apparaisse EN CLAIR nulle part
+    // dans `__tests__/`. Même geste et même raison que
+    // `const PRE_SKILL69_KEY = 'subagent' + 'Tokens';`
+    // (review-log-baseline-coherence.test.js, Vérification nº 3 de
+    // specs/skill-69.md).
+    startAnchor: "- L'Étape 4.5 garde ses deux " + 'assertions de garde-fou',
     endAnchor: "- L'Étape 6.1 garde l'impératif",
     sonde: (bandeau) => /\btrois\b/.test(bandeau) && bandeau.includes('renommé'),
     sondeLibelle: 'le renommage du titre ET le nouveau compte (« trois »)',
     corpsIntact: (tranche) =>
       platir(tranche).includes(
-        "L'Étape 4.5 garde ses deux assertions de garde-fou, " +
+        // Même coupure délibérée qu'à `startAnchor` ci-dessus, mêmes trois
+        // clauses livrées en cause. ⛔ Ne pas rejoindre les littéraux.
+        "L'Étape 4.5 garde ses deux " +
+          'assertions de garde-fou, ' +
           '`guards.worktreeUnderTarget` et `guards.worktreePathFree`. ' +
           '*Même mutation, même raison.*'
+      ),
+  },
+  {
+    nom: 'specs/skill-105.md § Tests, cas 10 — la contrainte de conception sur l’amendeur lu par ligne',
+    fichier: SPEC_105,
+    amendeur: ID_110,
+    specRenvoi: SPEC_110,
+    // ⚠️ Régime NOMINAL, à la différence du point specs/skill-27.md ci-dessus :
+    // l'ancre de début ne porte PAS la locution que `corpsIntact` vérifie
+    // (elle est sur la ligne suivante). Réécrire la clause fait donc rougir
+    // `corpsIntact` avec SON PROPRE message, pas `sectionEntre`.
+    startAnchor:
+      "⚠️ **Aucune mutation-témoin ne peut prouver que l'`amendeur` est lu par ligne**",
+    endAnchor: '### Dans `__tests__/portee-conventionnelle-coherence.test.js` (D2a)',
+    // ⛔ Ne PAS sonder sur `SKILL-110` : c'est le marqueur du bandeau lui-même,
+    // la sonde serait vraie par construction et un bandeau vide passerait. On
+    // sonde ce que le bandeau doit DIRE : l'amendeur distinct qui a rendu la
+    // contrainte falsifiable, et le fait qu'elle l'est devenue.
+    sonde: (bandeau) => bandeau.includes(ID_106) && /falsifiable/.test(bandeau),
+    sondeLibelle: 'l’amendeur distinct (`SKILL-106`) ET le mot « falsifiable »',
+    corpsIntact: (tranche) =>
+      platir(tranche).includes(
+        // ⚠️ COUPURE DÉLIBÉRÉE, même geste que le point specs/skill-27.md
+        // ci-dessus (specs/skill-115.md § D1) — autre clause livrée en cause :
+        // le § Vérification 6 de specs/skill-110.md exige que cette locution
+        // n'apparaisse pas EN CLAIR dans CE fichier. ⛔ Ne pas rejoindre les
+        // littéraux, ⛔ ne pas raccourcir : la valeur doit rester identique.
+        'les quatre points ' +
+          "nomment le même. C'est une contrainte de **conception**, écrite avec sa raison"
       ),
   },
 ];
@@ -227,7 +277,7 @@ describe('Bandeaux d’amendement posés par l’arbitrage d’une escalade (tab
     ).toContain(point.specRenvoi);
   });
 
-  // ⛔ Sans la SONDE, cinq bandeaux VIDES passeraient ce test et le
+  // ⛔ Sans la SONDE, six bandeaux VIDES passeraient ce test et le
   // § Vérification 5 de specs/skill-105.md (un `grep -c` du seul marqueur).
   // ⚠️ Mutation : vider un bandeau de sa substance en gardant le marqueur et le
   // renvoi → rouge sur la sonde de ce point seul.
@@ -267,7 +317,7 @@ describe('Bandeaux d’amendement posés par l’arbitrage d’une escalade (tab
   // faire rougir l'assertion (specs/skill-105.md, § Tests, cas 10 : « aucun
   // « ce ticket amende » »).
   // ⚠️ Mutation : écrire « ce ticket amende la ligne ci-dessus » DANS l'un des
-  // cinq bandeaux, marqueur et renvoi conservés → rouge sur ce point seul.
+  // six bandeaux, marqueur et renvoi conservés → rouge sur ce point seul.
   it.each(POINTS)('$nom : la déixis n’est pas inversée', (point) => {
     const bandeau = bandeauDe(point);
     expect(bandeau, `${point.fichier} : bandeau absent pour "${point.nom}".`).not.toBeNull();

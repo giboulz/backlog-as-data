@@ -956,3 +956,269 @@ describe('SKILL-113 — 14. Le geste « reprendre l’implémenteur » a quitté
     ).toBe(false);
   });
 });
+
+// ============================================================================
+// Cas 15 (SKILL-119) — le correcteur « même repo » se RÉ-ANCRE avant d'écrire.
+// ============================================================================
+//
+// Le mode d'emploi du correcteur affirmait qu'AUCUN sandbox ne borne ses
+// écritures hors isolation, et en tirait la consigne des chemins absolus. Le
+// harnais, lui, refuse désormais toute écriture visant un chemin sous le
+// répertoire du checkout de base et hors du worktree de la session
+// (specs/skill-119.md § Cause racine) — c'est-à-dire EXACTEMENT le chemin
+// absolu prescrit. La prémisse fausse est remplacée par le prédicat réel et par
+// le geste de sortie : `EnterWorktree({path: <ta ligne Worktree>})` avant la
+// première écriture.
+//
+// ⛔ Ces assertions sont BORNÉES au fichier nommé, par lecture directe —
+// JAMAIS un grep sur le dépôt. `specs/skill-119.md` cite la chaîne périmée pour
+// la décrire : un balayage de `specs/` ou de la racine rougirait sur le
+// document qui explique le garde.
+//
+// ⚠️ D3 : les chaînes contrôlées sont déclarées ici, jamais lues des
+// fichiers qu'elles contrôlent.
+
+const CLAUSE_PERIMEE = 'aucun sandbox ne borne';
+const VERBE_ANCRAGE = 'EnterWorktree';
+
+// Trois chaînes de plus, issues de la REVUE du même ticket : nommer le verbe ne
+// suffit pas à rendre le geste jouable.
+// (a) Le verbe arrive DIFFÉRÉ — son nom figure dans la ligne `tools:` sans que
+//     son schéma soit chargé, et l'appel direct rend alors
+//     `InputValidationError`. Sans l'étape de préchargement, le correcteur lit
+//     cet échec comme un refus, s'arrête sans corriger, et l'Étape 6.5 reste
+//     injouable : le symptôme MÊME que ce ticket referme.
+// (b) Le § « Outils de fichiers » interdit mot pour mot d'« entrer » dans un
+//     autre worktree, 120 lignes au-dessus du ⛔ qui l'ordonne. La levée doit
+//     être EXPLICITE et NOMMER la clause levée : sinon le correcteur arbitre
+//     lui-même entre deux ordres contraires, dans un fichier qui se déclare
+//     « source de vérité de ta conduite ».
+// (c) Affirmer les deux gardes « indépendants » contredit le schéma de l'outil
+//     cité par la spec (« This agent's working directory […] now point at the
+//     worktree ») : c'est une affirmation non constatée sur le harnais, dans le
+//     document même que ce ticket répare POUR cause d'affirmation fausse sur le
+//     harnais. La consigne des chemins absolus s'obtient sans elle.
+const ANCRE_PRECHARGEMENT = 'select:EnterWorktree';
+const CLAUSE_LEVEE = "N'« entre » pas dans un autre worktree";
+const CLAUSE_INDEPENDANCE = 'indépendant du premier';
+
+describe('SKILL-119 — 15. Le régime « relancé à neuf » ré-ancre au lieu de présumer l’absence de sandbox', () => {
+  // ⚠️ Mutation-témoin : restaurer le ⛔ d'origine (« Sans `isolation`, aucun
+  // sandbox ne borne `Write`, `Edit`… ») → rouge. C'est la clause fausse qui
+  // rendait la panne muette : elle décrivait un environnement disparu et menait
+  // droit dans le refus.
+  it(`${IMPL_SAME} ne contient plus la chaîne "${CLAUSE_PERIMEE}"`, () => {
+    expect(
+      read(IMPL_SAME).includes(CLAUSE_PERIMEE),
+      `${IMPL_SAME} affirme encore que « ${CLAUSE_PERIMEE} » — prémisse fausse ` +
+        `depuis le durcissement du harnais (specs/skill-119.md § Cause racine).`
+    ).toBe(false);
+  });
+
+  // ⚠️ Mutation-témoin : retirer le geste de ré-ancrage (ne garder que le
+  // prédicat) → rouge. Un correcteur qui connaît le garde sans connaître sa
+  // sortie s'arrête tout autant : l'Étape 6.5 reste injouable.
+  it(`${IMPL_SAME} prescrit le geste "${VERBE_ANCRAGE}"`, () => {
+    expect(
+      read(IMPL_SAME).includes(VERBE_ANCRAGE),
+      `${IMPL_SAME} ne nomme plus ${VERBE_ANCRAGE} — le correcteur « même ` +
+        `repo » n'a aucun moyen d'obtenir le droit d'écrire dans le worktree de ` +
+        `l'implémenteur.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : projeter le geste dans `impl-cross.md` « par symétrie »
+  // → rouge. Sa cible est un AUTRE dépôt, hors de l'arborescence de la session :
+  // le garde n'y mord pas, et `EnterWorktree` n'accepte qu'un worktree du même
+  // dépôt — le geste y échouerait pour rien (specs/skill-119.md § Hors-scope).
+  it(`${IMPL_CROSS} ne contient PAS "${VERBE_ANCRAGE}"`, () => {
+    expect(
+      read(IMPL_CROSS).includes(VERBE_ANCRAGE),
+      `${IMPL_CROSS} contient "${VERBE_ANCRAGE}" — geste propre au mode « même ` +
+        `repo » trouvé dans le mode cross-repo, dont la clause « aucun sandbox ` +
+        `ne te protège ici » reste VRAIE.`
+    ).toBe(false);
+  });
+
+  // ⚠️ Mutation-témoin : retirer l'étape de préchargement (ne garder que l'appel
+  // direct `EnterWorktree({path: …})`) → rouge. Le verbe arrive différé : sans
+  // `ToolSearch`, l'appel rend `InputValidationError` et le correcteur s'arrête.
+  //
+  // Assertion BORNÉE à la section « Si tu es repris avec des findings » : c'est
+  // le seul régime concerné (le régime « repris en contexte » n'est pas ancré
+  // ailleurs que sur son propre worktree). Le fichier entier passerait au vert
+  // sur une mention rangée n'importe où.
+  it(`${IMPL_SAME} précharge le schéma du verbe ("${ANCRE_PRECHARGEMENT}")`, () => {
+    const section = sectionFindings(IMPL_SAME);
+    expect(
+      section.includes(ANCRE_PRECHARGEMENT),
+      `${IMPL_SAME}, § « Si tu es repris avec des findings » : le geste ` +
+        `${VERBE_ANCRAGE} est prescrit sans son préchargement ` +
+        `("${ANCRE_PRECHARGEMENT}"). Un verbe différé appelé directement rend ` +
+        `InputValidationError, que le § « Si tu te trouves bloqué » ne classe ` +
+        `pas — le correcteur s'arrête sans corriger.`
+    ).toBe(true);
+    expect(
+      section.includes('ToolSearch'),
+      `${IMPL_SAME}, § « Si tu es repris avec des findings » : l'outil qui ` +
+        `charge le schéma n'est pas nommé.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : ne lever que la clause « repasse en relatif » et laisser
+  // debout « ${CLAUSE_LEVEE} » → rouge. Cette phrase-là vit dans le MÊME bullet
+  // du § « Outils de fichiers » et interdit littéralement le geste prescrit.
+  //
+  // ⚠️ `platir` des deux côtés : la citation est enveloppée dans la prose du ⛔
+  // et peut se replier sur deux lignes — l'assertion porte sur le CONTENU, pas
+  // sur la structure de lignes.
+  it(`${IMPL_SAME} lève NOMMÉMENT la clause « ${CLAUSE_LEVEE} »`, () => {
+    const section = platir(sectionFindings(IMPL_SAME));
+    expect(
+      section.includes(platir(CLAUSE_LEVEE)),
+      `${IMPL_SAME}, § « Si tu es repris avec des findings » : la clause ` +
+        `« ${CLAUSE_LEVEE} » du § « Outils de fichiers » n'est pas citée, donc ` +
+        `pas levée. Le correcteur lit une interdiction d'entrer dans un ` +
+        `worktree et, 120 lignes plus bas, l'ordre d'y entrer.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : réintroduire « les deux gardes sont ${CLAUSE_INDEPENDANCE} »
+  // → rouge. Le schéma de `EnterWorktree` annonce déplacer le « working
+  // directory » de l'agent : l'indépendance des deux gardes n'est PAS constatée.
+  // La consigne opératoire (chemins absolus) reste due — elle s'obtient en
+  // disant qu'on ne sait pas, pas en affirmant qu'on sait.
+  it(`${IMPL_SAME} n'affirme pas que les deux gardes sont "${CLAUSE_INDEPENDANCE}"`, () => {
+    expect(
+      read(IMPL_SAME).includes(CLAUSE_INDEPENDANCE),
+      `${IMPL_SAME} affirme une indépendance des deux gardes que le schéma de ` +
+        `${VERBE_ANCRAGE} contredit (« This agent's working directory […] now ` +
+        `point at the worktree », specs/skill-119.md § Cause racine) — une ` +
+        `affirmation non constatée sur le harnais, dans le document que ce ` +
+        `ticket répare pour cette faute exacte.`
+    ).toBe(false);
+  });
+});
+
+// ============================================================================
+// Cas 16 (SKILL-123) — le BLOC DE TRI est commun aux deux modes d'emploi, et
+// désormais VERROUILLÉ.
+// ============================================================================
+//
+// Les deux copies étaient déjà strictement identiques — constat du 2026-09-12,
+// `diff <(sed -n '239,290p' prompts/impl-cross.md) <(sed -n '329,380p'
+// prompts/impl-same.md)`, silencieux — et RIEN ne gardait cette identité : ni
+// marqueur, ni test. SKILL-123 l'ajoute, sur le modèle DÉJÀ EN PLACE dans ces
+// mêmes deux fichiers pour `COMMUN:regimes-de-reprise` (cas 8 ci-dessus).
+//
+// ⛔ Marqueurs `COMMUN:`, pas `PROJECTION:` : les deux copies sont à égalité, il
+// n'y a pas de domicile canonique — c'est le motif déjà écrit en tête du cas 8.
+//
+// ⛔ Bornes : de `1. **Tri.**` jusqu'à la FIN DU POINT 3 INCLUSE, c'est-à-dire le
+// paragraphe « Puis **ARRÊTE-TOI**, working tree propre. […] pas de seconde
+// revue : tu n'en spawnes aucune. » Refermer le bloc à la fin de la table de
+// dispositions donnerait une borne plus ÉTROITE que la preuve, et couperait
+// l'item 3 en deux.
+
+const TRI_DEBUT = '<!-- COMMUN:tri-findings -->';
+const TRI_FIN = '<!-- /COMMUN:tri-findings -->';
+
+const blocTri = (rel) => {
+  const bloc = extractBetween(read(rel), TRI_DEBUT, TRI_FIN);
+  expect(
+    bloc,
+    `${rel} : bloc délimité par ${TRI_DEBUT} … ${TRI_FIN} introuvable ` +
+      `(marqueur manquant, ou les deux dans le mauvais ordre).`
+  ).not.toBeNull();
+  return bloc;
+};
+
+describe('SKILL-123 — 16. Le bloc de tri des findings est commun aux deux modes d’emploi', () => {
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation : retirer un marqueur d'un SEUL fichier → rouge.
+    // ⛔ C'est ce cas qui rend la commande 4 du § Vérification de
+    // specs/skill-123.md NON VACUE : sans lui, deux fichiers SANS marqueurs
+    // passeraient pour identiques (le `sed` ne rendrait rien des deux côtés, et
+    // le `diff` serait silencieux).
+    it(`${rel} porte les DEUX marqueurs du bloc de tri, une fois chacun`, () => {
+      const lignes = read(rel).split('\n');
+      for (const marqueur of [TRI_DEBUT, TRI_FIN]) {
+        const n = lignes.filter((l) => l.trim() === marqueur).length;
+        expect(
+          n,
+          `${rel} : ${marqueur} apparaît ${n} fois sur sa propre ligne, 1 attendue.`
+        ).toBe(1);
+      }
+    });
+  }
+
+  // ⚠️ Mutation-témoin : ajouter la quatrième ligne de tri dans `impl-same.md`
+  // SEULEMENT → rouge ici, et vert partout ailleurs. C'est exactement la
+  // divergence silencieuse que ce test existe pour attraper : deux régimes de
+  // tri selon le mode de lancement, sans qu'aucun artefact ne le dise.
+  it(`le bloc de tri est MOT POUR MOT le même dans les deux modes d'emploi`, () => {
+    expect(
+      blocTri(IMPL_SAME),
+      `${IMPL_SAME} et ${IMPL_CROSS} portent deux versions différentes du bloc ` +
+        `de tri des findings. Deux copies d'un même texte divergent en silence : ` +
+        `reporte la modification À L'IDENTIQUE dans les deux.`
+    ).toEqual(blocTri(IMPL_CROSS));
+  });
+
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation-témoin : remonter le marqueur fermant AU-DESSUS de ce
+    // paragraphe → rouge. La borne est ce qui rend la couverture complète : une
+    // borne plus étroite que la preuve laisserait l'item 3 à moitié dehors.
+    it(`${rel} : le bloc se TERMINE par le paragraphe du point 3`, () => {
+      const bloc = blocTri(rel);
+      expect(
+        /pas de seconde revue\*\*\s*: tu n['’]en spawnes aucune\./.test(bloc),
+        `${rel} : le bloc de tri ne contient plus le paragraphe de queue du ` +
+          `point 3 (« pas de seconde revue : tu n'en spawnes aucune. ») — le ` +
+          `marqueur fermant a été remonté, et la borne est plus étroite que la ` +
+          `preuve d'identité.`
+      ).toBe(true);
+    });
+
+    // ⚠️ Mutation-témoin : retirer la locution « tu ne juges pas l'importance »
+    // → rouge. Le ⛔ « Aucun rejet silencieux » est RÉÉCRIT, pas contourné : ce
+    // qu'il protégeait est reporté sur le CRITÈRE, pas abandonné.
+    it(`${rel} : quatre exceptions, la ligne \`écarté\`, et le ⛔ à TROIS issues`, () => {
+      const bloc = blocTri(rel);
+      const plat = platir(bloc);
+      expect(
+        /\*\*Quatre\*\* exceptions fermées|Quatre exceptions fermées/.test(plat),
+        `${rel} : le bloc de tri annonce encore TROIS exceptions fermées, alors ` +
+          `que la table en compte quatre.`
+      ).toBe(true);
+      expect(
+        /\|\s*\*\*`écarté`\*\*\s*\|/.test(bloc),
+        `${rel} : la table de tri ne porte pas de ligne dont la première colonne ` +
+          `est \`écarté\` — la quatrième case est inatteignable. ⛔ Son libellé ` +
+          `n'est PAS \`E4\` : la série E désigne des ESCALADES, qui remontent à ` +
+          `l'utilisateur et déclenchent l'Étape 6.6.5 ; \`écarté\` ne remonte rien.`
+      ).toBe(true);
+      expect(
+        /exactement trois issues/.test(plat),
+        `${rel} : le ⛔ « Aucun rejet silencieux » annonce encore DEUX issues.`
+      ).toBe(true);
+      expect(
+        /tu ne juges pas l['’]importance/.test(plat),
+        `${rel} : la locution « tu ne juges pas l'importance » a disparu du ⛔ — ` +
+          `c'est précisément ce que la quatrième case NE change pas.`
+      ).toBe(true);
+      expect(
+        /[Nn]i le coût de la correction, ni l['’]enjeu, ni une sévérité `mineur`/.test(plat),
+        `${rel} : le ⛔ ne dit plus ce qui N'AUTORISE PAS un \`écarté\` (le coût ` +
+          `de la correction, l'enjeu, une sévérité \`mineur\` posée par le ` +
+          `relecteur) — la case redevient celle du confort.`
+      ).toBe(true);
+      expect(
+        /\|\s*4\s*\|\s*écarté — hors critère\s*: <justification>\s*\|/.test(bloc),
+        `${rel} : la table de dispositions du point 3 ne montre plus la forme ` +
+          `\`écarté — hors critère : <justification>\` — le correcteur ne sait ` +
+          `pas comment l'écrire au registre.`
+      ).toBe(true);
+    });
+  }
+});

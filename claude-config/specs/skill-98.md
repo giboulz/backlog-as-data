@@ -105,6 +105,13 @@ n'a alors plus de porteur unique à ancrer.
 
 ### D2 — Structure de `commands/mature.md`
 
+> ⚠️ **Supersédé par SKILL-134** — **borné à la seule ligne
+> `## Récap avant effets de bord`** du tableau ci-dessous : son contenu n'est plus
+> « récap + confirmation, défaut oui » mais **deux blocs** — un bandeau informatif
+> jamais interrogatif, toujours rendu, puis une gate bloquante rendue seulement sur
+> signal et sans aucun défaut. **Toutes les autres lignes du tableau restent
+> vivantes**, titres exacts compris : SKILL-134 ne renomme aucune section.
+
 Titres de section **exacts** (le § Tests s'y ancre) :
 
 | Section | Contenu |
@@ -223,6 +230,15 @@ méthode elle-même (`~/.claude` est le domicile des tickets dont le livrable es
 skill global — `CLAUDE.md` global, § « Où ouvrir le ticket »).
 
 ### D9 — Triplet posé par l'outil, date jamais inventée, récap avant effets
+
+> ⚠️ **Supersédé par SKILL-134** — **borné à la seule clause de récap** de cette
+> section : le `Procéder ? (oui / non — défaut oui)` et son « sinon continuer ».
+> `## Récap avant effets de bord` porte désormais **deux** blocs — un bandeau
+> informatif jamais interrogatif, toujours rendu, et une gate bloquante rendue
+> seulement sur signal, sans aucun défaut. Les **deux autres clauses de cette
+> section restent vivantes** : l'appel `mature` par l'outil et son `--date`
+> obligatoire, que MAT12 tient vertes en se réclamant nommément de « SKILL-98,
+> D9 ».
 
 `## Étape 6` appelle l'outil, jamais une édition à la main, et passe la date du jour
 explicitement (contexte `currentDate` de la session) :
@@ -363,6 +379,11 @@ liste celles réellement appliquées et leur résultat.
 13. **Récap + confirmation à défaut oui (D9).** La section `## Récap avant effets de
     bord` existe et porte `défaut oui`. ⚠️ Mutation : retirer la ligne de
     confirmation → rouge.
+    > ⚠️ **Supersédé par SKILL-134** : cet item est rendu **faux**. Le bandeau du
+    > § Récap ne porte plus aucune question, donc aucun défaut ; la gate, rendue
+    > seulement sur signal, n'en a pas non plus. MAT13 est **réécrit** — pas
+    > supprimé : la mutation-témoin « réintroduire la question dans le bandeau »
+    > garde son domicile historique.
 14. **La prémisse est écrite dans les deux sens (D10).** `commands/mature.md` nomme
     `/sdd-run-ticket`, **et** `commands/sdd-run-ticket.md` nomme `/mature` dans sa
     cellule `maturing`. Deux assertions. ⚠️ Mutation : retirer `/mature` de la

@@ -38,7 +38,7 @@ Ouvre `<CHEMIN_RAPPORT_1>`, `<CHEMIN_RAPPORT_2>` et `<CHEMIN_RAPPORT_3>` avec
 l'outil `Read`, chacun par son chemin absolu. Chaque fichier est le rapport
 verbatim d'un relecteur : une suite de findings **numérotés par leur auteur**
 (1 à son propre `TOTAL:`), au format imposé de `prompts/reviewer.md` (numéro,
-titre, Où, Ce qui casse, Scénario, Axe), terminée par une ligne
+titre, Où, Ce qui casse, Scénario, Axe, Sévérité), terminée par une ligne
 `TOTAL: <n> finding(s)`.
 
 ⛔ Si l'un des trois chemins est illisible (fichier absent, vide, ou sans ligne
@@ -56,9 +56,17 @@ Construis la liste des findings **uniques**, **renumérotés de 1 à U** — un 
 NEUF, propre à cette liste, qui remplace celui du rapport d'origine (les trois
 rapports numérotent chacun depuis 1, ces numéros bruts entreraient en collision
 s'ils étaient recopiés tels quels). Pour chaque unique, recopie **verbatim** le
-reste du texte (titre, Où, Ce qui casse, Scénario, Axe) d'**une** de ses
-occurrences sources (celle la mieux formulée si plusieurs — mais jamais
+reste du texte (titre, Où, Ce qui casse, Scénario, Axe, Sévérité) d'**une** de
+ses occurrences sources (celle la mieux formulée si plusieurs — mais jamais
 reformulée par toi) : seul le numéro de tête change.
+
+⚠️ **Deux occurrences peuvent porter deux sévérités différentes — tu n'arbitres
+pas.** La **Sévérité** suit la règle qui gouverne déjà tout le corps du finding :
+elle est **recopiée verbatim de l'occurrence source retenue**, comme le reste.
+⛔ Ne prends ni la plus forte, ni la plus fréquente, et n'en fabrique pas une
+troisième : ce serait juger le fond, ce que tes interdictions absolues te
+refusent. La divergence n'est pas enregistrée, et c'est un coût assumé — pas un
+oubli à réparer ici.
 
 ⛔ **Aucune attribution dans la liste agrégée.** Ne mentionne, dans la liste
 agrégée elle-même, ni le relecteur d'origine, ni le nombre de rapports où un
@@ -78,8 +86,8 @@ finding n'a été perdu en route.
 ## Liste agrégée
 
 ### 1. <titre court>
-<Où / Ce qui casse / Scénario / Axe — recopiés verbatim depuis le rapport source ;
-seul le numéro de tête (1) est NEUF, il remplace celui du rapport d'origine>
+<Où / Ce qui casse / Scénario / Axe / Sévérité — recopiés verbatim depuis le rapport
+source ; seul le numéro de tête (1) est NEUF, il remplace celui du rapport d'origine>
 
 ### 2. <titre court>
 ...
@@ -111,11 +119,12 @@ l'Étape 1.
   rien d'autre. Aucun `Write`/`Edit`, aucune commande d'écriture.
 - **Ne juge pas le fond des findings.** Ta seule décision est « ce sont le même »
   ou « ce sont deux findings distincts ». Tu ne corriges rien, tu n'ajoutes
-  aucun commentaire, tu n'écartes aucun finding pour le rendre plus présentable —
-  un finding écarté ici est un rejet silencieux dont personne ne verrait la trace.
+  aucun commentaire, tu ne retires aucun finding pour le rendre plus présentable —
+  un finding retiré ici est un rejet silencieux dont personne ne verrait la trace.
 - **Ne recopie jamais un finding hors de son format imposé.** S'il te manque un
-  champ (Où, Scénario, Axe) dans le rapport source, recopie-le quand même tel
-  quel — un champ manquant est un problème du relecteur, pas le tien à réparer.
+  champ (Où, Scénario, Axe, Sévérité) dans le rapport source, recopie-le quand
+  même tel quel — un champ manquant est un problème du relecteur, pas le tien à
+  réparer.
 - **Appel d'outil refusé par le harnais** (permission, classifieur d'auto-mode,
   hook) — distinct d'une **erreur** (chemin faux, y compris un chemin qui pointe
   hors de ton périmètre autorisé : à corriger et rejouer, ce n'est pas un refus ;

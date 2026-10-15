@@ -60,3 +60,34 @@ tools/backlog/* text eol=lf
 # session, et compté par PLAFOND_RULES depuis sa mesure récursive. `**/` matche
 # zéro dossier ou plus : `rules/maturation.md` reste couvert.
 rules/**/*.md text eol=lf
+# SKILL-120 : septième agent-def généré par le même générateur que les six
+# ci-dessus (`sdd-escalade`, l'écrivain de l'Étape 6.6.5) — même verrou CRLF,
+# même raison : la cohérence disque↔générateur
+# (__tests__/agent-defs-coherence.test.js) doit rester stable après un checkout
+# à core.autocrlf=true. Ajouté en FIN de fichier, comme SKILL-97 avant lui, et
+# NON à côté des autres `agents/*.md` : les exemptions de M2
+# (commands-shape-coherence.test.js) citent des NUMÉROS DE LIGNE de ce fichier,
+# qu'une insertion plus haut décalerait.
+agents/sdd-escalade.md text eol=lf
+# SKILL-136 : verrou UNIVERSEL, pas un chemin ou un glob de plus. `gate.mjs`
+# (SKILL-125) est entré CRLF faute d'une entrée nommée dans ce fichier, et
+# Vite/Vitest rapporte une fausse SyntaxError sur tout .mjs CRLF importé en ESM
+# (même défaut que SKILL-14/SKILL-22 ci-dessus) — attribuée au fichier
+# IMPORTATEUR, pas au fichier fautif. Un verrou nommé de plus reproduirait la
+# même omission au prochain fichier déposé n'importe où dans le dépôt : un
+# verrou universel ferme la récidive une fois pour toutes plutôt qu'un
+# exemplaire. `text=auto`, pas `text` : `text` forcerait la normalisation de
+# tout fichier suivi sans regarder son contenu, et corromprait un binaire
+# suivi plus tard ; `auto` laisse git décider au commit selon le contenu réel.
+# Aucun binaire n'est suivi aujourd'hui — `__tests__/fixtures/review-log/
+# empty-session.jsonl` (0 octet) est un fixture JSONL TEXTE, pas un binaire :
+# `git check-attr text eol` y rend `text: auto` / `eol: lf`, comme tout autre
+# fichier suivi (voir __tests__/eol-lock-coherence.test.js). Mesuré : zéro blob du
+# dépôt n'est CRLF, donc cette ligne ne change aucun octet — seuls les
+# checkouts FUTURS en bénéficient (voir specs/skill-136.md, § « Ce que
+# l'attribut fait, et ce qu'il ne fait PAS »). ⚠️ Doit rester la DERNIÈRE ligne
+# active : c'est ce qui lui donne la précédence sur les entrées ci-dessus
+# (dernière ligne gagne), et les exemptions de M2 (commands-shape-coherence.test.js)
+# épinglent déjà les lignes 35 et 36 de ce fichier — toute insertion au-dessus
+# les décale et rougit M2.
+* text=auto eol=lf

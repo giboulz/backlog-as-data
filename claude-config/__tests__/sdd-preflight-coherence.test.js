@@ -29,6 +29,7 @@ import {
   deriveWorktreePath,
   checkSpecOnMain,
   locateImplementer,
+  branchRange,
   main,
 } from '../tools/sdd/preflight.mjs';
 
@@ -308,6 +309,8 @@ describe('resolveTargetRoot(sessionRoot, id, repoFlag)', () => {
     expect(r).not.toBeNull();
     expect(norm(r.targetRoot)).toBe(norm(session));
     expect(r.source).toBe('session');
+    // P4 (SKILL-150) : trouvé dans la seule session → aucune collision.
+    expect(r.alsoInHarness).toBe(false);
   });
 
   it('(b) absent de session, présent dans $HOME/.claude → source: "harness"', () => {
@@ -319,6 +322,26 @@ describe('resolveTargetRoot(sessionRoot, id, repoFlag)', () => {
     expect(r).not.toBeNull();
     expect(norm(r.targetRoot)).toBe(norm(path.join(home, '.claude')));
     expect(r.source).toBe('harness');
+    // P4 (SKILL-150) : trouvé dans le seul harnais → résolution déterministe,
+    // aucune collision (D2 : « aucune gate »).
+    expect(r.alsoInHarness).toBe(false);
+  });
+
+  // P1 (SKILL-150, niveau fonction) — la fin du court-circuit : la session
+  // trouvée n'empêche plus de regarder le harnais.
+  // ⚠️ Mutation témoin : rétablir le `return` sur la session AVANT le scan du
+  // harnais (`alsoInHarness` forcé à `false`) → rouge.
+  it('(f) présent dans la session ET dans $HOME/.claude → session retenue, alsoInHarness: true', () => {
+    const session = mkTmp('sdd-session-');
+    const home = mkTmp('sdd-home-');
+    setHome(home);
+    writeSpec(session, 'specs/foo-01.md', ticketFM('FOO-01'));
+    writeSpec(path.join(home, '.claude'), 'specs/foo-01.md', ticketFM('FOO-01'));
+    const r = resolveTargetRoot(session, 'FOO-01', null);
+    expect(r).not.toBeNull();
+    expect(norm(r.targetRoot)).toBe(norm(session));
+    expect(r.source).toBe('session');
+    expect(r.alsoInHarness).toBe(true);
   });
 
   it('(c) repoFlag fourni et valide → cette racine, source: "flag"', () => {
@@ -332,6 +355,8 @@ describe('resolveTargetRoot(sessionRoot, id, repoFlag)', () => {
     expect(r).not.toBeNull();
     expect(norm(r.targetRoot)).toBe(norm(flag));
     expect(r.source).toBe('flag');
+    // SKILL-150 : avec `repoFlag`, le harnais n'est jamais scanné.
+    expect(r.alsoInHarness).toBe(false);
   });
 
   it('(d) repoFlag fourni mais ticket absent → null, SANS fallback harness', () => {
@@ -361,6 +386,123 @@ describe('resolveTargetRoot(sessionRoot, id, repoFlag)', () => {
     fs.mkdirSync(session, { recursive: true });
     const r = resolveTargetRoot(session, 'FOO-01', null);
     expect(r).toBeNull();
+    // P6 (SKILL-150) : le ticket PRÉSENT dans une session qui EST le harnais —
+    // une seule racine, donc aucune collision. La garde
+    // `normalizePath(harness) !== normalizePath(sessionRoot)` est conservée.
+    // ⚠️ Mutation témoin : retirer cette garde du calcul de `alsoInHarness`
+    // → rouge (la racine se « collisionne » avec elle-même).
+    writeSpec(session, 'specs/foo-01.md', ticketFM('FOO-01'));
+    const r2 = resolveTargetRoot(session, 'FOO-01', null);
+    expect(r2).not.toBeNull();
+    expect(r2.source).toBe('session');
+    expect(r2.alsoInHarness).toBe(false);
+  });
+});
+
+// ============================================================================
+// main(argv) — `source` et `ambiguous` (SKILL-150, D2 : la gate s'arme sur un
+// dépôt DEVINÉ, jamais sur un dépôt différent)
+// ============================================================================
+describe('main(argv) — dépôt deviné : `source` et `ambiguous` (SKILL-150)', () => {
+  // P1 — la collision silencieuse que la gate existe pour montrer.
+  // ⚠️ Mutation témoin : calculer `ambiguous` sans comparer les
+  // `--git-common-dir` (sur le seul `alsoInHarness`) → rouge sur P2 ; le
+  // forcer à `false` → rouge ici.
+  itGit('P1 — id dans la session ET dans un harnais d’un AUTRE dépôt git → session retenue, ambiguous: true', () => {
+    const home = mkTmp('sdd-home-');
+    setHome(home);
+    const harness = initRepoAt(path.join(home, '.claude'));
+    writeSpec(harness, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(harness);
+    const session = initRepo();
+    writeSpec(session, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(session);
+    const r = main(['resolve', '--ticket', 'FOO-01', '--session-root', session]);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(norm(out.targetRoot)).toBe(norm(session));
+    expect(out.source).toBe('session');
+    expect(out.ambiguous).toBe(true);
+  });
+
+  // P2 — même dépôt, deux arbres : une session ouverte dans un worktree de
+  // `claude-config` trouve le ticket dans son worktree ET dans le checkout
+  // `$HOME/.claude`. Sans la comparaison des dépôts, chaque `SKILL-NN` lancé
+  // depuis un tel worktree armerait la gate.
+  // ⚠️ Mutation témoin : `ambiguous = alsoInHarness` seul → rouge.
+  itGit('P2 — id dans un worktree de session ET dans le harnais du MÊME dépôt git → ambiguous: false', () => {
+    const home = mkTmp('sdd-home-');
+    setHome(home);
+    const harness = initRepoAt(path.join(home, '.claude'));
+    writeSpec(harness, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(harness);
+    const wt = path.join(mkTmp('sdd-wtroot-'), 'session-wt');
+    const add = spawnSync('git', ['-C', harness, 'worktree', 'add', wt, '-b', 'session-branch']);
+    expect(add.status, `git worktree add a échoué: ${add.stderr}`).toBe(0);
+    const r = main(['resolve', '--ticket', 'FOO-01', '--session-root', wt]);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(norm(out.targetRoot)).toBe(norm(wt));
+    expect(out.source).toBe('session');
+    expect(out.ambiguous).toBe(false);
+  });
+
+  // P3 — l'utilisateur a NOMMÉ le dépôt : rien n'a été deviné.
+  // ⚠️ Mutation témoin : faire scanner le harnais aussi sous `--repo` et
+  // armer `ambiguous` sur la collision → rouge.
+  itGit('P3 — `--repo` fourni, id aussi dans la session et le harnais → source: "flag", ambiguous: false', () => {
+    const home = mkTmp('sdd-home-');
+    setHome(home);
+    const harness = initRepoAt(path.join(home, '.claude'));
+    writeSpec(harness, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(harness);
+    const session = initRepo();
+    writeSpec(session, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(session);
+    const target = initRepo();
+    writeSpec(target, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(target);
+    const r = main(['resolve', '--ticket', 'FOO-01', '--session-root', session, '--repo', target]);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.source).toBe('flag');
+    expect(out.ambiguous).toBe(false);
+  });
+
+  // P7 — session hors dépôt git : `gitCommonDir` illisible → `false`, sans
+  // repli sur la comparaison de chemins (contrairement à `determineMode`).
+  // ⚠️ Mutation témoin : replier sur `normalizePath(session) !==
+  // normalizePath(harness)` quand un `gitCommonDir` est illisible → rouge.
+  itGit('P7 — id dans une session HORS dépôt git ET dans le harnais → ambiguous: false', () => {
+    const home = mkTmp('sdd-home-');
+    setHome(home);
+    const harness = initRepoAt(path.join(home, '.claude'));
+    writeSpec(harness, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(harness);
+    const session = mkTmp('sdd-notrepo-');
+    writeSpec(session, 'specs/foo-01.md', ticketFM('FOO-01'));
+    const r = main(['resolve', '--ticket', 'FOO-01', '--session-root', session]);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.source).toBe('session');
+    expect(out.ambiguous).toBe(false);
+  });
+
+  // Le harnais seul : résolution déterministe, jamais une gate (D2).
+  // ⚠️ Mutation témoin : armer `ambiguous` sur `source === 'harness'` → rouge.
+  itGit('id dans le seul harnais (autre dépôt) → source: "harness", ambiguous: false', () => {
+    const home = mkTmp('sdd-home-');
+    setHome(home);
+    const harness = initRepoAt(path.join(home, '.claude'));
+    writeSpec(harness, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(harness);
+    const session = initRepo();
+    const r = main(['resolve', '--ticket', 'FOO-01', '--session-root', session]);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.mode).toBe('cross-repo');
+    expect(out.source).toBe('harness');
+    expect(out.ambiguous).toBe(false);
   });
 });
 
@@ -854,6 +996,12 @@ describe('main(argv) — CLI', () => {
     expect(out.guards.worktreePathFree).toBe(true);
     expect(out.guards.worktreeUnderTarget).toBe(false);
     expect(out.guards.branchFree).toBe(true);
+    // P5 (SKILL-150) : le JSON porte `source` et `ambiguous` — `source`
+    // n'atteignait jamais le JSON avant ce ticket.
+    // ⚠️ Mutation témoin : retirer `source` ou `ambiguous` de l'objet émis par
+    // `mainResolve` → rouge.
+    expect(out.source).toBe('session');
+    expect(out.ambiguous).toBe(false);
   });
 
   itGit('(b) résolution cross-repo → JSON avec worktreePath/branch non nuls', () => {
@@ -881,6 +1029,9 @@ describe('main(argv) — CLI', () => {
     expect(out.guards.worktreeUnderTarget).toBe(false);
     expect(out.guards.worktreePathFree).toBe(true);
     expect(out.guards.branchFree).toBe(true);
+    // P4 (SKILL-150) : `--repo` nomme le dépôt, rien n'est deviné.
+    expect(out.source).toBe('flag');
+    expect(out.ambiguous).toBe(false);
   });
 
   it('(c) ticket introuvable → code non nul + message nommant sessionRoot et $HOME/.claude', () => {
@@ -1145,6 +1296,10 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
     expect(norm(r.worktree)).toBe(norm(wt));
     expect(r.sha).toHaveLength(40);
     expect(r.commitSubject).toBe('feat(FOO-01): implémente le truc');
+    // SKILL-166 : un seul candidat, et c'est lui.
+    expect(r.candidates).toHaveLength(1);
+    expect(norm(r.candidates[0])).toBe(norm(wt));
+    expect(r.refError).toBeNull();
   });
 
   itGit('(b) same-repo : aucun worktree ne matche → found:false', () => {
@@ -1161,6 +1316,9 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
     expect(r.found).toBe(false);
     expect(r.worktree).toBeNull();
     expect(r.sha).toBeNull();
+    // SKILL-166 : constat fait et vide — `[]`, jamais `null`.
+    expect(r.candidates).toEqual([]);
+    expect(r.refError).toBeNull();
   });
 
   itGit('(c) same-repo : plusieurs worktrees, un seul porte le bon scope → sélectionne le bon', () => {
@@ -1180,6 +1338,9 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
     expect(r.found).toBe(true);
     expect(norm(r.worktree)).toBe(norm(wtGood));
     expect(r.commitSubject).toBe('feat(FOO-01): le bon');
+    // SKILL-166 : l'homonyme FOO-010 n'est pas candidat (prédicat inchangé).
+    expect(r.candidates).toHaveLength(1);
+    expect(norm(r.candidates[0])).toBe(norm(wtGood));
   });
 
   itGit('(d) le `sha` rendu fait EXACTEMENT 40 caractères', () => {
@@ -1196,6 +1357,7 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
     expect(r.found).toBe(true);
     expect(typeof r.sha).toBe('string');
     expect(r.sha.length).toBe(40);
+    expect(r.candidates).toHaveLength(1);
   });
 
   itGit('(e) cross-repo : worktreePath fourni, son HEAD porte (<TICKET-ID>) → found:true + sha', () => {
@@ -1213,6 +1375,8 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
     expect(norm(r.worktree)).toBe(norm(wt));
     expect(r.sha).toHaveLength(40);
     expect(r.commitSubject).toBe('feat(FOO-01): cross-repo');
+    expect(r.candidates).toHaveLength(1);
+    expect(norm(r.candidates[0])).toBe(norm(wt));
   });
 
   itGit('(f) cross-repo : worktreePath fourni mais son HEAD ne matche pas → found:false', () => {
@@ -1227,6 +1391,8 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
       worktreePath: wt,
     });
     expect(r.found).toBe(false);
+    expect(r.candidates).toEqual([]);
+    expect(r.refError).toBeNull();
   });
 
   it('(g) worktreePath absent en cross-repo → erreur levée', () => {
@@ -1243,7 +1409,279 @@ describe('locateImplementer({ sessionRoot, ticketId, mode, worktreePath })', () 
       })
     ).toThrow();
   });
+
+  // --- SKILL-166 : la localisation lit TOUTE la plage `<ref>..HEAD` ----------
+  //
+  // Le prédicat (`(<ID>)` dans le sujet) est INCHANGÉ ; c'est son PÉRIMÈTRE
+  // qui passe du seul sujet du HEAD à tous les sujets de la plage. `sha` et
+  // `commitSubject` restent ceux du HEAD (specs/skill-166.md § Portée 2).
+
+  // ⚠️ Mutation témoin : ne lire que le sujet du HEAD (`commitSubjectAt`) pour
+  // décider → le `chore(backlog)` qui occupe la pointe masque le `feat` →
+  // found:false → rouge. C'est le symptôme de DECK-PAGE-24.
+  itGit('(l) same-repo : `feat(<ID>)` PUIS `chore(backlog): new …` → found:true, sha et sujet du HEAD', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    const wt = addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): le travail');
+    commitIn(wt, 'chore(backlog): new FOO-02');
+    const r = locateImplementer({ sessionRoot: root, ticketId: 'FOO-01', mode: 'same-repo', worktreePath: null });
+    expect(r.found).toBe(true);
+    expect(norm(r.worktree)).toBe(norm(wt));
+    expect(r.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(r.sha).toBe(headOf(wt));
+    expect(r.commitSubject).toBe('chore(backlog): new FOO-02');
+    expect(r.candidates).toHaveLength(1);
+  });
+
+  // ⚠️ Mutation témoin : retenir un worktree sur le sujet de son HEAD quand sa
+  // plage est vide → le checkout principal, sur `main`, dont le dernier commit
+  // cite l'id, redevient « l'implémenteur » → rouge (ancien cas résiduel, et
+  // point 3 de specs/skill-162.md).
+  itGit('(m) same-repo, résiduel : le HEAD de `main` cite l’id, plage vide → found:false', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'feat(FOO-01): vestige d’un cycle livré');
+    const r = locateImplementer({ sessionRoot: root, ticketId: 'FOO-01', mode: 'same-repo', worktreePath: null });
+    expect(r.found).toBe(false);
+    expect(r.worktree).toBeNull();
+    expect(r.candidates).toEqual([]);
+    expect(r.refError).toBeNull();
+  });
+
+  // ⚠️ Mutation témoin : rendre `candidates: [<le premier>]` (s'arrêter au
+  // premier match comme avant) → la longueur 2 tombe → rouge. L'ordre attendu
+  // est DÉRIVÉ de `git worktree list --porcelain`, jamais codé en dur.
+  itGit('(n) same-repo, ambiguïté : deux worktrees candidats → found:true, candidates des deux, dans l’ordre de `git worktree list`', () => {
+    const { root, ordre } = fixtureDeuxCandidats();
+    const r = locateImplementer({ sessionRoot: root, ticketId: 'FOO-01', mode: 'same-repo', worktreePath: null });
+    expect(r.found).toBe(true);
+    expect(r.candidates).toHaveLength(2);
+    expect(r.candidates.map(norm)).toEqual(ordre);
+    expect(r.worktree).toBe(r.candidates[0]);
+    expect(r.sha).toBe(headOf(r.candidates[0]));
+  });
+
+  // ⚠️ Mutation témoin : vérifier le HEAD du `worktreePath` en cross-repo au
+  // lieu de sa plage → rouge.
+  itGit('(o) cross-repo : `feat(<ID>)` puis `chore(backlog)` → found:true, candidates = [ce worktree]', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    const wt = addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): cross-repo');
+    commitIn(wt, 'chore(backlog): new FOO-02');
+    const r = locateImplementer({
+      sessionRoot: mkTmp('sdd-session-'),
+      ticketId: 'FOO-01',
+      mode: 'cross-repo',
+      worktreePath: wt,
+    });
+    expect(r.found).toBe(true);
+    expect(r.commitSubject).toBe('chore(backlog): new FOO-02');
+    expect(r.candidates).toHaveLength(1);
+    expect(norm(r.candidates[0])).toBe(norm(wt));
+  });
+
+  // ⚠️ Mutation témoin : ne pas vérifier la ref d'abord (laisser chaque plage
+  // échouer en silence) → `refError` reste `null`, et « ref absente » se lit
+  // comme « rien commité » → rouge.
+  itGit('(p) ref non résolue, alors qu’un worktree porte le commit → found:false, refError non nul, sans exception', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): le travail');
+    let r;
+    expect(() => {
+      r = locateImplementer({
+        sessionRoot: root,
+        ticketId: 'FOO-01',
+        mode: 'same-repo',
+        worktreePath: null,
+        ref: 'nosuchref',
+      });
+    }).not.toThrow();
+    expect(r.found).toBe(false);
+    expect(r.candidates).toEqual([]);
+    expect(r.refError).toBeTruthy();
+  });
+
+  // ⚠️ Mutation témoin : ignorer `worktreePath` en same-repo (comportement
+  // d'avant SKILL-166) → le premier candidat est rendu, pas celui désigné →
+  // rouge.
+  itGit('(q) same-repo, désambiguïsation : `worktreePath` = le second candidat → found:true, candidates = [lui]', () => {
+    const { root, ordre } = fixtureDeuxCandidats();
+    const second = ordre[1];
+    const r = locateImplementer({ sessionRoot: root, ticketId: 'FOO-01', mode: 'same-repo', worktreePath: second });
+    expect(r.found).toBe(true);
+    expect(r.candidates).toHaveLength(1);
+    expect(norm(r.candidates[0])).toBe(second);
+    expect(norm(r.worktree)).toBe(second);
+    expect(r.sha).toBe(headOf(second));
+  });
+
+  // ⚠️ Mutation témoin : retomber sur le premier candidat quand le chemin
+  // fourni n'en est pas un → une faute de recopie mènerait au mauvais arbre →
+  // rouge.
+  itGit('(r) same-repo : `worktreePath` qui n’est pas candidat (worktree d’un autre ticket) → found:false', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): le bon');
+    const autre = addImplementerWorktree(root, 'claude/bar-02', 'feat(BAR-02): un autre ticket');
+    const r = locateImplementer({ sessionRoot: root, ticketId: 'FOO-01', mode: 'same-repo', worktreePath: autre });
+    expect(r.found).toBe(false);
+    expect(r.worktree).toBeNull();
+    expect(r.candidates).toEqual([]);
+    expect(r.refError).toBeNull();
+  });
+
+  // Finding 1 de la revue SKILL-166 : en cross-repo, la ref se vérifie DANS le
+  // `worktreePath` fourni. Un worktree disparu, ou un chemin qui n'est pas un
+  // dépôt, ferait échouer ce `rev-parse` — et la cause se lirait « la ref »
+  // alors que c'est le worktree qui manque. Le worktree est donc constaté
+  // lisible AVANT la ref : illisible → found:false, `refError: null`.
+  // ⚠️ Mutation témoin : retirer ce constat de lisibilité → `refError` porte
+  // « cannot change to … » / « not a git repository » → rouge.
+  itGit('(t) cross-repo : `worktreePath` disparu ou hors dépôt → found:false, refError null, sans exception', () => {
+    const disparu = path.join(mkTmp('sdd-disparu-'), 'n-existe-pas');
+    const horsDepot = mkTmp('sdd-hors-depot-');
+    for (const worktreePath of [disparu, horsDepot]) {
+      let r;
+      expect(() => {
+        r = locateImplementer({
+          sessionRoot: mkTmp('sdd-session-'),
+          ticketId: 'FOO-01',
+          mode: 'cross-repo',
+          worktreePath,
+        });
+      }).not.toThrow();
+      expect(r.found, worktreePath).toBe(false);
+      expect(r.candidates, worktreePath).toEqual([]);
+      expect(r.refError, worktreePath).toBeNull();
+    }
+  });
+
+  // Contre-garde de (t) : un worktree LISIBLE dont la ref ne résout pas reste
+  // attribué à la ref — le constat de lisibilité ne doit pas avaler (p) en
+  // cross-repo.
+  // ⚠️ Mutation témoin : sauter la vérification de la ref en cross-repo →
+  // `refError` reste `null` → rouge.
+  itGit('(u) cross-repo : worktree lisible, ref non résolue → found:false, refError non nul', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    const wt = addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): cross-repo');
+    const r = locateImplementer({
+      sessionRoot: mkTmp('sdd-session-'),
+      ticketId: 'FOO-01',
+      mode: 'cross-repo',
+      worktreePath: wt,
+      ref: 'nosuchref',
+    });
+    expect(r.found).toBe(false);
+    expect(r.candidates).toEqual([]);
+    expect(r.refError).toBeTruthy();
+  });
 });
+
+// ============================================================================
+// branchRange(worktree, ref, run) — SKILL-166 (§ Portée 1)
+// ============================================================================
+//
+// Le SEUL calcul de « l'ensemble légitime » du dépôt : `locateImplementer` y
+// lit sa localisation, et `rangeOf` de `tools/sdd/gate.mjs` y délègue.
+describe('branchRange(worktree, ref, run) — cas (s)', () => {
+  // ⚠️ Mutation témoin : `--oneline` au lieu de `--format=%H %s` → SHA abrégés
+  // → rouge sur la longueur.
+  itGit('(s1) plage nominale → une entrée par commit propre, SHA de 40 caractères + sujet, le plus récent d’abord', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    const wt = addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): le travail');
+    commitIn(wt, 'chore(backlog): new FOO-02');
+    const r = branchRange(wt, 'main');
+    expect(r.rangeError).toBeNull();
+    expect(r.range).toHaveLength(2);
+    for (const e of r.range) expect(e.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(r.range[0].subject).toBe('chore(backlog): new FOO-02');
+    expect(r.range[1].subject).toBe('feat(FOO-01): le travail');
+  });
+
+  // ⚠️ Mutation témoin : rendre `null` sur une plage vide → « rien à
+  // constater » se lirait « constat impossible » → rouge.
+  itGit('(s2) plage vide → `[]`, rangeError null', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    const r = branchRange(root, 'main');
+    expect(r.range).toEqual([]);
+    expect(r.rangeError).toBeNull();
+  });
+
+  // ⚠️ Mutation témoin : rendre `range: []` quand git échoue → rouge.
+  itGit('(s3) ref absente → range: null, rangeError non nul', () => {
+    const root = initRepo();
+    writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+    commitAll(root, 'init');
+    const r = branchRange(root, 'nosuchref');
+    expect(r.range).toBeNull();
+    expect(r.rangeError).toBeTruthy();
+  });
+
+  // ⚠️ Mutation témoin : ignorer l'injecteur `run` → rouge (le vrai git
+  // rendrait une plage).
+  it('(s4) `run` injecté, git en échec (code 128) → range: null, rangeError non nul, citant la ref', () => {
+    const run = () => ({ status: 128, stdout: '', stderr: 'fatal: not a git repository\n' });
+    const r = branchRange('peu-importe', 'main', run);
+    expect(r.range).toBeNull();
+    expect(r.rangeError).toMatch(/main\.\.HEAD/);
+    expect(r.rangeError).toMatch(/128/);
+  });
+
+  // Contrat hérité de `rangeOf` (que `gate.mjs` délègue ici) : une panne
+  // d'outillage n'est PAS un constat, elle remonte.
+  // ⚠️ Mutation témoin : absorber `res.error` en `rangeError` → rouge.
+  it('(s5) `run` injecté, git introuvable (`res.error`) → exception, jamais un constat', () => {
+    const run = () => ({ error: new Error('spawn git ENOENT'), status: null, stdout: '', stderr: '' });
+    expect(() => branchRange('peu-importe', 'main', run)).toThrow(/ENOENT/);
+  });
+});
+
+// Fixture partagée par (n) et (q), et par le verbe `locate` : deux worktrees,
+// chacun avec un commit propre portant `(FOO-01)`. `ordre` = leurs chemins
+// normalisés, dans l'ordre de `git worktree list --porcelain` — DÉRIVÉ, jamais
+// codé en dur.
+function fixtureDeuxCandidats() {
+  const root = initRepo();
+  writeSpec(root, 'specs/foo-01.md', ticketFM('FOO-01'));
+  commitAll(root, 'init');
+  const a = addImplementerWorktree(root, 'claude/foo-01', 'feat(FOO-01): cycle avorté');
+  const b = addImplementerWorktree(root, 'claude/foo-01-bis', 'feat(FOO-01): cycle relancé');
+  const voulus = new Set([norm(a), norm(b)]);
+  const ordre = worktreesListes(root).filter((w) => voulus.has(w));
+  expect(ordre, 'git worktree list ne rend pas les deux worktrees de la fixture').toHaveLength(2);
+  return { root, ordre };
+}
+
+function worktreesListes(root) {
+  const r = spawnSync('git', ['-C', root, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+  return r.stdout
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith('worktree '))
+    .map((l) => norm(l.slice('worktree '.length).trim()));
+}
+
+// Un commit de plus dans `wt`, sur un fichier neuf (sinon rien à commiter).
+let seqCommit = 0;
+function commitIn(wt, msg) {
+  seqCommit += 1;
+  fs.writeFileSync(path.join(wt, `extra-${seqCommit}.txt`), msg + '\n');
+  commitAll(wt, msg);
+}
+
+function headOf(w) {
+  return (spawnSync('git', ['-C', w, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout || '').trim();
+}
 
 // ============================================================================
 // main(argv) — verbe `locate` (SKILL-14)
@@ -1261,6 +1699,34 @@ describe('main(argv) — verbe `locate`', () => {
     expect(out.found).toBe(true);
     expect(out.sha).toHaveLength(40);
     expect(out.commitSubject).toBe('feat(FOO-01): via CLI');
+    // SKILL-166 : le JSON de `locate` porte `candidates` et `refError`.
+    expect(out.candidates).toHaveLength(1);
+    expect(out.refError).toBeNull();
+  });
+
+  // ⚠️ Mutation témoin : ne pas transmettre `--worktree` à
+  // `locateImplementer` en same-repo → le premier candidat est rendu, pas
+  // celui désigné → rouge.
+  itGit('(h2) CLI same-repo avec `--worktree` → transmis : désambiguïse entre deux candidats', () => {
+    const { root, ordre } = fixtureDeuxCandidats();
+    const second = ordre[1];
+    const r = main([
+      'locate',
+      '--ticket',
+      'FOO-01',
+      '--mode',
+      'same-repo',
+      '--session-root',
+      root,
+      '--worktree',
+      second,
+    ]);
+    expect(r.code, `stderr: ${r.stderr}`).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.found).toBe(true);
+    expect(norm(out.worktree)).toBe(second);
+    expect(out.candidates.map(norm)).toEqual([second]);
+    expect(out.refError).toBeNull();
   });
 
   itGit('(i) CLI cross-repo → JSON avec worktree/sha non nuls', () => {

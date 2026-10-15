@@ -4,8 +4,8 @@
 `worktreePath`/`branch` du JSON valent `null`.
 
 Cette étape ne **crée** rien : elle **lit** un chemin déjà dérivé et contrôlé par
-l'outil de l'Étape 1, pour que le récap de l'Étape 5 puisse l'afficher **avant**
-toute confirmation. La création vient après (Étape 5.7).
+l'outil de l'Étape 1, pour que le bandeau de l'Étape 5 puisse l'afficher **avant**
+tout effet de bord. La création vient après (Étape 5.7).
 
 **Substitutions résolues à cette étape** : `<chemin_worktree>` — le champ
 `worktreePath` du JSON (chemin absolu), utilisé tel quel jusqu'à la fin du cycle ;
@@ -49,10 +49,9 @@ toute confirmation. La création vient après (Étape 5.7).
 > ⛔ **Tu lis les deux étapes d'un coup ; tu ne les joues pas d'un coup.** La
 > section ci-dessous (Étape 5.7) **crée** le worktree — celle ci-dessus vient de
 > dire qu'elle-même ne crée rien. Elle ne s'exécute qu'à son tour : après le
-> récap de l'Étape 5, la réponse de l'utilisateur, et le hook `start` de l'Étape
-> 5.5. Lancer son `git worktree add` en lisant l'Étape 4.5 monterait une branche
-> pour un cycle que l'utilisateur peut encore refuser, et le prochain essai
-> buterait sur un chemin devenu occupé.
+> bandeau de l'Étape 5 et le hook `start` de l'Étape 5.5. Lancer son `git
+> worktree add` en lisant l'Étape 4.5 monterait une branche avant que le bandeau
+> ne l'ait annoncée, et le prochain essai buterait sur un chemin devenu occupé.
 
 ## Étape 5.7 — Monter le worktree cible (mode CROSS-REPO uniquement)
 
@@ -78,8 +77,8 @@ git -C "<chemin_worktree>" log --oneline -1
 - La branche affichée doit être `<branche_cible>`, jamais `main` : sinon **stopper**,
   et retirer le worktree (`git -C "<racine_cible>" worktree remove "<chemin_worktree>"`)
   avant de rendre la main.
-- Le contrôle « chemin libre » de l'Étape 4.5 date d'avant la confirmation de
-  l'utilisateur : une session voisine a pu prendre le chemin entre-temps. Pas besoin
+- Le contrôle « chemin libre » de l'Étape 4.5 date d'avant le bandeau et le hook
+  `start` : une session voisine a pu prendre le chemin entre-temps. Pas besoin
   de le refaire — `worktree add` échoue de lui-même sur un chemin **ou une branche**
   déjà pris. **Ne force pas** ce refus et ne dérive pas un chemin de rechange :
   stoppe et signale.
@@ -91,14 +90,14 @@ git -C "<chemin_worktree>" log --oneline -1
 ```
 [utilisateur] /sdd-run-ticket SKILL-09
 [skill]      → introuvable dans le repo de la session (Étape 1)
-             → trouvé dans $HOME/.claude (Étape 1.1) — bascule en cross-repo
+             → trouvé dans $HOME/.claude seulement (Étape 1.1) — bascule en
+               cross-repo ; rien n'a été deviné, aucune gate : le bandeau part,
+               le cycle enchaîne dans le même tour
              Lancement de SKILL-09 en SDD :
              Repo      : /c/Users/moi/.claude   ⚠️ CROSS-REPO
              Spec      : specs/skill-09.md (relatif au repo ci-dessus)
              Isolation : cross-repo — worktree monté par moi dans
                          /c/Users/moi/claude-config-wt/skill-09, agent SANS isolation
-             Procéder ? (oui / non)
-[utilisateur] oui
 [skill]      ✓ worktree monté sur la branche claude/skill-09 (depuis main du repo cible)
              ✓ hook start posé sur le checkout main du repo CIBLE
              ✓ agent lancé sans isolation, prompt d'appel APPEL:impl-cross (pointe

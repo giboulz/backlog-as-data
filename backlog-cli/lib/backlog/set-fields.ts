@@ -20,7 +20,7 @@ import {
 
 /** Champs mutables via `set`. Whitelist fermée : ajouter un champ est un
  *  geste délibéré, pas un « tant qu'on y est » (cf. § Hors-scope BLG-05). */
-export const MUTABLE_FIELDS = ["status", "title", "blockedBy"] as const;
+export const MUTABLE_FIELDS = ["status", "title", "blockedBy", "epic"] as const;
 type MutableField = (typeof MUTABLE_FIELDS)[number];
 
 function isMutableField(key: string): key is MutableField {
@@ -51,6 +51,10 @@ export type FieldAssignmentResult =
  *   explicitement un retrait (finding #3) : sans elle, `blockedBy=` sur un
  *   ticket qui n'en portait déjà aucun est indiscernable, en sortie CLI, du
  *   cas où l'annotation vient réellement d'être levée.
+ * - `epic` (BLG-14) : scalaire non trimé, validé par le schéma (pas d'espace de
+ *   tête/queue, une ligne). Valeur EXACTEMENT vide → clé RETIRÉE, note
+ *   ` (retiré)` si elle existait (parité `blockedBy=`). Aucun contrôle
+ *   d'existence de l'épic (annotation, comme `new --epic`).
  * - champ inconnu : refus nommant la clé ET listant les champs mutables —
  *   sinon l'utilisateur reste devant le cul-de-sac que ce ticket ferme.
  */
@@ -79,6 +83,25 @@ export function applyFieldAssignment(
       }
     } else {
       return { ok: false, error: `${key} mal formé (aucun id valide) → « ${value} »` };
+    }
+    const res = validateTicket(next);
+    if (!res.ok) return { ok: false, error: res.errors.join("\n") };
+    return { ok: true, next: res.value, note };
+  }
+
+  // BLG-14 D2/D3 — `epic` : la chaîne EXACTEMENT vide retire la clé (parité
+  // avec `blockedBy=`, note ` (retiré)` seulement si elle existait) ; toute
+  // autre valeur atteint `validateTicket` telle quelle, sans trim.
+  if (key === "epic") {
+    const next: Record<string, unknown> = { ...fm };
+    let note = "";
+    if (value === "") {
+      if ("epic" in next) {
+        delete next.epic;
+        note = " (retiré)";
+      }
+    } else {
+      next.epic = value;
     }
     const res = validateTicket(next);
     if (!res.ok) return { ok: false, error: res.errors.join("\n") };

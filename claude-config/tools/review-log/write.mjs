@@ -52,15 +52,32 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseSession, extractSpawns, summarize } from './baseline.mjs';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Répertoire du dépôt de données, sous le home. Dérivé, jamais configuré. */
 export const METRICS_DIR_NAME = 'sdd-metrics';
 
 /** Énumérés FERMÉS — les seuls que cet outil valide (cf. `parseArgs`). */
 export const DOSAGES = ['none', 'light', 'deep'];
-export const DISPOSITIONS = ['corrigé', 'E1', 'E2', 'E3'];
+export const DISPOSITIONS = ['corrigé', 'E1', 'E2', 'E3', 'écarté'];
 export const MODES = ['same-repo', 'cross-repo'];
+
+// SKILL-123 — la SÉVÉRITÉ d'un finding, jumeau de `DISPOSITIONS` et strictement
+// DISJOINT de lui. Deux quantités différentes, deux colonnes : la disposition
+// dit ce que le correcteur a FAIT du finding, la sévérité ce que coûterait de
+// ne pas le corriger. Elles ne se rabattent jamais l'une sur l'autre — un
+// finding `mineur` et vrai se corrige comme les autres, et une sévérité
+// `mineur` n'autorise AUCUN `écarté`. La disjonction est verrouillée par un
+// test (`__tests__/review-log-write-coherence.test.js`) : sans lui, une valeur
+// pourrait un jour être légale aux deux positions de `--finding`, et un appel
+// décalé d'un champ passerait inaperçu.
+export const SEVERITES = ['bloquant', 'mineur'];
+
+// Les DEUX seules dispositions qui portent légitimement une `ref` : le SHA de
+// la correction pour `corrigé`, l'identifiant du ticket créé pour `E2`. Le
+// § Étape 6.8 de `commands/sdd-run-ticket.md` écrit « vide sinon » depuis
+// toujours ; SKILL-123 le fait VÉRIFIER — cf. `parseFindingSpec`.
+const DISPOSITIONS_AVEC_REF = ['corrigé', 'E2'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
@@ -108,7 +125,7 @@ function fail(error) {
 }
 
 /**
- * Découpe une spec de finding sur ses 4 PREMIERS séparateurs seulement : le
+ * Découpe une spec de finding sur ses 5 PREMIERS séparateurs seulement : le
  * titre est en dernier précisément pour qu'une barre verticale dedans ne décale
  * rien.
  */
@@ -126,19 +143,27 @@ function splitOnFirst(spec, separator, count) {
 }
 
 /**
- * `"<i>|<relecteurs>|<disposition>|<ref>|<titre court>"`.
+ * `"<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre court>"`.
  * Findings cités par TITRE COURT (D5) : leur texte intégral n'a jamais été
  * durable et ne le devient pas.
+ *
+ * SKILL-123 — la grammaire passe de 5 à 6 champs, la sévérité s'insérant AVANT
+ * la `ref`. ⛔ Elle n'est PAS rétro-tolérante : un appel resté à 5 champs
+ * échoue, il ne se dégrade pas. C'est délibéré, et c'est ce qui empêche un
+ * décalage silencieux — un appel à l'ancienne dont le titre contient une barre
+ * rend bien 6 parties, et se lirait alors avec une sévérité vide (donc
+ * légitime) et un titre TRONQUÉ, sans aucune erreur. La règle « `ref` non vide
+ * interdite hors `corrigé`/`E2` » ci-dessous ferme ce dernier trou.
  */
 export function parseFindingSpec(spec) {
   if (typeof spec !== 'string') return fail('--finding attend une chaîne');
-  const parts = splitOnFirst(spec, '|', 4);
+  const parts = splitOnFirst(spec, '|', 5);
   if (!parts) {
     return fail(
-      `--finding "${spec}" : 5 champs attendus (<i>|<relecteurs>|<disposition>|<ref>|<titre>)`
+      `--finding "${spec}" : 6 champs attendus (<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre>)`
     );
   }
-  const [rawI, rawReviewers, rawDisposition, rawRef, rawTitle] = parts;
+  const [rawI, rawReviewers, rawDisposition, rawSeverity, rawRef, rawTitle] = parts;
 
   // `Number('')` vaut 0 et `Number.isInteger(0)` est vrai : tester le seul
   // `Number.isInteger` laisserait un champ VIDE devenir le finding n° 0 — la
@@ -159,18 +184,45 @@ export function parseFindingSpec(spec) {
     );
   }
 
+  // SKILL-123 — une sévérité VIDE est LÉGITIME et rend `null` : un rapport
+  // antérieur à ce champ n'en porte pas, et un `bloquant` (ou un `mineur`)
+  // inventé serait la coercition que cet outil refuse partout. Exactement le
+  // régime de `ref`. Une sévérité NON VIDE hors énuméré, elle, est un échec —
+  // même forme de message que pour `disposition`.
+  const rawSeverityTrimmed = rawSeverity.trim();
+  if (rawSeverityTrimmed.length > 0 && !SEVERITES.includes(rawSeverityTrimmed)) {
+    return fail(
+      `--finding "${spec}" : sévérité "${rawSeverityTrimmed}" hors de {${SEVERITES.join(', ')}}`
+    );
+  }
+  const severity = rawSeverityTrimmed.length > 0 ? rawSeverityTrimmed : null;
+
   const reviewers = rawReviewers
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
   const ref = rawRef.trim();
+  // SKILL-123 — le § Étape 6.8 écrivait déjà « vide sinon » ; l'écrivain ne le
+  // vérifiait pas. Ce n'est pas un durcissement gratuit : c'est ce qui ferme le
+  // DERNIER décalage silencieux de la grammaire. Un appel resté à 5 champs dont
+  // le titre contient une barre rend 6 parties — la sévérité lue vide (donc
+  // légitime), le titre tronqué, et aucune erreur. Ici, la `ref` de cet appel
+  // porte alors un morceau de titre sur une disposition qui n'en attend aucune :
+  // c'est ce que cette règle attrape.
+  if (ref.length > 0 && !DISPOSITIONS_AVEC_REF.includes(disposition)) {
+    return fail(
+      `--finding "${spec}" : ref "${ref}" sur une disposition "${disposition}" — ` +
+        `seules {${DISPOSITIONS_AVEC_REF.join(', ')}} en portent une, vide sinon`
+    );
+  }
+
   const title = rawTitle.trim();
   if (title.length === 0) return fail(`--finding "${spec}" : titre court vide`);
 
   return {
     ok: true,
-    finding: { i, title, reviewers, disposition, ref: ref.length > 0 ? ref : null },
+    finding: { i, title, reviewers, disposition, severity, ref: ref.length > 0 ? ref : null },
   };
 }
 
@@ -1393,14 +1445,20 @@ export function verifyRefReachableFromMain(repo, ref, run = defaultRun) {
  * Applique `verifyRef` (existence) puis, seulement si le `ref` existe,
  * `verifyRefReachableFromMain` (atteignabilité) à chaque finding dont la
  * disposition est `corrigé` — les seules dont le `ref` est un SHA (D1 de
- * specs/skill-46.md). `E1`/`E3` n'en portent pas, `E2` porte un identifiant de
- * ticket : les vérifier comme des SHA produirait un faux négatif systématique.
- * Ces findings-là traversent INCHANGÉS, sans même le champ `refVerified`.
+ * specs/skill-46.md). Les QUATRE autres dispositions de `DISPOSITIONS`
+ * traversent INCHANGÉES, sans même le champ `refVerified` :
+ * `E1`/`E3`/`écarté` ne portent PAS de `ref` du tout, `E2` en porte un mais
+ * c'est un identifiant de ticket — les vérifier comme des SHA produirait un
+ * faux négatif systématique.
+ * ⚠️ Cette fonction n'a rien à REJETER sur une `ref` illégitime : le tri est
+ * fait en amont, `parseFindingSpec` faisant ÉCHOUER toute `ref` non vide hors
+ * `DISPOSITIONS_AVEC_REF` (= `corrigé`/`E2`). Un `écarté` porteur d'une `ref`
+ * n'atteint donc jamais ce code — il n'y « traverse » pas, il n'existe pas.
  *
  * Un `corrigé` SANS `ref` (champ vide — la donnée fausse la plus banale, cf.
  * gate de revue finding nº 2) est un constat NÉGATIF, `false` — pas `null` :
- * contrairement à `E1`/`E3`, la disposition `corrigé` EXIGE un SHA, donc son
- * absence ici est un défaut, jamais un cas légitime. C'est pourquoi cette
+ * contrairement à `E1`/`E3`/`écarté`, la disposition `corrigé` EXIGE un SHA,
+ * donc son absence ici est un défaut, jamais un cas légitime. C'est pourquoi cette
  * fonction court-circuite `verifyRef` sur ce cas précis, plutôt que de lui
  * laisser rendre son `null` générique (`ref` absent), qui n'a de sens que
  * lorsque l'absence est attendue.
@@ -1679,7 +1737,10 @@ export function buildRecord({ args, session = {}, metrics = {}, shaCheck = {}, f
 // Tout ce qui n'est ni lettre, ni chiffre, ni `_`, ni `-` est remplacé : ça
 // neutralise `/`, `\`, `:` et surtout `..` — un identifiant de ticket hostile ne
 // doit pas pouvoir faire écrire HORS de la racine du dépôt de mesures.
-function sanitizeSegment(value) {
+//
+// SKILL-151 — EXPORTÉE : `tools/review-log/challenges.mjs` assainit son premier
+// id de lot avec CETTE fonction, jamais une seconde copie (§ Portée 1).
+export function sanitizeSegment(value) {
   return String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
@@ -1705,17 +1766,22 @@ export function recordPath(record) {
 }
 
 /**
- * Écrit l'enregistrement sous la racine du dépôt. N'ÉCRASE JAMAIS un fichier
- * existant — un constat déjà écrit ne se réécrit pas : suffixe `-2`, `-3`… Le
- * flag `wx` porte la garantie jusque dans la course entre sessions parallèles
- * (10 à 15 tournent en même temps), là où un `existsSync` seul laisserait une
- * fenêtre.
+ * Écrit `record` sous `root`, au chemin RELATIF `relativePath`. N'ÉCRASE JAMAIS
+ * un fichier existant — un constat déjà écrit ne se réécrit pas : suffixe `-2`,
+ * `-3`… Le flag `wx` porte la garantie jusque dans la course entre sessions
+ * parallèles (10 à 15 tournent en même temps), là où un `existsSync` seul
+ * laisserait une fenêtre.
+ *
+ * SKILL-151 — EXPORTÉE, factorisée hors de `writeRecord` (ci-dessous) pour que
+ * `tools/review-log/challenges.mjs` (§ Portée 1/2) réutilise EXACTEMENT cette
+ * boucle plutôt que d'en recopier une seconde. Comportement inchangé pour tout
+ * appelant existant : `writeRecord` n'est plus qu'un appel à cette fonction avec
+ * `recordPath(record)`.
  */
-export function writeRecord(root, record, deps = {}) {
+export function writeUniqueFile(root, relativePath, record, deps = {}) {
   const fsx = deps.fs || fs;
-  const relative = recordPath(record);
-  const directory = path.join(root, path.dirname(relative));
-  const base = path.basename(relative, '.json');
+  const directory = path.join(root, path.dirname(relativePath));
+  const base = path.basename(relativePath, '.json');
   const payload = `${JSON.stringify(record, null, 2)}\n`;
 
   fsx.mkdirSync(directory, { recursive: true });
@@ -1732,6 +1798,10 @@ export function writeRecord(root, record, deps = {}) {
     }
   }
   throw new Error(`1000 enregistrements portent déjà le nom ${base} dans ${directory}`);
+}
+
+export function writeRecord(root, record, deps = {}) {
+  return writeUniqueFile(root, recordPath(record), record, deps);
 }
 
 // ---------------------------------------------------------------------------

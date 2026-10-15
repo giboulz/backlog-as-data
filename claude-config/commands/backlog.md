@@ -106,7 +106,9 @@ Statuts valides : `parked maturing todo wip merged shipped wont`.
 - **Choix du modèle (`--model`).** Échelle écrite dans `rules/maturation.md` (dépôt
   de config globale — même `homedir()` que `$TOOL` ci-dessus, dossier `rules`),
   section « Choix du modèle à la maturation » (table à 3 cas) — mêmes principes que
-  le dosage de revue : tu lis les signaux, tu proposes, l'utilisateur override. La
+  le dosage de revue : tu lis les signaux, tu proposes, l'utilisateur override —
+  sauf sous `/mature`, où c'est une **décision** affichée au bandeau, sans
+  override à la volée (`commands/mature.md`, § Étape 5.5). La
   cohérence `effort ⇒ model` est tenue par l'outil lui-même (`mature` la refuse,
   `--override-coherence` fait le geste).
 - **Écartée : l'idée d'un `--review-why` obligatoire.** Ne pas la re-proposer.

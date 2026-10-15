@@ -412,6 +412,7 @@ nettoyage. Les figer dans un second dépouillement de `~/sdd-metrics/baseline/` 
 ## Escalades (D10)
 
 ### E1 (finding 6) — les entrées `unmeasured` de D2 sortent TOUT cycle `schema: 4` de l'analyse de coûts du consommateur
+→ Traitée par SDD-12 (2026-09-06).
 
 **Ce que la gate a trouvé.** `unusableReason()` de `personal-hub`
 (`lib/sdd/deltas.ts`) écarte un enregistrement dès qu'une entrée `unmeasured` porte un
@@ -471,3 +472,34 @@ n'est à la main d'un implémenteur depuis ce worktree.
    affiche `non-fiable` sur tous les cycles jusqu'au correctif — visible et réversible, mais
    cela suspend entre-temps l'arbitrage de dosage (`deep` à 3 relecteurs vs 2) que le
    § Contexte déclare justement suspendu à ce ticket.
+
+**Arbitrage (2026-09-06) — l'issue 1 a été jouée, sans que l'escalade soit refermée.**
+Le prédicat de préfixe que cette entrée constate n'existe plus. `touchesTokens`
+(`lib/sdd/deltas.ts:152`) matche désormais sur une **liste fermée**,
+`CONSUMED_TOKEN_FIELD_NAMES` : les quatre compteurs orchestrateur
+(`lib/sdd/types.ts:61`) plus les quatre noms de sous-agents
+(`lib/sdd/subagent-tokens.ts:26-29`). Ni `subagentCacheReadTokens` ni
+`subagentCacheCreateTokens` n'y figurent, et le commentaire du prédicat nomme le cas :
+« une absence structurelle et permanente d'un compteur que la page n'utilise pas
+(ex. `tokens.subagentCacheReadTokens`) ne disqualifie plus rien ». Porté par
+**SDD-12** (`b68b0a4`, `shipped`) — c'est-à-dire le `SDD-NN` que D4 annonçait, élargi
+comme l'issue 1 le demandait. Constaté le 2026-09-06 :
+
+```bash
+cd "$HOME/personal-hub" && sed -n '140,159p' lib/sdd/deltas.ts && git log --oneline -S"CONSUMED_TOKEN_FIELD_NAMES" -- lib/sdd/deltas.ts
+```
+
+Les issues **2, 3 et 4 sont sans objet** : elles répondaient toutes au prédicat de
+préfixe. La dégradation décrite au § « Ce que la gate a trouvé » est levée ; aucun
+cycle `schema: 4` n'est plus écarté de l'analyse de coûts pour ce motif.
+
+**Diagnostic de méthode** (`rules/maturation.md`, rituel de fermeture d'une E1) :
+**contrôle 2** — « Dérouler l'effet de bord du geste prescrit ». D2 prescrivait de
+nicher deux champs sous `tokens.` et d'émettre deux entrées `unmeasured` portant
+`field: "tokens.subagentCacheReadTokens"` ; la question du contrôle 2 — qu'est-ce qui
+référence ce que j'insère ? — désignait directement le prédicat consommateur qui lit
+`unmeasured[].field`. ⚠️ Le contrôle **5** a bien été appliqué, et correctement : le
+dépôt visé a été ouvert et `SUPPORTED_SCHEMAS` lu. Ce qu'il ne demande pas, c'est ce
+qui **réagit** au changement dans ce dépôt — c'est la question du 2, pas la sienne. Le
+contrôle existait et n'a pas été appliqué : aucun ticket `SKILL-NN` de méthode n'est
+requis pour refermer cette escalade.

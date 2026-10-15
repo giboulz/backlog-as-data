@@ -123,8 +123,8 @@ Restent **dans** le § Portée, chacun par la condition qu'il ne remplit pas :
 ### Choix du modèle à la maturation
 
 Sur les trois champs du triplet posé par `mature --model --effort --review`,
-`review` a une échelle écrite : son **format** (`je lis les signaux → je propose →
-l'utilisateur override`) suit le dosage de challenge de `/mature`, § Étape 5.5
+`review` a une échelle écrite : son **format** (`je lis les signaux → je décide →
+le bandeau l'affiche`) suit le dosage de challenge de `/mature`, § Étape 5.5
 (`commands/mature.md`) ; son **contenu** (`none`/`light`/`deep`, quand choisir
 `deep`) vit dans `commands/backlog.md`, § Étape 1 (« Quand choisir `deep` »).
 `model` en a une aussi, ici, calquée sur le même format. Défaut : **`sonnet`**.

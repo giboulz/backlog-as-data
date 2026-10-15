@@ -25,14 +25,17 @@ const BACKLOG_FILE = 'commands/backlog.md';
 
 const raw = readNormalized(REPO_ROOT, BACKLOG_FILE);
 
-// Trouvé en revue (finding 1) : les 9 puces de « Règles importantes » sont
-// CONTIGUËS (aucune ligne vide entre elles) — `raw.split(/\n\n/)` (la
-// convention de `declaredTokens()`/`findDeclared()`, qui vaut pour des
-// paragraphes séparés par une ligne vide dans `prompts/*.md`) capture donc,
-// ici, la liste ENTIÈRE des 9 puces comme un seul "paragraphe" plutôt que la
-// seule puce MSYS. Une assertion sur ce bloc entier passe trivialement dès
-// qu'une AUTRE puce contient le motif cherché (`/sdd-run-ticket`, `/send`,
-// `/deploy`, `--priority`…), qu'elle porte ou non la garantie testée.
+// Trouvé en revue (finding 1) : les puces de « Règles importantes » sont
+// CONTIGUËS (aucune ligne vide entre elles, quel que soit leur nombre —
+// il a déjà changé depuis ce constat, SKILL-124 en a ajouté une) —
+// `raw.split(/\n\n/)` (la convention de `declaredTokens()`/`findDeclared()`,
+// qui vaut pour des paragraphes séparés par une ligne vide dans
+// `prompts/*.md`) capture donc, ici, la liste ENTIÈRE des puces comme un
+// seul "paragraphe" plutôt que la seule puce MSYS. Une assertion sur ce bloc
+// entier passe trivialement dès qu'une AUTRE puce contient le motif cherché
+// (`/sdd-run-ticket`, `/send`, `/deploy`, `--priority`…), qu'elle porte ou
+// non la garantie testée. C'est la CONTIGUÏTÉ de la liste qui porte ce
+// raisonnement, jamais son nombre de puces — ne pas re-figer un compte ici.
 //
 // Extraction dédiée à ce format « liste de puces contiguës » : on repère la
 // ligne de tête de la puce qui contient `needle` (une ligne commençant par

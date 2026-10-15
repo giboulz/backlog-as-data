@@ -56,10 +56,24 @@ git -C <chemin_main> pull origin main
 git rebase main
 ```
 
-- Si l'exit code est non-zéro (conflits) : **stopper immédiatement**, afficher :
+Si l'exit code est non-zéro (conflits), lancer d'abord l'outil de régénération
+(SKILL-158), qui résout un conflit limité aux artefacts générés du backlog
+(`backlog.json`, `specs/backlog.md`, `epics.json`) et laisse tout autre conflit
+en place :
+
+```bash
+node "$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','rebase','regen-generated.mjs'))")"
+```
+
+- Outil en exit 0 : rebase terminé → Étape 3.
+- Outil en exit non-zéro — outil `regen-generated.mjs` absent compris : **stopper
+  immédiatement**, afficher son message puis :
   ```
   ✗ Conflits de rebase. Résoudre manuellement, puis `git rebase --continue`.
   ```
+  Si son message demande de relancer l'outil (artefacts du backlog encore en
+  conflit), c'est cette relance, pas `git rebase --continue`, qui suit la
+  résolution des fichiers qu'il nomme.
 
 ---
 
@@ -81,3 +95,5 @@ Calculer N avec `git rev-list main..HEAD --count`.
 - Ne **jamais** pousser (`git push`).
 - Ne **jamais** modifier `lib/changelog.ts`.
 - Exit code non-zéro à n'importe quelle étape → stopper, expliquer, ne pas continuer.
+  Seule exception : l'exit du `git rebase main` de l'Étape 2, qui passe d'abord
+  par `regen-generated.mjs` — c'est l'exit de cet outil qui compte.

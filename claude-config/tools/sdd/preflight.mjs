@@ -17,12 +17,29 @@
 //   node tools/sdd/preflight.mjs resolve --ticket <ID> --session-root <chemin> [--repo <chemin>]
 // → un seul objet JSON sur stdout, ou message + code non nul sur erreur.
 //
-// SKILL-14 (D2, specs/skill-14.md) — second verbe, Étape 6.1 du skill :
+// SKILL-14 (D2, specs/skill-14.md) — second verbe :
 //   node tools/sdd/preflight.mjs locate --ticket <ID> --mode <same-repo|cross-repo> \
 //        --session-root <chemin> [--worktree <chemin>]
 // → localise le worktree de l'implémenteur et lit son SHA PROGRAMMATIQUEMENT
 // (jamais en recopiant une prose). Même contrat JSON, même invariant
 // d'autonomie ; le verbe `resolve` n'est pas modifié par cet ajout.
+//
+// SKILL-166 (§ Portée 2, specs/skill-166.md) a ÉTENDU ce contrat. Un worktree
+// est localisé sur sa PLAGE `main..HEAD` (au moins un sujet portant
+// `(<ID>)`), plus sur le seul sujet de son HEAD : un `chore(backlog): new …`
+// licite peut occuper la pointe. Le JSON gagne `candidates` (tous les
+// worktrees qui satisfont le prédicat, `[]` si aucun) et `refError` (la ref
+// `main` n'a pas pu être résolue, `null` sinon). `--worktree` est désormais
+// honoré en same-repo aussi : il FILTRE les candidats (désambiguïsation).
+// Le verbe ne gagne pas de `--ref` : il passe la valeur par défaut.
+//
+// ⚠️ SKILL-125 : ce verbe n'a plus AUCUN appelant. L'Étape 6.1 de
+// commands/sdd-run-ticket.md — son seul appelant jusque-là — passe désormais par
+// `node tools/sdd/gate.mjs start`, qui IMPORTE `locateImplementer` (cf. l'en-tête
+// de cette fonction, plus bas) au lieu d'invoquer ce verbe. Le verbe est conservé
+// DÉLIBÉRÉMENT : le retirer serait un changement de contrat (D1,
+// specs/skill-125.md). ⛔ Ne pas réécrire ici « Étape 6.1 du skill » : c'est
+// exactement la phrase que D1 nomme « vraie aujourd'hui, fausse demain ».
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -128,20 +145,36 @@ function harnessRoot() {
   return path.join(os.homedir(), '.claude');
 }
 
-// resolveTargetRoot(sessionRoot, id, repoFlag) → {targetRoot, source} | null
+// resolveTargetRoot(sessionRoot, id, repoFlag)
+//   → {targetRoot, source, alsoInHarness} | null
 // Ordre : repoFlag (exclusif, aucun fallback) > session > harness ($HOME/.claude).
+//
+// SKILL-150 (§ Portée 1, specs/skill-150.md) — fin du court-circuit : sans
+// `repoFlag`, la session ET le harnais sont scannés, pour pouvoir constater
+// la COLLISION — un id présent dans les deux racines, cas où la session gagne
+// en silence. La session reste retenue (`source: 'session'`) ; `alsoInHarness`
+// dit seulement que la copie du harnais existe aussi. Avec `repoFlag`, ou quand
+// la session EST le harnais (garde `normalizePath` conservée), il vaut `false`.
+//
+// ⚠️ Reste une fonction PURE (lecture de fichiers seule, aucun `git`) : la
+// question « ces deux racines sont-elles deux dépôts distincts ? » est posée
+// par `mainResolve`, qui en tire `ambiguous`.
 export function resolveTargetRoot(sessionRoot, id, repoFlag) {
   if (repoFlag) {
     // Flag fourni : on ne cherche QUE là. Absent ici = définitif (pas de
     // fallback harness — D3 cas d).
-    if (resolveTicket(repoFlag, id)) return { targetRoot: repoFlag, source: 'flag' };
+    if (resolveTicket(repoFlag, id)) {
+      return { targetRoot: repoFlag, source: 'flag', alsoInHarness: false };
+    }
     return null;
   }
-  if (resolveTicket(sessionRoot, id)) return { targetRoot: sessionRoot, source: 'session' };
   const harness = harnessRoot();
-  if (normalizePath(harness) !== normalizePath(sessionRoot) && resolveTicket(harness, id)) {
-    return { targetRoot: harness, source: 'harness' };
+  const inHarness =
+    normalizePath(harness) !== normalizePath(sessionRoot) && resolveTicket(harness, id) !== null;
+  if (resolveTicket(sessionRoot, id)) {
+    return { targetRoot: sessionRoot, source: 'session', alsoInHarness: inHarness };
   }
+  if (inHarness) return { targetRoot: harness, source: 'harness', alsoInHarness: false };
   return null;
 }
 
@@ -399,53 +432,217 @@ function subjectMatchesTicket(subject, ticketId) {
   return typeof subject === 'string' && subject.includes(`(${ticketId})`);
 }
 
-const notFound = () => ({ found: false, worktree: null, sha: null, commitSubject: null });
-
-// locateImplementer({ sessionRoot, ticketId, mode, worktreePath })
-//   → { found, worktree, sha, commitSubject }
-// Étape 6.1 de commands/sdd-run-ticket.md (D2/D3, specs/skill-14.md) :
-// retrouve le worktree de l'implémenteur et lit son SHA PROGRAMMATIQUEMENT —
-// jamais en recopiant une prose. `sha` sort toujours de `git rev-parse HEAD`,
-// donc 40 caractères par construction.
+// --- Exécution de git par injecteur `run` — site UNIQUE (SKILL-166) ---------
 //
-// - same-repo : scanne TOUS les worktrees de `sessionRoot` (`git -C
-//   sessionRoot worktree list`), retient le PREMIER dont le sujet HEAD porte
-//   `(<ticketId>)`. `worktreePath` est ignoré (le harnais a attribué l'isolé,
-//   on le découvre — D2).
+// `defaultRun`, `runGit`, `messageErreur` et `resolveCommit` vivaient dans
+// `tools/sdd/gate.mjs` (SKILL-125). SKILL-166 avait d'abord RECOPIÉ les trois
+// premiers ici pour `branchRange` — deux copies qui pouvaient diverger
+// (finding 3 de sa revue). Ils n'existent plus qu'ICI, exportés ; `gate.mjs`
+// les IMPORTE (il importait déjà de ce fichier). Garde : D7 de
+// `__tests__/sdd-gate-coherence.test.js` compte l'appel du lanceur git par
+// l'injecteur et le `rev-parse --verify` — une occurrence ici, zéro dans
+// `gate.mjs`.
+
+export function defaultRun(cmd, args) {
+  return spawnSync(cmd, args, { encoding: 'utf8' });
+}
+
+// Lance `git -C <worktree> <...args>`. Le dépôt est TOUJOURS nommé dans la
+// commande : un `git` nu répondrait, sans broncher, à propos du repo de la
+// session (défaut SKILL-32). `toPosixPath` est indispensable sous Windows — le
+// binaire git natif ne traduit pas une racine MSYS `/c/…` et `spawnSync` est
+// sans shell (même motif que `gitCommonDir` ci-dessus).
+//
+// ⛔ Ce helper N'ABSORBE PAS les pannes d'outillage : une exception de `run`
+// remonte, et un `res.error` (git introuvable) devient une exception. C'est
+// `main()` de `gate.mjs` qui les traduit en code 1 — les distinguer d'un
+// CONSTAT (un dépôt illisible, code 128, qui sort en 0 avec son champ
+// `*Error`) est toute la frontière de D4 (specs/skill-125.md). Les absorber ici
+// ferait sortir une panne d'environnement en « rien à signaler ».
+export function runGit(worktree, args, run) {
+  const res = run('git', ['-C', toPosixPath(worktree), ...args]);
+  if (!res) throw new Error('git : spawn sans résultat');
+  if (res.error) throw res.error;
+  return {
+    status: res.status,
+    stdout: typeof res.stdout === 'string' ? res.stdout : '',
+    stderr: typeof res.stderr === 'string' ? res.stderr : '',
+  };
+}
+
+export function messageErreur(g, quoi) {
+  const detail = (g.stderr || '').trim() || 'sans message';
+  return `${quoi} : git a rendu le code ${g.status} — ${detail}`;
+}
+
+/**
+ * resolveCommit(worktree, rev, run) → { sha, error }
+ *
+ * `git rev-parse --verify "<rev>^{commit}"`. C'est le PIVOT de D3.4
+ * (specs/skill-125.md) : toute comparaison de SHA porte sur des SHA RÉSOLUS,
+ * jamais sur un préfixe ni sur une chaîne recopiée. Un `--sha-impl` tronqué à
+ * 39 caractères y est résolu à 40 — sans quoi il produirait un faux STOP à
+ * l'Étape 6.4. Ré-exporté par `tools/sdd/gate.mjs`, qui l'exposait déjà.
+ *
+ * ⚠️ Le triage est `status !== 0`, PAS `status === 1` : mesuré (git
+ * 2.53.0.windows.2), `rev-parse --verify` sort en **128** pour une révision
+ * inconnue, pas en 1 (le 1 est le code de la variante `--quiet`).
+ */
+export function resolveCommit(worktree, rev, run = defaultRun) {
+  const g = runGit(worktree, ['rev-parse', '--verify', `${rev}^{commit}`], run);
+  if (g.status !== 0) {
+    return { sha: null, error: messageErreur(g, `rev-parse --verify ${rev}`) };
+  }
+  const sha = g.stdout.trim();
+  // Garde de forme : un `rev-parse` qui réussit rend un identifiant d'objet
+  // complet. Tout le reste (une ref réécho, une chaîne vide) est un `null`
+  // explicite plutôt qu'une valeur qu'on comparerait ensuite.
+  if (!/^[0-9a-f]{40,}$/.test(sha)) {
+    return { sha: null, error: `rev-parse --verify ${rev} : sortie inattendue "${sha}"` };
+  }
+  return { sha, error: null };
+}
+
+// --- SKILL-166 : la plage `<ref>..HEAD`, calculée en UN seul endroit --------
+
+/**
+ * branchRange(worktree, ref, run) → { range, rangeError }
+ *
+ * L'ENSEMBLE LÉGITIME : les commits propres à la branche de `worktree`,
+ * calculés contre `ref` (`git log --format=%H %s <ref>..HEAD`), le plus récent
+ * d'abord. C'est le SEUL site du dépôt qui le calcule (SKILL-166, § Portée 1) :
+ * `locateImplementer` y décide sa localisation, et `rangeOf` de
+ * `tools/sdd/gate.mjs` y délègue — la plage qui localise est donc celle que
+ * `start` mesure dans `rangeCount`.
+ *
+ * ⛔ `--format=%H %s`, JAMAIS `--oneline` : celui-ci abrège le SHA.
+ * ⛔ `range: null` sur échec, jamais `[]` : une plage VIDE et une plage NON
+ * CALCULÉE sont deux faits différents, et `rangeError` dit lequel.
+ */
+export function branchRange(worktree, ref, run = defaultRun) {
+  const g = runGit(worktree, ['log', '--format=%H %s', `${ref}..HEAD`], run);
+  if (g.status !== 0) {
+    return { range: null, rangeError: messageErreur(g, `log ${ref}..HEAD`) };
+  }
+  const range = g.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((ligne) => {
+      const i = ligne.indexOf(' ');
+      return i === -1
+        ? { sha: ligne, subject: '' }
+        : { sha: ligne.slice(0, i), subject: ligne.slice(i + 1) };
+    });
+  return { range, rangeError: null };
+}
+
+// `ref` résout-elle en commit dans le dépôt de `root` ? → message git, ou
+// `null`. Vérifiée AVANT tout calcul de plage (SKILL-166) : sans elle, une ref
+// absente ferait échouer chaque plage en silence, et « ref absente » se lirait
+// « rien commité ».
+function refErrorAt(root, ref, run) {
+  return resolveCommit(root, ref, run).error;
+}
+
+// Un worktree est CANDIDAT ssi sa plage se calcule et qu'au moins un de ses
+// sujets porte `(<ticketId>)` — prédicat `subjectMatchesTicket` INCHANGÉ, seul
+// son périmètre passe du HEAD à la plage. Une plage qui échoue alors que la ref
+// résout (worktree cassé, élagué) n'est pas candidate, sans erreur.
+function isCandidate(w, ticketId, ref, run) {
+  const { range } = branchRange(w, ref, run);
+  return range !== null && range.some((e) => subjectMatchesTicket(e.subject, ticketId));
+}
+
+const notFound = (refError = null) => ({
+  found: false,
+  worktree: null,
+  sha: null,
+  commitSubject: null,
+  candidates: [],
+  refError,
+});
+
+function foundAt(w, candidates) {
+  return {
+    found: true,
+    worktree: toPosixPath(w),
+    sha: shaAt(w),
+    commitSubject: commitSubjectAt(w),
+    candidates,
+    refError: null,
+  };
+}
+
+// locateImplementer({ sessionRoot, ticketId, mode, worktreePath, ref })
+//   → { found, worktree, sha, commitSubject, candidates, refError }
+// Retrouve le worktree de l'implémenteur et lit son SHA PROGRAMMATIQUEMENT —
+// jamais en recopiant une prose. `sha` sort toujours de `git rev-parse HEAD`,
+// donc 40 caractères par construction (D2/D3, specs/skill-14.md), et
+// `commitSubject` est le sujet de CE HEAD (apparié au `sha`), pas celui du
+// commit qui a justifié la localisation : le diff relu est toute la branche.
+//
+// ⚠️ DEUX consommateurs depuis SKILL-125, et l'Étape 6.1 de
+// commands/sdd-run-ticket.md n'est plus le premier : (1) le verbe CLI `locate`
+// ci-dessous, conservé — le retirer serait un changement de contrat (D1,
+// specs/skill-125.md) — et (2) `tools/sdd/gate.mjs`, qui IMPORTE cette fonction
+// pour son verbe `start` et que le skill appelle désormais à l'Étape 6.1. Toute
+// évolution de la signature ou du contrat de retour touche les deux.
+//
+// SKILL-166 (§ Portée 2, specs/skill-166.md) — localisation par la PLAGE
+// `<ref>..HEAD` (`ref` défaut `main`, calculée par `branchRange`), plus par le
+// seul sujet du HEAD. Régimes :
+// - `ref` non résolue (sur `sessionRoot` en same-repo, sur `worktreePath` en
+//   cross-repo) → `found: false`, `refError` = le message git. En cross-repo,
+//   un `worktreePath` illisible (disparu, hors dépôt, sans commit) est constaté
+//   AVANT la ref → `found: false`, `refError: null` : c'est le worktree qui
+//   manque, pas la ref ;
+// - aucun candidat → `found: false`, `candidates: []`. Le checkout principal
+//   sur `main` a une plage VIDE : il n'est plus retenu, même si le dernier
+//   commit de `main` cite l'id (ancien cas résiduel, PRECON-07) ;
+// - same-repo, SANS `worktreePath` : scanne TOUS les worktrees de
+//   `sessionRoot` (`git worktree list`). Un candidat → le sien. PLUSIEURS →
+//   `found: true` sur le PREMIER dans l'ordre de `git worktree list`, et
+//   `candidates` les liste TOUS : l'outil constate l'ambiguïté, le skill
+//   l'arbitre (D4, specs/skill-125.md) ;
+// - same-repo, AVEC `worktreePath` (désambiguïsation) : les candidats sont
+//   FILTRÉS sur ce chemin (`normalizePath`). Un chemin qui n'en fait pas
+//   partie → `found: false` — une faute de recopie mène à un arrêt, jamais au
+//   mauvais arbre ;
 // - cross-repo : `worktreePath` est REQUIS (le skill l'a créé, Étape 5.7) ; on
-//   ne scanne PAS — on vérifie que son HEAD porte `(<ticketId>)`. Absent →
-//   ERREUR LEVÉE (contrat violé par l'appelant, D3 cas g — distinct d'un
-//   found:false, qui décrit un état de données légitime).
-export function locateImplementer({ sessionRoot, ticketId, mode, worktreePath }) {
+//   ne scanne PAS — on vérifie la plage de CE worktree. Absent → ERREUR LEVÉE
+//   (contrat violé par l'appelant, D3 cas g — distinct d'un found:false, qui
+//   décrit un état de données légitime).
+// `candidates` est un tableau de chemins `toPosixPath`, jamais `null`.
+export function locateImplementer({ sessionRoot, ticketId, mode, worktreePath, ref = 'main' }) {
+  const run = defaultRun;
   if (mode === 'cross-repo') {
     if (!worktreePath) {
       throw new Error(
         'locateImplementer: --worktree est requis en mode cross-repo (Étape 5.7 du skill).'
       );
     }
-    const subject = commitSubjectAt(worktreePath);
-    if (!subjectMatchesTicket(subject, ticketId)) return notFound();
-    return {
-      found: true,
-      worktree: toPosixPath(worktreePath),
-      sha: shaAt(worktreePath),
-      commitSubject: subject,
-    };
+    // Le worktree d'abord, la ref ensuite : en cross-repo, la ref se résout
+    // DANS ce worktree. S'il a disparu (ou n'est pas un dépôt, ou n'a aucun
+    // commit), le `rev-parse` de la ref échouerait aussi, et la cause se lirait
+    // « la ref » alors que c'est le worktree qui manque (finding 1 de la revue
+    // SKILL-166). → `found: false`, `refError: null` : « worktree disparu ».
+    if (resolveCommit(worktreePath, 'HEAD', run).sha === null) return notFound();
+    const refError = refErrorAt(worktreePath, ref, run);
+    if (refError !== null) return notFound(refError);
+    if (!isCandidate(worktreePath, ticketId, ref, run)) return notFound();
+    return foundAt(worktreePath, [toPosixPath(worktreePath)]);
   }
 
-  // same-repo : `worktreePath` ignoré par construction, non lu ci-dessous.
-  for (const w of gitWorktreeRoots(sessionRoot)) {
-    const subject = commitSubjectAt(w);
-    if (subjectMatchesTicket(subject, ticketId)) {
-      return {
-        found: true,
-        worktree: toPosixPath(w),
-        sha: shaAt(w),
-        commitSubject: subject,
-      };
-    }
+  const refError = refErrorAt(sessionRoot, ref, run);
+  if (refError !== null) return notFound(refError);
+  let candidats = gitWorktreeRoots(sessionRoot).filter((w) => isCandidate(w, ticketId, ref, run));
+  if (worktreePath) {
+    const voulu = normalizePath(worktreePath);
+    candidats = candidats.filter((w) => normalizePath(w) === voulu);
   }
-  return notFound();
+  if (candidats.length === 0) return notFound();
+  return foundAt(candidats[0], candidats.map(toPosixPath));
 }
 
 // --- CLI --------------------------------------------------------------------
@@ -472,6 +669,8 @@ const USAGE =
 // mainResolve(args) — verbe `resolve` (SKILL-13). INCHANGÉ par SKILL-14 (D4,
 // « hors du rewiring ») : même corps, seulement déplacé dans sa propre
 // fonction pour que le dispatcher main() puisse brancher sur deux verbes.
+// SKILL-150 y ajoute deux clés au JSON, `source` et `ambiguous` — aucune
+// autre ne change.
 function mainResolve(args) {
   if (!args.ticket || !args.sessionRoot) {
     return {
@@ -526,6 +725,21 @@ function mainResolve(args) {
   const info = resolveTicket(targetRoot, id); // garanti non-null (resolveTargetRoot l'a trouvé)
   const mode = determineMode(targetRoot, sessionRoot);
 
+  // ambiguous (SKILL-150, D2 et § Portée 1, specs/skill-150.md) : le dépôt a
+  // été DEVINÉ — l'id existe dans la session ET dans le harnais, et ce sont
+  // deux dépôts git DISTINCTS. Un worktree de `claude-config` en session et le
+  // checkout `$HOME/.claude` partagent le même `--git-common-dir` : même dépôt,
+  // deux arbres, rien d'ambigu. ⚠️ Un `gitCommonDir` illisible (session hors
+  // dépôt git) rend `false` — PAS de repli sur la comparaison de chemins, à la
+  // différence de `determineMode` : ce champ arme une question, et une question
+  // posée sur un constat impossible serait un faux positif.
+  let ambiguous = false;
+  if (resolved.alsoInHarness) {
+    const s = gitCommonDir(sessionRoot);
+    const h = gitCommonDir(harnessRoot());
+    ambiguous = s !== null && h !== null && normalizePath(s) !== normalizePath(h);
+  }
+
   let worktreePath = null;
   let branch = null;
   let worktreeUnderTarget = false;
@@ -549,6 +763,10 @@ function mainResolve(args) {
     found: true,
     targetRoot: toPosixPath(targetRoot),
     mode,
+    // SKILL-150 : `source` (`session` | `harness` | `flag`) n'atteignait jamais
+    // le JSON ; `ambiguous` arme la gate des deux skills (signal (i)).
+    source: resolved.source,
+    ambiguous,
     specPath,
     absoluteSpecPath: toPosixPath(targetRoot) + '/' + specPath,
     status: info.status,
@@ -572,7 +790,9 @@ function mainResolve(args) {
 
 // mainLocate(args) — verbe `locate` (SKILL-14, D2). Valide les arguments CLI
 // puis délègue à locateImplementer (fonction pure, testée séparément) ; ne
-// recalcule rien à la main.
+// recalcule rien à la main. SKILL-166 : `--worktree` est transmis aussi en
+// same-repo (désambiguïsation), et le JSON porte `candidates` et `refError`.
+// Pas de `--ref` : la valeur par défaut de `locateImplementer` s'applique.
 function mainLocate(args) {
   if (!args.ticket || !args.mode || !args.sessionRoot) {
     return {
@@ -613,6 +833,8 @@ function mainLocate(args) {
     worktree: result.worktree,
     sha: result.sha,
     commitSubject: result.commitSubject,
+    candidates: result.candidates,
+    refError: result.refError,
   };
   return { code: 0, stdout: JSON.stringify(out, null, 2) + '\n' };
 }

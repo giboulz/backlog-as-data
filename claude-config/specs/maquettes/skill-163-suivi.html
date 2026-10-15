@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suivi — maquette</title>
+<style>
+:root{
+  --ink-deep:oklch(0.17 0.035 250); --ink:oklch(0.215 0.04 250); --ink-2:oklch(0.25 0.042 250);
+  --ink-line:oklch(0.33 0.04 250);
+  --paper:oklch(0.96 0.008 80); --paper-muted:oklch(0.80 0.012 80); --paper-faint:oklch(0.64 0.014 80);
+  --copper:oklch(0.80 0.10 60); --verdigris:oklch(0.74 0.08 180);
+  --ok:oklch(0.74 0.13 150); --ok-bg:oklch(0.30 0.06 150);
+  --run:oklch(0.82 0.13 80); --run-bg:oklch(0.32 0.06 80);
+  --danger:oklch(0.70 0.18 25);
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  --ui:"Inter Tight",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink-deep);color:var(--paper);font:14px/1.5 var(--ui);padding:28px 16px 80px}
+.frame{max-width:1040px;margin:0 auto}
+code,.mono{font-family:var(--mono)}
+a{color:var(--verdigris)}
+
+/* ---------- en-tête ---------- */
+header{display:grid;grid-template-columns:1fr auto;gap:6px 24px;align-items:end;margin-bottom:18px}
+.kicker{font:600 11px var(--mono);letter-spacing:.16em;color:var(--copper);text-transform:uppercase}
+h1{font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.2}
+.meta{grid-column:1;font:11.5px var(--mono);color:var(--paper-faint)}
+.score{grid-row:1/4;grid-column:2;text-align:right}
+.score b{font:600 34px var(--mono);letter-spacing:-.02em}
+.score span{font:12px var(--mono);color:var(--paper-faint);display:block}
+
+/* barre segmentée : un segment par vague, largeur ∝ tickets */
+.segbar{display:flex;gap:3px;height:10px;margin:14px 0 6px}
+.seg{position:relative;border-radius:2px;background:var(--ink-line);overflow:hidden;min-width:8px}
+.seg i{position:absolute;inset:0 auto 0 0;background:var(--ok)}
+.seg.ouverte{outline:1px solid var(--run);outline-offset:1px}
+.seglbl{display:flex;gap:3px;font:10px var(--mono);color:var(--paper-faint)}
+.seglbl span{min-width:8px;overflow:hidden;white-space:nowrap}
+
+.delta{font:11.5px var(--mono);color:var(--paper-muted);margin:14px 0 0;padding:8px 12px;background:var(--ink);border-radius:4px}
+.delta b{color:var(--verdigris);font-weight:500}
+
+/* bandeau replan appliqué */
+.applique{margin:14px 0 0;border:1px solid var(--copper);border-radius:6px;padding:12px 14px;background:color-mix(in oklch,var(--copper) 8%,transparent)}
+.applique h3{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin-bottom:6px}
+.applique ul{list-style:none;font-size:13px;color:var(--paper-muted)}
+.applique li::before{content:"↻ ";color:var(--copper)}
+.applique .undo{margin-top:8px;font-size:12px;color:var(--paper-faint)}
+
+/* ---------- titres de section ---------- */
+.sect{display:flex;align-items:baseline;gap:12px;margin:34px 0 12px;font:600 11px var(--mono);letter-spacing:.15em;text-transform:uppercase;color:var(--paper-faint)}
+.sect::after{content:"";flex:1;height:1px;background:var(--ink-line)}
+.sect small{font-weight:400;letter-spacing:0;text-transform:none;color:var(--paper-muted)}
+
+/* ---------- à lancer ---------- */
+.launch{display:grid;gap:10px}
+.lcard{background:var(--ink);border:1px solid var(--ink-line);border-left:3px solid var(--ok);border-radius:6px;padding:12px 14px}
+.lcard.encours{border-left-color:var(--run)}
+.lhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+.lhead .vid{font:600 13px var(--mono);color:var(--copper)}
+.lhead .t{font-weight:500}
+.lhead .note{font:11.5px var(--mono);color:var(--run);margin-left:auto}
+
+.cmd{display:flex;align-items:stretch;border:1px solid var(--ink-line);border-radius:5px;overflow:hidden;background:var(--ink-deep)}
+.cmd code{flex:1;padding:8px 12px;font-size:13px;color:var(--paper);user-select:all;white-space:nowrap;overflow-x:auto}
+.cmd code .v{color:var(--verdigris)}
+.cmd button{border:0;border-left:1px solid var(--ink-line);background:var(--ink-2);color:var(--paper-muted);font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:0 14px;cursor:pointer;min-width:84px}
+.cmd button:hover{background:var(--ink-line);color:var(--paper)}
+.cmd button.done{color:var(--ok)}
+.cmd.muted{opacity:.55}
+.cmd.muted button{display:none}
+
+/* ---------- vagues ---------- */
+.waves{position:relative;padding-left:26px}
+.waves::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--ink-line)}
+.wave{position:relative;margin-bottom:14px;border:1px solid var(--ink-line);border-radius:8px;background:var(--ink)}
+.wave::before{content:"";position:absolute;left:-24px;top:16px;width:12px;height:12px;border-radius:50%;background:var(--ink-deep);border:2px solid var(--paper-faint)}
+.wave.faite::before{background:var(--ok);border-color:var(--ok)}
+.wave.ouverte{border-color:var(--run);box-shadow:0 0 0 1px color-mix(in oklch,var(--run) 30%,transparent)}
+.wave.ouverte::before{background:var(--run);border-color:var(--run)}
+.wave.bloquee{border-style:dashed;background:transparent}
+.wave>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:baseline;padding:12px 14px}
+.wave>summary::-webkit-details-marker{display:none}
+.wid{font:600 16px var(--mono);color:var(--copper)}
+.wtitle{font-weight:500;font-size:14.5px}
+.wtitle small{display:block;font:11.5px var(--mono);color:var(--paper-faint);font-weight:400;margin-top:2px}
+.pill{font:600 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:99px;white-space:nowrap}
+.pill.faite{background:var(--ok-bg);color:var(--ok)}
+.pill.ouverte{background:var(--run-bg);color:var(--run)}
+.pill.bloquee{border:1px dashed var(--ink-line);color:var(--paper-faint)}
+.wave.faite>summary{padding:8px 14px}
+.wave.faite .wtitle{color:var(--paper-muted);font-size:13px}
+.wave.faite .wid{font-size:13px}
+.wbody{border-top:1px solid var(--ink-line);display:grid}
+.wbody.par{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.par-hint{font:11px var(--mono);color:var(--paper-faint);padding:6px 14px 0;grid-column:1/-1}
+
+.voie{padding:12px 14px;border-bottom:1px solid var(--ink-line);display:flex;flex-direction:column;gap:8px;min-width:0}
+.wbody.par .voie{border-right:1px solid var(--ink-line)}
+.voie:last-child{border-bottom:0}
+.vh{display:flex;gap:8px;align-items:baseline}
+.vh .vid{white-space:nowrap;font:600 12px var(--mono);color:var(--copper)}
+.vh .t{font-size:13.5px;color:var(--paper)}
+.vh .mk{margin-left:auto;font:13px var(--mono)}
+.mk.fait{color:var(--ok)} .mk.encours{color:var(--run)} .mk.libre{color:var(--paper)} .mk.bloque{color:var(--ink-line)}
+.chain{display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center}
+.chain .arr{color:var(--ink-line);font:12px var(--mono);padding:0 3px}
+.chip{display:inline-flex;gap:6px;align-items:baseline;font:12px var(--mono);padding:2px 8px;border-radius:4px;border:1px solid var(--ink-line);background:var(--ink-deep)}
+.chip em{font-style:normal;font-size:10.5px;color:var(--paper-faint)}
+.chip.shipped,.chip.merged{border-color:transparent;background:var(--ok-bg);color:var(--ok)}
+.chip.shipped em,.chip.merged em{color:var(--ok)}
+.chip.wip{border-color:var(--run);color:var(--run)}
+.chip.wip em{color:var(--run)}
+.chip.maturing{border-style:dashed}
+.chip.human{border-color:var(--danger);color:var(--danger)}
+.chip[title]{cursor:help}
+details.files>summary{font:11px var(--mono);color:var(--paper-faint);cursor:pointer;list-style:none}
+details.files>summary::before{content:"▸ "}
+details.files[open]>summary::before{content:"▾ "}
+details.files ul{list-style:none;font:11.5px var(--mono);color:var(--paper-muted);padding:4px 0 0 12px}
+.wave-alerts{padding:10px 14px;border-top:1px solid var(--ink-line);font-size:12.5px;color:var(--paper-muted);background:color-mix(in oklch,var(--run) 5%,transparent)}
+.wave-alerts::before{content:"⚠ ";color:var(--run)}
+
+.toggle{font:11.5px var(--mono);color:var(--verdigris);background:none;border:0;cursor:pointer;margin:-4px 0 10px 26px}
+
+/* ---------- alertes & annexes ---------- */
+.alerts{counter-reset:a;display:grid;gap:8px}
+.alert{counter-increment:a;background:var(--ink);border-left:3px solid var(--run);border-radius:4px;padding:9px 14px 9px 40px;position:relative;font-size:13px;color:var(--paper-muted)}
+.alert::before{content:counter(a);position:absolute;left:12px;top:9px;font:600 12px var(--mono);color:var(--run)}
+.alert b{color:var(--paper);font-weight:600}
+.annex{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.box{background:var(--ink);border-radius:6px;padding:12px 14px}
+.box h4{font:600 10.5px var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--paper-faint);margin-bottom:8px}
+.box p{font-size:12.5px;color:var(--paper-muted)}
+
+footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--ink-line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font:11px var(--mono);color:var(--paper-faint)}
+.lg span{margin-right:14px}
+
+.proto{position:fixed;right:12px;bottom:12px;font:600 10px var(--mono);letter-spacing:.14em;color:var(--ink-deep);background:var(--copper);padding:4px 8px;border-radius:3px}
+
+@media (max-width:640px){
+  header{grid-template-columns:1fr}
+  .score{grid-row:auto;grid-column:1;text-align:left}
+  .wave>summary{grid-template-columns:44px 1fr}
+  .wave>summary .pill{grid-column:2;justify-self:start}
+  .waves{padding-left:18px}.waves::before{left:4px}.wave::before{left:-19px}
+}
+</style>
+</head>
+<body>
+<div class="frame" id="app"></div>
+<div class="proto">MAQUETTE</div>
+<script type="application/json" id="donnees">{"sujet":"reste de la page d'un deck","depot":"whereismycard","sha":"d9d2775b","genere":"2026-09-29T20:37:13Z","replan":"2026-09-29","progression":{"faits":32,"total":42},"depuis":["DECK-PAGE-21 → shipped","DECK-PAGE-19 → shipped","DECK-PAGE-23 → shipped","DECK-PAGE-20 → shipped","DECK-PAGE-38 → shipped","DECK-PAGE-22 → wip","DECK-PAGE-40, DECK-PAGE-39 ouverts"],"replanApplique":{"date":"2026-09-29","precedent":"reste-de-la-page-d-un-deck.prev.json","mouvements":["V11-a : + DECK-PAGE-40, DECK-PAGE-39 (ordre 22 → 40 → 39)","V5-a : devient la suite de la voie page unique","V11-h : créée (DECK-PAGE-28, lib pur, en parallèle)"]},"vagues":[{"id":"V0","titre":"petits bugs indépendants (à tout moment)","apres":[],"attend":[],"etat":"faite","voies":[{"id":"V0-a","titre":"double flèche « Voir l'analyse complète »","humain":false,"etapes":[],"fichiers":["components/magic/decks/cast-rate-drawer.tsx","messages/*.json (Deck.castRate.seeFullAnalysis)"],"tickets":[{"id":"DECK-PAGE-01","statut":"shipped","titre":"Double flèche sur « Voir l'analyse complète »"}],"etat":"fait","wip":[],"commande":null},{"id":"V0-b","titre":"clé brute methodLink sur /analysis","humain":false,"etapes":[],"fichiers":["app/[locale]/magic/[id]/analysis/_components/deck-analysis-view.tsx","messages/*.json (Deck.castRate.dualGauge)"],"tickets":[{"id":"DECK-PAGE-02","statut":"shipped","titre":"Clé de traduction brute methodLink sur la page d'analyse"}],"etat":"fait","wip":[],"commande":null},{"id":"V0-c","titre":"unités mélangées dans la progression « Jouer »","humain":false,"etapes":[],"fichiers":["components/magic/decks/play-readiness.tsx","components/magic/decks/card-swap-section.tsx"],"tickets":[{"id":"DECK-PAGE-03","statut":"shipped","titre":"Progression de la page Jouer : lignes et cartes mélangées"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V1","titre":"porte : fin des tickets DECK-VIEW en cours","apres":[],"attend":[],"etat":"faite","voies":[{"id":"V1-a","titre":"attendre la fin des tickets DECK-VIEW en cours","humain":true,"etapes":["DECK-VIEW-32, 33, 34 et 28 livrés (DECK-VIEW-31, parqué, n'est PAS attendu)"],"fichiers":["components/magic/decks/**","app/[locale]/magic/[id]/_components/**","components/public/public-deck-detail-view.tsx"],"tickets":[],"etat":"fait","wip":[],"commande":null}]},{"id":"V2","titre":"socle 1 : sections de page communes privé / public, puis ses gardes de refacto pur","apres":["V1"],"attend":[],"etat":"faite","voies":[{"id":"V2-a","titre":"extraire les sections partagées privé/public, puis compléter les gardes de parité","humain":false,"etapes":[],"fichiers":["app/[locale]/magic/[id]/_components/deck-detail-view.tsx","components/public/public-deck-detail-view.tsx","components/magic/decks/deck-page/**","app/[locale]/magic/[id]/_components/deck-cards-section.tsx","__tests__/components/deck-page/**"],"tickets":[{"id":"DECK-PAGE-04","statut":"shipped","titre":"Sections de la page deck communes au privé et au public (socle)"},{"id":"DECK-PAGE-30","statut":"shipped","titre":"Gardes de refacto pur de DECK-PAGE-04 complétées (rendu public ready, gestes)"},{"id":"DECK-PAGE-31","statut":"shipped","titre":"Gardes de refacto pur DECK-PAGE-04 : chemins restants (bracket, gestes privés, morsure des snapshots)"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V3","titre":"socle 2 : rendu de cartes partagé ∥ état de page","apres":["V2"],"attend":[],"etat":"faite","voies":[{"id":"V3-a","titre":"rendu de cartes partagé (suit l'Affichage de l'utilisateur)","humain":false,"etapes":[],"fichiers":["components/magic/decks/deck-card-collection.tsx (nouveau)","lib/magic/deck-display.ts (lecture)"],"tickets":[{"id":"DECK-PAGE-05","statut":"shipped","titre":"Rendu de cartes partagé qui suit l'Affichage du deck (socle)"}],"etat":"fait","wip":[],"commande":null},{"id":"V3-b","titre":"état de page : version affichée + filtre généralisé + Échap","humain":false,"etapes":[],"fichiers":["components/magic/decks/deck-page/deck-page-context.tsx (nouveau, nom à fixer à la maturation)","lib/magic/deck-page-filter.ts (nouveau)","app/[locale]/magic/[id]/_components/deck-detail-view.tsx (cmcFilter, selectedVersionId)","components/public/public-deck-detail-view.tsx (même état côté public)"],"tickets":[{"id":"DECK-PAGE-06","statut":"shipped","titre":"État de page : version affichée et filtre généralisé (socle)"}],"etat":"fait","wip":[],"commande":null},{"id":"V3-j","titre":"packages sur le rendu de cartes partagé (greffe de la session « Factorisation package/deck cartes »)","humain":false,"etapes":[],"fichiers":["lib/magic/deck-display.ts","components/magic/decks/deck-display-control.tsx","components/packages/package-reader-view.tsx","components/packages/package-card-line.tsx (supprimé)","app/[locale]/packages/[slug]/page.tsx","lib/packages/tile-prices.ts (nouveau)","components/magic/decks/card-row.tsx (état « barré sans prix »)"],"tickets":[{"id":"DECK-VIEW-41","statut":"shipped","titre":"Affichage : chaque réglage déclare les surfaces où il vaut (deck privé, deck public, package), panneau construit depuis cette déclaration, test de couverture"},{"id":"PKG-43","statut":"shipped","titre":"Page de lecture d'un package branchée sur le rendu de cartes partagé des decks (Liste / Cartes / Piles, Affichage réduit) — reprend PKG-42"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V4","titre":"voies parallèles (découpage constaté après DECK-PAGE-04)","apres":["V3-a","V3-b"],"attend":[],"etat":"faite","voies":[{"id":"V4-a","titre":"carte phare : auto puis choix de l'auteur","humain":false,"etapes":[],"fichiers":["lib/magic/version-highlight-card.ts (nouveau)","db/schema/magic-decks.ts","db/migrations/**","components/magic/decks/author-layout-editor*.tsx"],"tickets":[{"id":"DECK-PAGE-07","statut":"shipped","titre":"Carte phare d'une version, choisie automatiquement"},{"id":"DECK-PAGE-08","statut":"shipped","titre":"Carte phare choisie par l'auteur depuis le rangement personnalisé"}],"etat":"fait","wip":[],"commande":null},{"id":"V4-b","titre":"frise-métro puis transitions + bandeau « Tu regardes »","humain":false,"etapes":[],"fichiers":["e2e/auth/versions.spec.ts, decks.spec.ts, promote-reception.spec.ts (DECK-PAGE-32)","components/magic/decks/deck-page/deck-page-versions.tsx","components/magic/decks/deck-page/deck-versions-section.tsx","components/magic/decks/version-timeline.tsx","components/magic/decks/version-metro*.tsx (nouveaux)","components/magic/decks/version-context-bar.tsx (nouveau)"],"tickets":[{"id":"DECK-PAGE-09","statut":"shipped","titre":"Frise des versions en ligne de métro"},{"id":"DECK-PAGE-32","statut":"shipped","titre":"Tests E2E de la page deck migrés vers la frise des versions"},{"id":"DECK-PAGE-10","statut":"shipped","titre":"Changement de version animé, halo et bandeau « Tu regardes »"}],"etat":"fait","wip":[],"commande":null},{"id":"V4-c","titre":"en-tête D + « Réunir les cartes »","humain":false,"etapes":[],"fichiers":["components/magic/decks/deck-page/deck-page-header.tsx","components/magic/decks/deck-commander-banner.tsx","components/magic/decks/export-button.tsx","components/magic/decks/deck-commander-editor.tsx","components/public/public-visibility-toggle.tsx","app/[locale]/magic/[id]/play/**","messages/*.json (Magic.play)","components/magic/decks/deck-page/deck-page-state.tsx (point de montage posé par 04, rend null aujourd'hui)","components/magic/decks/deck-state-panel*.tsx (nouveaux)","lib/magic/deck-conflicts.ts (computePlayReadiness, lecture)","components/magic/decks/bracket-chip.tsx","components/magic/decks/combo-chip.tsx"],"tickets":[{"id":"DECK-PAGE-11","statut":"shipped","titre":"En-tête identité + versions, barre d'actions et « Réunir les cartes »"}],"etat":"fait","wip":[],"commande":null},{"id":"V4-e","titre":"VOIE HUB UNIQUE — une seule session à la fois sur les hubs : panneau d'état → jetons → courbe/« Mes cartes »","humain":false,"etapes":[],"fichiers":["app/[locale]/magic/[id]/_components/deck-detail-view.tsx","components/public/public-deck-detail-view.tsx","app/[locale]/magic/[id]/_components/deck-cards-section.tsx","components/magic/decks/deck-page/deck-page-state.tsx","components/magic/decks/deck-page/deck-page-header.tsx","components/magic/decks/deck-page/deck-page-versions.tsx","components/magic/decks/deck-page/deck-page-stats.tsx","components/magic/decks/mana-curve-band.tsx","components/magic/decks/deck-display-control.tsx","components/magic/decks/deck-state-panel*.tsx","lib/magic/*tokens*.ts","components/magic/decks/token-*.tsx","components/magic/decks/deck-castability*.tsx"],"tickets":[{"id":"DECK-PAGE-12","statut":"shipped","titre":"Panneau d'état de la version affichée"},{"id":"DECK-PAGE-13","statut":"shipped","titre":"Jetons et emblèmes en groupe du deck"},{"id":"DECK-PAGE-14","statut":"shipped","titre":"Courbe de mana compacte dans la barre d'outils et menu « Mes cartes »"},{"id":"DECK-PAGE-36","statut":"shipped","titre":"E2E cassés par DECK-PAGE-12 : en-tête « V1 - … — N cartes » retiré, deploy bloqué"},{"id":"DECK-PAGE-37","statut":"shipped","titre":"Courbe de mana compacte : contenu tenu dans les 38 px"}],"etat":"fait","wip":[],"commande":null},{"id":"V4-f","titre":"stats de base : barres + matrice, puis panneau « Sélection »","humain":false,"etapes":[],"fichiers":["components/magic/decks/deck-page/deck-page-stats.tsx","components/magic/decks/deck-stats-section.tsx","lib/magic/deck-stats.ts","components/magic/decks/deck-stats-selection.tsx (nouveau)","components/magic/decks/deck-page/deck-stats-selection-panel.tsx (34)"],"tickets":[{"id":"DECK-PAGE-15","statut":"shipped","titre":"Stats de base : barres total + une série et matrice resserrée"},{"id":"DECK-PAGE-16","statut":"shipped","titre":"Stats : panneau Sélection et clic vers le filtre des cartes"},{"id":"DECK-PAGE-34","statut":"shipped","titre":"Panneau Sélection : avant + ajouts en modifications intégrées"}],"etat":"fait","wip":[],"commande":null},{"id":"V4-g","titre":"lançabilité : calculs purs et textes (hors hubs)","humain":false,"etapes":[],"fichiers":["lib/magic/cast-rate-*.ts","lib/magic/deck-consistency-*.ts","lib/magic/deck-stats-colors.ts"],"tickets":[{"id":"DECK-PAGE-17","statut":"shipped","titre":"Lançabilité : calculs et textes (verdict, couleurs, sorts en retard, Karsten)"}],"etat":"fait","wip":[],"commande":null},{"id":"V4-k","titre":"atelier d'un package : panneau Affichage","humain":false,"etapes":[],"fichiers":["components/magic/decks/deck-display-control.tsx","app/[locale]/magic/packages/[id]/_components/package-workshop.tsx","messages/fr.json, messages/en.json (Magic.deck.display.footer.global)"],"tickets":[{"id":"PKG-44","statut":"shipped","titre":"Atelier d'un package : panneau Affichage (aperçu, taille d'aperçu, taille du texte)"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V13","titre":"bloc Lançabilité : après la voie hub (12) ET les calculs (17)","apres":["V4-e","V4-g"],"attend":[],"etat":"faite","voies":[{"id":"V13-a","titre":"lançabilité : bloc Essentiel (18 ⟵ 12 et 17)","humain":false,"etapes":[],"fichiers":["app/[locale]/magic/[id]/_components/deck-detail-view.tsx","components/public/public-deck-detail-view.tsx","app/[locale]/magic/[id]/_components/deck-cards-section.tsx","components/magic/decks/deck-page/deck-page-state.tsx","components/magic/decks/deck-page/deck-page-stats.tsx","components/magic/decks/deck-castability*.tsx (nouveaux)","components/magic/decks/deck-stats-colors.tsx"],"tickets":[{"id":"DECK-PAGE-18","statut":"shipped","titre":"Lançabilité : bloc Essentiel sur la page"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V14","titre":"moteur de correction de mana : après les calculs (17)","apres":["V4-g"],"attend":[],"etat":"faite","voies":[{"id":"V14-a","titre":"correction de la base de mana : moteur (21 ⟵ 17)","humain":false,"etapes":[],"fichiers":["lib/magic/mana-fix*.ts (nouveaux)","app/api/magic/decks/[id]/mana-fix/** (nouveau)"],"tickets":[{"id":"DECK-PAGE-21","statut":"shipped","titre":"Correction de la base de mana : moteur de proposition"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V10","titre":"après le bloc Lançabilité (18)","apres":["V13"],"attend":[],"etat":"faite","voies":[{"id":"V10-a","titre":"lançabilité : niveau Détail, puis évolution entre versions, puis « Ouvre une main » (20 ⟵ 23, mêmes hubs)","humain":false,"etapes":[],"fichiers":["components/magic/decks/deck-castability-detail*.tsx","components/magic/decks/cast-rate-chip.tsx","components/magic/decks/cast-rate-drawer.tsx","components/magic/decks/cast-rate-version-chart.tsx","components/magic/decks/cast-rate-playability-chart.tsx","lib/magic/deck-display.ts (clé du niveau mémorisé)","components/magic/decks/deck-page/deck-castability-section.tsx","app/[locale]/magic/[id]/_components/deck-cards-section.tsx","app/[locale]/magic/[id]/_components/deck-detail-view.tsx","components/public/public-deck-detail-view.tsx","components/magic/decks/deck-page/deck-page-stats.tsx","lib/magic/version-frise.ts","components/magic/decks/draw-hand-*.tsx","components/magic/decks/deck-page/deck-opening-hand.tsx","lib/magic/deck-shuffle.ts"],"tickets":[{"id":"DECK-PAGE-19","statut":"shipped","titre":"Lançabilité : niveau Détail mémorisé"},{"id":"DECK-PAGE-23","statut":"shipped","titre":"Évolution de la lançabilité entre versions, retrait de la pastille et de la fenêtre"},{"id":"DECK-PAGE-20","statut":"shipped","titre":"« Ouvre une main » dans la page, au rendu du deck"}],"etat":"fait","wip":[],"commande":null},{"id":"V10-d","titre":"fiabilité du cast rate : cartes non identifiées dans effectiveConfidence (escalade E1 de 21)","humain":false,"etapes":[],"fichiers":["lib/magic/deck-consistency.ts","lib/magic/mana-base-correction.ts (retrait du contournement de 21)"],"tickets":[{"id":"DECK-PAGE-38","statut":"shipped","titre":"Fiabilité du cast rate : cartes non identifiées ignorées par effectiveConfidence (aligner le bloc Lançabilité)"}],"etat":"fait","wip":[],"commande":null}]},{"id":"V11","titre":"voie page unique (22 en cours) ∥ gabarit du squelette (lib)","apres":["V13","V14"],"attend":[],"etat":"ouverte","voies":[{"id":"V11-a","titre":"VOIE PAGE UNIQUE — une session à la fois : correction de mana (interface) → frise en escalier → « créer une version avec ces changements »","humain":false,"etapes":[],"fichiers":["components/public/public-deck-detail-view.tsx (hub)","components/magic/decks/deck-page/deck-castability-section.tsx","components/magic/decks/card-row.tsx","lib/magic/mana-base-correction*.ts","lib/magic/cast-rate-preview.ts","lib/magic/deck-consistency*.ts","db/repo/decks-core.ts, decks-public.ts, decks-recompute.ts","app/api/magic/decks/[id]/versions/** · app/api/public/[slug]/fork/route.ts","components/magic/decks/deck-page/version-frise.tsx (40)","components/magic/decks/deck-page/deck-page-versions.tsx, deck-versions-section.tsx (40)","__tests__/components/deck-page/__snapshots__/*.html (références de page entière)","messages/*.json (4 langues)"],"tickets":[{"id":"DECK-PAGE-22","statut":"wip","titre":"Correction de la base de mana : interface et copie visiteur"},{"id":"DECK-PAGE-40","statut":"maturing","titre":"Frise des versions en escalier adaptatif : ce que la maquette promettait"},{"id":"DECK-PAGE-39","statut":"maturing","titre":"Correction de la base de mana : créer une version avec ces changements"}],"etat":"encours","wip":["DECK-PAGE-22"],"commande":"/sdd-run-lot DECK-PAGE-40 DECK-PAGE-39"},{"id":"V11-h","titre":"gabarit du squelette de deck (vs EDHREC) — lib pur, en parallèle de la voie page","humain":false,"etapes":[],"fichiers":["lib/magic/deck-skeleton*.ts (nouveaux)"],"tickets":[{"id":"DECK-PAGE-28","statut":"maturing","titre":"Gabarit du squelette de deck (comparaison EDHREC)"}],"etat":"libre","wip":[],"commande":"/sdd-run-lot DECK-PAGE-28"}]},{"id":"V5","titre":"fin de plan : SEO, badge, affichage du squelette (après la voie page et le gabarit)","apres":["V4","V13","V14","V10","V11"],"attend":["V11"],"etat":"bloquee","voies":[{"id":"V5-a","titre":"VOIE PAGE UNIQUE (suite) : passe SEO des sections → sort de /analysis → badge de lançabilité → squelette dans le niveau Détail","humain":false,"etapes":[],"fichiers":["app/[locale]/p/[slug]/**","app/[locale]/p/[slug]/analysis/**","app/[locale]/magic/[id]/analysis/**","components/magic/decks/card-row.tsx","components/magic/decks/deck-render-*.tsx","components/magic/decks/deck-castability-detail*.tsx","__tests__/components/deck-page/__snapshots__/*.html (références de page entière)","messages/*.json (Seo, Deck)"],"tickets":[{"id":"DECK-PAGE-25","statut":"maturing","titre":"Passe SEO des sections de la page deck"},{"id":"DECK-PAGE-26","statut":"maturing","titre":"Sort de la page /analysis (trafic SEO)"},{"id":"DECK-PAGE-27","statut":"maturing","titre":"Badge de lançabilité sur la carte"},{"id":"DECK-PAGE-29","statut":"maturing","titre":"Squelette de deck dans le niveau Détail"}],"etat":"bloque","wip":[],"commande":"/sdd-run-lot DECK-PAGE-25 DECK-PAGE-26 DECK-PAGE-27 DECK-PAGE-29"}]},{"id":"V6","titre":"vitesse de la page, mesure finale","apres":["V5"],"attend":["V5"],"etat":"bloquee","voies":[{"id":"V6-a","titre":"vitesse d'affichage et SEO de la page deck, avant / après","humain":false,"etapes":[],"fichiers":["app/[locale]/magic/[id]/**","app/[locale]/p/[slug]/**","components/magic/decks/**"],"tickets":[{"id":"DECK-PAGE-24","statut":"maturing","titre":"Vitesse de la page deck après la refonte (affichage et SEO)"}],"etat":"bloque","wip":[],"commande":"/sdd-run-lot DECK-PAGE-24"}]},{"id":"V12","titre":"tout à la fin : tutoriel","apres":["V6"],"attend":["V6"],"etat":"bloquee","voies":[{"id":"V12-a","titre":"bac à sable du tutoriel aligné sur « Mes cartes ▾ » (quand tout le reste est fini)","humain":false,"etapes":[],"fichiers":["app/[locale]/tutoriel/**","lib/magic/tutorial-fixture.ts","messages/*.json (Tutorial)"],"tickets":[{"id":"DECK-PAGE-33","statut":"maturing","titre":"Bac à sable du tutoriel aligné sur la barre d'outils « Mes cartes »"}],"etat":"bloque","wip":[],"commande":"/sdd-run-lot DECK-PAGE-33"}]}],"horsVagues":[{"id":"DECK-VIEW-19","statut":"wont","titre":"Refonte du bloc des versions (timeline, panneau de détail, cast rate) et revue des statistiques — à découper, peut-être un épic"},{"id":"DECK-PAGE-35","statut":"maturing","titre":"Suite de DECK-PAGE-12 : prop cardCount retirée, date de scan absolue dans la tuile Combos"}],"gestesHumains":[],"alertes":["Replan 2026-09-29 (4) — VOIE PAGE UNIQUE : tout ticket qui touche un hub (deck-detail-view.tsx, public-deck-detail-view.tsx, deck-cards-section.tsx) OU régénère les références de page entière (__tests__/components/deck-page/__snapshots__/*.html) passe par une seule voie en série : V11-a puis V5-a. Deux voies « page » en parallèle = conflits de rebase et références régénérées sur une base périmée (vécu sur DECK-PAGE-11 et la série DECK-PAGE livrée en parallèle)","§ Portée rédigé pour 22 seulement. Les fichiers de 39, 40, 25, 26, 27, 28, 29, 24, 33, 35 sont ESTIMÉS depuis leur § Problème — relire leur § Portée à la maturation ; si l’un sort de la page (ou y entre, pour 28), refaire --replan","V11-a : ordre 22 → 40 → 39 (40 est must, 39 should). Interchangeable si 39 est maturé avant 40 — une seule session à la fois de toute façon","DECK-PAGE-40 : référence visuelle = design-preview/deck-page-40-frise-adaptative.html (escalier, sans plafond, aperçu de cible). § Vérification exigée : captures prod à 2/3/6 versions × 5 largeurs, comparées à la maquette","V11-h (28) : gabarit lib pur, lancé en parallèle de la voie page ; 29 (son affichage) reste dans la voie page (V5-a)","Gardes de parité (DECK-PAGE-30/31) : tout ticket qui change le DOM d’une section met à jour ces références EXPLICITEMENT dans son § Portée, jamais par -u silencieux ; vérifier merge-base --is-ancestor main HEAD avant de régénérer","Tout ticket qui ajoute une clé à lib/magic/deck-display.ts la classe par surface (deck privé / public / package) dans son § Portée — le test de couverture l’exige","Règle transverse (toute la page) : toute carte affichée suit le rendu « Affichage » du deck, sauf l’imagerie décorative de la frise","Maquette de référence : design-preview/deck-page-02-maquette.html","Conflit de rebase sur un cycle SDD déjà relu : proposer d’abord un agent de résolution ré-ancré dans le worktree de l’implémenteur, la relance complète en dernier","DECK-PAGE-35 : à maturer avant placement (suite de DECK-PAGE-12 : prop cardCount + date de scan absolue — touchera probablement deck-page-state.tsx, donc la voie page)"],"derives":[]}</script>
+<script>
+const D = JSON.parse(document.getElementById('donnees').textContent);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MK = {fait:'✔', encours:'▶', libre:'○', bloque:'◌'};
+const ST = {shipped:'✔', merged:'✔', wip:'▶ wip', todo:'todo', maturing:'à maturer', parked:'parqué', wont:'wont'};
+const allVoies = D.vagues.flatMap(w => w.voies.map(v => ({...v, w})));
+const shortId = id => id.replace(/^DECK-PAGE-/, '');
+
+function chip(t){
+  return `<span class="chip ${t.statut}" title="${esc(t.titre||'')}">${esc(t.id)}<em>${ST[t.statut]||t.statut}</em></span>`;
+}
+function chain(v){
+  if (v.humain) return `<div class="chain">${v.etapes.map(e=>`<span class="chip human">✋ ${esc(e)}</span>`).join('')}</div>`;
+  return `<div class="chain">${v.tickets.map(chip).join('<span class="arr">→</span>')}</div>`;
+}
+function cmd(c, muted){
+  if (!c) return '';
+  const html = esc(c).replace(/^(\/sdd-run-lot)/, '<span class="v">$1</span>');
+  return `<div class="cmd${muted?' muted':''}"><code>${html}</code><button type="button" data-c="${esc(c)}">Copier</button></div>`;
+}
+// Une alerte est rattachée à une voie si elle la nomme (maquette : heuristique ;
+// en vrai : un champ "voies" explicite dans le plan).
+const alertFor = w => D.alertes.filter(a => w.voies.some(v => a.includes(v.id + ' ') || a.startsWith(v.id)));
+
+let h = '';
+// ---- en-tête
+const pct = Math.round(100*D.progression.faits/D.progression.total);
+h += `<header>
+  <div class="kicker">◆ Suivi</div>
+  <h1>${esc(D.sujet)}</h1>
+  <div class="meta">${esc(D.depot)} · main ${esc(D.sha)} · 29/09 22:37 · il y a 4 min · <a href="#">index des plans</a></div>
+  <div class="score"><b>${D.progression.faits}<span style="display:inline;font-size:18px"> / ${D.progression.total}</span></b><span>tickets livrés · ${pct} %</span></div>
+</header>`;
+h += `<div class="segbar">${D.vagues.map(w=>{
+  const ts = w.voies.flatMap(v=>v.tickets); const n=Math.max(ts.length,1);
+  const f = w.etat==='faite'?n:ts.filter(t=>t.statut==='shipped'||t.statut==='merged').length;
+  return `<div class="seg ${w.etat}" style="flex:${n}" title="${w.id} — ${esc(w.titre)} (${f}/${n})"><i style="width:${100*f/n}%"></i></div>`;}).join('')}</div>
+<div class="seglbl">${D.vagues.map(w=>`<span style="flex:${Math.max(w.voies.flatMap(v=>v.tickets).length,1)}">${w.id}</span>`).join('')}</div>`;
+h += `<div class="delta"><b>depuis le dernier point</b> (83b64c84) · ${D.depuis.map(esc).join(' · ')}</div>`;
+if (D.replanApplique){
+  const r = D.replanApplique;
+  h += `<div class="applique"><h3>↻ Replan appliqué le ${r.date} — sans « ok »</h3>
+  <ul>${r.mouvements.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>
+  <div class="undo">Pas d'accord ? l'ancien plan est gardé en <code>${esc(r.precedent)}</code> — ${cmd('/suivi --annuler-replan')}</div></div>`;
+}
+
+// ---- à lancer
+const libres = allVoies.filter(v => v.etat==='libre' && v.commande);
+const encours = allVoies.filter(v => v.etat==='encours');
+h += `<div class="sect">À lancer <small>${libres.length} voie${libres.length>1?'s':''} libre${libres.length>1?'s':''} · une session par voie</small></div><div class="launch">`;
+for (const v of libres) h += `<div class="lcard"><div class="lhead"><span class="vid">${v.id}</span><span class="t">${esc(v.titre)}</span></div>${cmd(v.commande)}</div>`;
+for (const v of encours) h += `<div class="lcard encours"><div class="lhead"><span class="vid">${v.id}</span><span class="t">${esc(v.titre.split(' : ')[0])}</span><span class="note">▶ ${v.wip.join(', ')} en cours — la suite attend</span></div>${cmd(v.commande, true)}</div>`;
+h += `</div>`;
+
+// ---- vagues
+const nFaites = D.vagues.filter(w=>w.etat==='faite').length;
+h += `<div class="sect">Vagues <small>${D.vagues.length} vagues · ${nFaites} faites</small></div>`;
+h += `<button class="toggle" id="tgl">▸ déplier les ${nFaites} vagues faites</button><div class="waves">`;
+for (const w of D.vagues){
+  const ts = w.voies.flatMap(v=>v.tickets);
+  const f = ts.filter(t=>t.statut==='shipped'||t.statut==='merged').length;
+  const label = {faite:ts.length?`faite · ${f}/${ts.length}`:"faite", ouverte:`en cours · ${f}/${ts.length}`, bloquee:`attend ${w.attend.join(', ')}`}[w.etat];
+  const sub = w.apres.length ? `après ${w.apres.join(', ')}` : 'sans prérequis';
+  const par = w.voies.length > 1 && w.etat!=='faite';
+  h += `<details class="wave ${w.etat}" ${w.etat==='faite'?'':'open'}>
+    <summary><span class="wid">${w.id}</span><span class="wtitle">${esc(w.titre)}<small>${sub}${w.voies.length>1?` · ${w.voies.length} voies ∥`:''}</small></span><span class="pill ${w.etat}">${esc(label)}</span></summary>
+    <div class="wbody${par?' par':''}">${par?`<div class="par-hint">∥ voies parallèles — fichiers disjoints, une session chacune</div>`:''}`;
+  for (const v of w.voies){
+    h += `<div class="voie"><div class="vh"><span class="vid">${v.id}</span><span class="t">${esc(v.titre)}</span><span class="mk ${v.etat}" title="${v.etat}">${MK[v.etat]}</span></div>
+      ${chain(v)}
+      ${v.etat!=='fait' ? cmd(v.commande, v.etat!=='libre') : ''}
+      ${v.fichiers.length?`<details class="files"><summary>${v.fichiers.length} fichier${v.fichiers.length>1?'s':''}</summary><ul>${v.fichiers.map(f=>`<li>${esc(f)}</li>`).join('')}</ul></details>`:''}
+    </div>`;
+  }
+  h += `</div>`;
+  if (w.etat!=='faite') for (const a of alertFor(w)) h += `<div class="wave-alerts">${esc(a)}</div>`;
+  h += `</details>`;
+}
+h += `</div>`;
+
+// ---- alertes
+h += `<div class="sect">Alertes <small>${D.alertes.length} · règles transverses du plan</small></div><div class="alerts">`;
+for (const a of D.alertes){
+  const m = a.match(/^(.{0,90}?)( — | : )([\s\S]*)$/);
+  h += `<div class="alert">${m?`<b>${esc(m[1])}</b>${esc(m[2])}${esc(m[3])}`:esc(a)}</div>`;
+}
+h += `</div>`;
+
+// ---- annexes
+h += `<div class="sect">Hors plan</div><div class="annex">
+  <div class="box"><h4>Hors vagues</h4><div class="chain">${D.horsVagues.map(chip).join(' ')}</div></div>
+  <div class="box"><h4>Geste humain</h4><p>${D.gestesHumains.length?D.gestesHumains.map(esc).join('<br>'):'aucun'}</p></div>
+  <div class="box"><h4>Dérives</h4><p>${D.derives.length?D.derives.map(esc).join('<br>'):'aucune'}</p></div>
+</div>`;
+h += `<footer><span class="lg"><span>✔ fait</span><span style="color:var(--run)">▶ en cours</span><span>○ libre</span><span>◌ bloqué</span></span><span>Aucun fichier suivi par git n'a été modifié.</span></footer>`;
+document.getElementById('app').innerHTML = h;
+
+// ---- copier (file:// : clipboard API si dispo, sinon sélection + execCommand)
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-c]'); if (!b) return;
+  const c = b.dataset.c;
+  try { await navigator.clipboard.writeText(c); }
+  catch { const r=document.createRange(); r.selectNodeContents(b.previousElementSibling); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); }
+  b.textContent='Copié ✓'; b.classList.add('done'); setTimeout(()=>{b.textContent='Copier';b.classList.remove('done')},1400);
+});
+const tgl = document.getElementById('tgl'); let open=false;
+tgl.onclick = () => { open=!open; document.querySelectorAll('.wave.faite').forEach(d=>d.open=open); tgl.textContent=(open?'▾ replier':'▸ déplier')+` les ${nFaites} vagues faites`; };
+</script>
+</body>
+</html>

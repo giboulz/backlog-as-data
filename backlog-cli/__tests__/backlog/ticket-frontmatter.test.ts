@@ -324,6 +324,19 @@ exec:
     expect(validateTicket({ id: "X-01", type: "ticket", status: "parked" }).ok).toBe(true);
   });
 
+  // BLG-14 D3 — `epic` gagne les refinements de `title` : le sérialiseur écrit
+  // `epic: ${fm.epic}` sur une ligne, un saut de ligne injecterait une clé.
+  it("BLG-14 — epic à espace de tête/queue ou multi-ligne est refusé (message préfixé epic:)", () => {
+    for (const epic of [" x", "x ", "a\nstatus: shipped"]) {
+      const res = validateTicket({ id: "X-01", type: "ticket", status: "parked", epic });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.errors.join(" ")).toMatch(/epic:/);
+    }
+    for (const epic of ["ROLES", "backlog-as-data", "scryfall-resilience"]) {
+      expect(validateTicket({ id: "X-01", type: "ticket", status: "parked", epic }).ok).toBe(true);
+    }
+  });
+
   it("K2 — kind round-trip serialize → parse", () => {
     const fm: TicketFrontmatter = {
       id: "X-01",
@@ -831,5 +844,14 @@ exec:
       exec: { model: "sonnet", effort: "high", matured: "2026-05-01" },
     });
     expect(res.ok).toBe(true);
+  });
+});
+
+describe("serializeTicketFile — epic aller-retour (BLG-14 finding 1)", () => {
+  it.each(['""', '"ROLES"', "'X'"])("epic %s survit au parse(serialize)", (epic) => {
+    const fm = { id: "INFRA-96", type: "ticket", status: "maturing", epic } as TicketFrontmatter;
+    const out = serializeTicketFile(fm, "# T\n");
+    const back = parseTicketFile(out);
+    expect(back.frontmatter.epic).toBe(epic);
   });
 });

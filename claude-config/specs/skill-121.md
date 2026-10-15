@@ -45,6 +45,8 @@ seule décision qu'on ne peut pas prendre à l'intuition : combien de relecteurs
 
 ## Décision
 
+> ⚠️ **Supersédé par SKILL-156** — la prémisse fondatrice du dispositif OTEL (SKILL-78) est périmée : les transcripts portent le `cacheRead` des sous-agents et remontent deux mois plus loin ; l'appareillage démonté, y compris ce démarrage durable, données gardées.
+
 ### D1 — Le démarrage est une tâche planifiée Windows au **logon**, pas un hook
 
 SKILL-78 § D1 a écarté l'auto-lancement, avec ses motifs : « un démon spawné **à chaque

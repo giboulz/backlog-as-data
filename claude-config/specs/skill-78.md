@@ -35,6 +35,8 @@ faux. **L'arbitrage du dosage est suspendu à ce ticket.**
 
 ## Décision
 
+> ⚠️ **Supersédé par SKILL-156** — la prémisse fondatrice (le transcript ne porte pas le `cacheRead` des sous-agents) est périmée : les transcripts le portent, et remontent deux mois plus loin que la télémétrie captée ; l'appareillage OTEL démonté, données gardées.
+
 Ce qui est acquis : Claude Code sait émettre la mesure, elle est simplement éteinte par
 défaut (`CLAUDE_CODE_ENABLE_TELEMETRY=1`). Vérifié le 2026-08-25 — aucune variable `OTEL`
 ni `TELEMETRY` dans `settings.json`. La métrique `claude_code.token.usage` porte :

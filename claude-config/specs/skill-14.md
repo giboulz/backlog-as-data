@@ -79,6 +79,15 @@ Sélection du worktree selon `--mode` :
   ne scanne pas — on **vérifie** que le HEAD de ce worktree porte bien
   `(<TICKET-ID>)`. `--worktree` manquant en cross-repo → erreur d'argument.
 
+⚠️ **Amendée par [[SKILL-166]]** — la sélection ne lit plus le seul sujet du
+HEAD : un worktree est retenu ssi **au moins un** sujet de sa plage `main..HEAD`
+porte `(<TICKET-ID>)` (un `chore(backlog): new …` licite peut occuper la
+pointe). En same-repo, `--worktree` n'est plus ignoré : il **filtre** les
+candidats. En cross-repo, c'est la plage du worktree fourni qui est vérifiée.
+`found: false` couvre aussi le commit déjà sur `main` (plage vide), et le JSON
+gagne `candidates` et `refError`. `sha` et `commitSubject` restent ceux du HEAD.
+Voir `specs/skill-166.md` § Portée 2. Le corps ci-dessus n'est pas réécrit.
+
 ⚠️ **Symétrie avec l'Étape 6.1 actuelle** : en cross-repo, un `git worktree list` nu
 énumérerait les worktrees du repo de la **session**, où le commit n'existe pas — d'où
 le `--worktree` explicite. La règle « une commande git vise son repo » de [[SKILL-09]]
@@ -90,6 +99,13 @@ est reprise **en code** ici (chaque `git` porte son `-C`).
 → `{ found, worktree, sha, commitSubject }`. Tests dans
 `__tests__/sdd-preflight-coherence.test.js` (le fichier de SKILL-13, étendu), sur des **dépôts
 git jetables** avec worktrees réels (même pattern de fixtures que `checkSpecOnMain`).
+
+⚠️ **Amendée par [[SKILL-166]]** — la signature gagne `ref` (défaut `main`) et le
+retour gagne `candidates` (tableau, jamais `null`) et `refError` ; les cas
+« dont le HEAD porte » se lisent désormais « dont la plage `main..HEAD` porte ».
+Les cas (a) à (k) restent vrais (commit unique sur la branche) ; les cas (l) à
+(s) s'y ajoutent. Voir `specs/skill-166.md` § Portée 2 et § Tests. Le corps
+ci-dessous n'est pas réécrit.
 
 - **same-repo** : (a) un worktree dont le HEAD porte `(<TICKET-ID>)` → `found:true`,
   `worktree` = ce chemin, `sha` = 40 caractères, `commitSubject` exact ; (b) aucun

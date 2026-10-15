@@ -21,6 +21,8 @@ import { spawnSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
 import { extractSection, platir } from './helpers/prompt-blocks.js';
 import { estCitationSpecCouverte } from './helpers/legacy-path-policy.js';
+import { AMORCE_BANDEAU_SUPERSESSION } from './helpers/bandeau-supersession.js';
+import { mdRecursifs } from './helpers/md-recursifs.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -66,22 +68,12 @@ const REPO_ROOT = path.join(__dirname, '..');
 // manquait.
 const SCAN_DIRS = ['commands', 'skills', 'prompts', 'steps', 'rules'];
 
+// Le parcours récursif lui-même est PARTAGÉ (`helpers/md-recursifs.js`,
+// promu par SKILL-149) : ne pas le recoder ici.
 function listCommandFiles() {
   const files = [];
-  function walk(absDir, relPrefix) {
-    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
-      const abs = path.join(absDir, entry.name);
-      const rel = `${relPrefix}/${entry.name}`;
-      if (entry.isDirectory()) {
-        walk(abs, rel);
-      } else if (entry.name.endsWith('.md')) {
-        files.push(rel);
-      }
-    }
-  }
   for (const dirName of SCAN_DIRS) {
-    const abs = path.join(REPO_ROOT, dirName);
-    if (fs.existsSync(abs)) walk(abs, dirName);
+    if (fs.existsSync(path.join(REPO_ROOT, dirName))) files.push(...mdRecursifs(REPO_ROOT, dirName));
   }
   return files.sort();
 }
@@ -133,11 +125,17 @@ describe('F0 (SKILL-25) — les modes d’emploi de prompts/ sont dans le périm
   // ⚠️ Mutation : retirer `prompts` de SCAN_DIRS → rouge. Sans ce test, la
   // mutation serait silencieuse : F1/F2/R1/F3 continueraient de passer, sur un
   // corpus amputé de ~490 lignes.
+  // ⚠️ SKILL-120 : cinquième entrée, `prompts/escalade.md` — le mode d'emploi
+  // du sous-agent qui écrit l'escalade de l'Étape 6.6.5 en mode `same-repo`.
+  // Elle n'est pas facultative : l'assertion de symétrie ci-dessous rougit sur
+  // tout `prompts/*.md` déposé sans être déclaré ici (c'est exactement sa
+  // mutation-témoin « déposer prompts/zzz-temoin.md »).
   const EXPECTED_PROMPT_FILES = [
     'prompts/impl-same.md',
     'prompts/impl-cross.md',
     'prompts/reviewer.md',
     'prompts/aggregator.md',
+    'prompts/escalade.md',
   ];
 
   for (const rel of EXPECTED_PROMPT_FILES) {
@@ -1351,7 +1349,7 @@ describe('M3 (SKILL-57) — bandeau de supersession sur specs/skill-28.md § Dé
     const section = decision3();
     const firstBlock = section.trim().split(/\r?\n\r?\n/)[0] || '';
     expect(
-      /Supersédé par SKILL-\d+/.test(firstBlock),
+      AMORCE_BANDEAU_SUPERSESSION.test(firstBlock),
       `${FILE} : § Décision 3 ne porte pas de bandeau « Supersédé par SKILL-NN » ` +
         `en tête de section.`
     ).toBe(true);
@@ -2897,7 +2895,14 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
   // et l'orchestrateur répondrait `aucun` pour une escalade que le contrôle 8
   // aurait attrapée — donc ouvrirait un ticket de méthode inutile, l'inverse
   // exact de ce que D3 sépare.
-  const PORTEURS_PLAGE_DIAGNOSTIC = [MATURATION_FILE, 'commands/sdd-run-ticket.md'];
+  // ⚠️ SKILL-122 : le SECOND porteur a changé de fichier, pas de nature. Le
+  // cinquième élément de l'Étape 6.6.5 — celui qui porte la plage — est parti
+  // avec le corps de l'étape dans `steps/escalades.md` (chargement paresseux,
+  // famille O1 ci-dessous) ; `commands/sdd-run-ticket.md` n'en garde que le
+  // pointeur, qui ne cite aucun numéro de contrôle. Laisser l'ancien chemin
+  // ici aurait fait rougir ce test pour la seule raison que le texte a
+  // déménagé, sans qu'aucun nombre ait bougé.
+  const PORTEURS_PLAGE_DIAGNOSTIC = [MATURATION_FILE, 'steps/escalades.md'];
 
   for (const porteur of PORTEURS_PLAGE_DIAGNOSTIC) {
     it(`${porteur} : la plage du diagnostic « 1 à N » suit le nombre de contrôles de la méthode`, () => {
@@ -3790,10 +3795,133 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
   const SKILL = 'commands/sdd-run-ticket.md';
   const STEPS_CROSS = 'steps/cross-repo.md';
   const STEPS_REVIEW_DEEP = 'steps/review-deep.md';
+  // SKILL-122 : troisième cible du dossier, le corps de l'Étape 6.6.5
+  // (escalades E1/E3). Conditionnelle comme les quatre autres entrées : l'étape
+  // ne s'exécute que sur l'une de ses trois sources — au moins 3 cycles sur 10
+  // (68 fiches de `sdd-metrics/cycles` sur 228 portent une disposition E1/E3 au
+  // 2026-09-12, et ce ratio est un PLANCHER : la fiche n'enregistre que la
+  // première des trois sources). Le skill, lui, est relu à CHAQUE tour.
+  const STEPS_ESCALADES = 'steps/escalades.md';
 
   const readO1 = (rel) => readCommandFile(rel).replace(/\r\n/g, '\n');
 
-  // Les quatre sections déplacées, DÉCLARÉES ICI (D3 : jamais dérivées du
+  // --- SKILL-68, D3 : deixis + `APPEL:`, garde-fou ÉTROIT ---------------------
+  // Déclarations REMONTÉES ICI (SKILL-128, § Portée 2a) : la boucle
+  // « Les fichiers cibles » (plus bas) consomme désormais `stepsMarkdownFiles()`
+  // au lieu d'un tableau figé, et s'exécute à la COLLECTE — avant la ligne où
+  // ces `const` vivaient à l'origine, ce qui les rendrait inatteignables (TDZ).
+  //
+  // D3 de SKILL-54 garantit qu'aucun bloc `APPEL:` ne vit dans `steps/*.md`
+  // (ils restent tous dans le skill) : une phrase d'un `steps/*.md` qui
+  // mentionne un marqueur `APPEL:` avec une deixis relative (`ci-dessous`,
+  // `ci-dessus`, `ce bloc`) est donc fausse par construction, quel que soit
+  // l'ordre du texte (c'est le défaut réel de SKILL-68).
+  //
+  // ⚠️ Reprise (gate de ce ticket, finding 1) : la liste des fichiers examinés
+  // vient de la LECTURE DU DOSSIER, jamais d'un tableau de deux noms en dur.
+  // D3 motive ce garde-fou par « empêcher LE PROCHAIN déplacement de rouvrir
+  // le défaut » — un déplacement futur crée un `steps/*.md` DE PLUS, qui doit
+  // tomber sous ce garde-fou sans action. Même convention que
+  // `function mesureDossier(dir)` (`__tests__/skill-size-ceiling-coherence.test.js`,
+  // via `listeMdRecursive` — RÉCURSIF, sous-dossiers compris) — cité par
+  // NOM, pas par numéro de ligne (finding 9 : un numéro de ligne se périme
+  // au premier commentaire ajouté au-dessus, et menait déjà à de la prose
+  // sans rapport dans ce même fichier).
+  //
+  // ⚠️ Reprise (gate de ce ticket, finding 8) : un `readdirSync` à PLAT (sans
+  // `withFileTypes`, sans récursion) désaligne cette dérivation de
+  // `mesureDossier()`, qui EST récursive — un `steps/<sous-dossier>/x.md`
+  // futur tomberait sous `PLAFOND_STEPS` (qui le compte) mais hors des cinq
+  // gardes O1 (qui ne le verraient pas), silencieusement. Remonté ici :
+  // `listCommandFiles()` (déjà déclaré plus haut dans ce fichier, ligne 69)
+  // scanne déjà `steps/` RÉCURSIVEMENT parmi `SCAN_DIRS` — on le RÉUTILISE
+  // (filtré au préfixe `steps/`) plutôt que de recoder un second scanner de
+  // dossier, exactement la doctrine que ce commentaire réclame pour
+  // `mesureDossier()` deux lignes plus haut.
+  // ⚠️ Mutation : revenir à `fs.readdirSync(STEPS_DIR)` à plat → un
+  // `steps/<sous-dossier>/x.md` reste invisible aux cinq gardes ci-dessous
+  // tout en comptant dans `PLAFOND_STEPS` (S5, skill-size-ceiling-coherence).
+  const STEPS_DIR = 'steps';
+  const stepsMarkdownFiles = () =>
+    listCommandFiles()
+      .filter((rel) => rel.startsWith(`${STEPS_DIR}/`))
+      .sort();
+  const stepsMarkdownNames = () =>
+    stepsMarkdownFiles().map((rel) => rel.slice(STEPS_DIR.length + 1));
+
+  // ⚠️ Reprise (gate de ce ticket, finding 2) : scope = la PHRASE, pas le
+  // paragraphe. Le premier jet scopait au paragraphe (coupé sur ligne vide),
+  // ce qui fusionnait tout un bloc ``` ``` en une SEULE unité — forçant à
+  // exclure les blocs de code entiers du contrôle, donc à ne plus rien y
+  // examiner.
+  //
+  // ⚠️ Reprise (gate de ce ticket, findings 2 et 6) : la règle « continuation
+  // = indentation STRICTEMENT supérieure » avait DEUX défauts opposés, tous
+  // deux réels :
+  //   - trop FINE sur la prose de tête (indentation nulle constante) : deux
+  //     lignes consécutives d'un même paragraphe wrappé (aucune des deux
+  //     indentée) ne fusionnaient JAMAIS — un motif coupé par un retour à la
+  //     ligne (`…, voir\nle skill …`) matchait sur le fichier entier mais
+  //     plus sur aucun groupe, affaiblissant le garde d'autonomie hors de
+  //     toute exemption `APPEL:` ;
+  //   - trop GROSSIÈRE sur un item de liste à sous-items numérotés/à puces :
+  //     un bullet de tête (indentation nulle) suivi de sous-items PLUS
+  //     indentés (`1.`, `2.`, `- `) fusionnait tout, sous-items compris,
+  //     dans le MÊME groupe que le bullet de tête — un `APPEL:` cité dans un
+  //     seul sous-item exemptait alors des dizaines de lignes sans rapport
+  //     (steps/escalades.md : le bullet « Régime same-repo » colle 54 lignes
+  //     en un seul groupe pour un `<!-- APPEL:escalade -->` cité une seule
+  //     fois, ligne 107, dans son 3ᵉ sous-item).
+  //
+  // La règle devient : une ligne qui OUVRE elle-même un nouvel item (bullet
+  // `-`/`*`/`+`, item numéroté `1.`/`1)`, titre `#`…`######`, ou tag de
+  // transcript `[quelque chose]`) démarre TOUJOURS un nouveau groupe, quelle
+  // que soit son indentation relative — un sous-item plus indenté qu'un
+  // bullet de tête n'est plus « avalé » par lui. Toute AUTRE ligne non vide
+  // continue le groupe courant dès lors que son indentation est AU MOINS
+  // celle du groupe (`>=`, plus la stricte inégalité d'avant) — une prose de
+  // tête sans indentation fusionne donc désormais sur plusieurs lignes.
+  //
+  // ⚠️ Mutations-témoins (constatées sur ce worktree) :
+  //   - retirer la clause « ou lui-même un marqueur » (revenir à la stricte
+  //     inégalité d'indentation) → `steps/escalades.md` recolle son bullet
+  //     « Régime same-repo » (60-113) en un seul groupe, et l'exemption
+  //     `APPEL:` blanchit à nouveau 54 lignes au lieu des ~10 du seul
+  //     sous-item qui le cite (finding 6) ;
+  //   - retirer la clause « `>=` au lieu de `>` » → un renvoi coupé par un
+  //     retour à la ligne, hors de tout bloc `APPEL:`, redevient invisible au
+  //     garde d'autonomie (finding 2).
+  //
+  // Sépare toujours, dans `steps/cross-repo.md`, `Spec : … (relatif au repo
+  // ci-dessus)` de `agent lancé sans isolation, prompt d'appel
+  // APPEL:impl-cross (…)` — les deux vivent sous des tags `[skill]` distincts
+  // du même bloc de transcript, jamais fusionnés (le tag `[…]` est lui-même
+  // un marqueur ci-dessus), sans qu'aucun bloc de code ne soit exclu.
+  const MARQUEUR_DEBUT_GROUPE_RE = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\[[^\]]+\])/;
+  const splitIntoPhrases = (text) => {
+    const lignes = text.split('\n');
+    const groupes = [];
+    let courant = null;
+    let indentCourant = 0;
+    for (const ligne of lignes) {
+      if (ligne.trim() === '') {
+        courant = null;
+        continue;
+      }
+      const indent = ligne.length - ligne.trimStart().length;
+      const ouvreUnNouveauGroupe = MARQUEUR_DEBUT_GROUPE_RE.test(ligne);
+      if (courant !== null && !ouvreUnNouveauGroupe && indent >= indentCourant) {
+        courant.push(ligne);
+      } else {
+        courant = [ligne];
+        indentCourant = indent;
+        groupes.push(courant);
+      }
+    }
+    return groupes.map((g) => g.join('\n'));
+  };
+
+  // Les sections déplacées, DÉCLARÉES ICI (D3 : jamais dérivées du
   // fichier contrôlé). Pour chacune :
   //   - `headingRe`   : le titre resté dans le skill (le retirer casserait les
   //                     renvois « Étape N » que L1.6 résout déjà) ;
@@ -3835,6 +3963,21 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
       conditionRe: /`deep`/,
       ancreCorps: 'a perdu un finding en amont',
     },
+    {
+      label: 'Étape 6.6.5',
+      headingRe: /^##\s*Étape 6\.6\.5\b/,
+      cible: STEPS_ESCALADES,
+      // La condition est la PREMIÈRE des trois sources, littérale dans le
+      // pointeur : une disposition `escaladé — E1`/`escaladé — E3` au registre
+      // de l'Étape 6.6. Les deux autres sources (escalade déclarée en première
+      // passe, constat d'orchestrateur) sont nommées dans la même phrase ; le
+      // détail de leurs bornes part avec le corps (SKILL-122, D3).
+      conditionRe: /escaladé — E1/,
+      // Unique dans le skill d'avant retrait (`grep -c` : une seule ligne) —
+      // la deuxième des trois conditions cumulatives qui bornent le constat
+      // d'orchestrateur, au cœur du corps déplacé.
+      ancreCorps: "Défaut d'autorité",
+    },
   ];
 
   // Un pointeur est un POINTEUR : condition + chemin + conduite en cas d'échec.
@@ -3847,7 +3990,32 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
   // 16 : les 3 lignes de fence + commande de résolution `homedir()` (convention
   // du dépôt, cf. l'assertion dédiée plus bas) sont incompressibles, et le
   // pointeur de 6.4.5 porte en plus la prescription complète du chemin `light`.
-  const POINTEUR_MAX_LIGNES = 16;
+  //
+  // Rehaussé à 18 le 2026-09-12 (SKILL-122, D3) : le pointeur de l'Étape 6.6.5
+  // doit loger une condition à TROIS sources (disposition `escaladé — E1`/`E3`
+  // au registre · escalade de spec déclarée en première passe · constat
+  // d'orchestrateur), le cas nul qui renvoie en 6.7, le chemin résolu par
+  // `homedir()`, l'arrêt explicite — et il cohabite en plus avec le bloc
+  // `<!-- APPEL:escalade -->`, dont les 3 lignes d'introduction tombent AVANT
+  // le marqueur, donc dans la mesure. ⛔ D3 nomme l'arbitrage à l'avance : si
+  // 16 ne suffit pas, la constante se rehausse et se RE-MESURE, elle ne se
+  // contourne pas en amputant la condition — qui est la seule raison d'être du
+  // découpage (sans elle, l'orchestrateur ouvre le fichier « pour voir » à
+  // chaque cycle, et la compression est nulle).
+  //
+  // Rehaussé à 20 le 2026-09-12 (SKILL-122, findings 9 et 10 de la gate) : la
+  // première rédaction du pointeur avait logé ses 18 lignes en AMPUTANT deux
+  // fois la condition — le motif du cas nul (« une section vide dirait qu'un
+  // arbitrage a été demandé alors que rien ne l'a été », et son renvoi au
+  // registre fabriqué en dosage `none` de l'Étape 7) avait disparu du dépôt
+  // sans partir nulle part, et la SECONDE source ne disait plus dans quel
+  // fichier chercher son § (« de son mode d'emploi » : sans lui, les deux
+  // ancres restantes se cherchent dans le skill, qui porte deux lignes
+  // homonymes au gabarit du registre de 6.6). C'est exactement le geste que D3
+  // interdit : la constante se rehausse et se RE-MESURE. Mesuré sur le texte
+  // livré, marge nulle : le pointeur de 6.6.5 fait EXACTEMENT 20 lignes non
+  // vides.
+  const POINTEUR_MAX_LIGNES = 20;
 
   // ⚠️ LE POINTEUR, C'EST CE QUI PRÉCÈDE LE BLOC D'APPEL — jamais la section
   // entière. `extractSection` s'arrête au `##` suivant, donc la section
@@ -3859,7 +4027,9 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
   // phrase du pointeur et le test reste VERT. Or la spec désigne ce point comme
   // « le SEUL mode de défaillance neuf qu'introduit ce ticket » — et le seul
   // des quatre pointeurs à cohabiter avec un bloc d'appel était précisément
-  // celui dont la garde ne gardait rien.
+  // celui dont la garde ne gardait rien. ⚠️ Cette phrase décrit l'état de
+  // SKILL-54 : ils sont DEUX depuis SKILL-122 — cf. l'amendement daté du
+  // § « Le cas particulier de l'Étape 6.4.5 », plus bas.
   const pointeurTexte = (section) => section.split('\n<!-- APPEL:')[0];
 
   function pointeur(section) {
@@ -3981,31 +4151,58 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
 
   // --- Le cas particulier de l'Étape 6.4.5 : cohabitation annoncée ----------
   //
-  // Des quatre pointeurs, c'est le seul à cohabiter avec un bloc d'appel : les
-  // blocs `APPEL:` restent TOUS dans le skill (D3), `<!-- APPEL:aggregator -->`
-  // compris, alors que le corps de l'étape qui l'entoure est parti. La lecture
-  // fait donc un aller-retour — skill → steps/review-deep.md → skill — et le
-  // pointeur doit l'annoncer, sinon rien ne le fait.
+  // Des quatre pointeurs, c'était le seul à cohabiter avec un bloc d'appel :
+  // les blocs `APPEL:` restent TOUS dans le skill (D3),
+  // `<!-- APPEL:aggregator -->` compris, alors que le corps de l'étape qui
+  // l'entoure est parti. La lecture fait donc un aller-retour — skill →
+  // steps/review-deep.md → skill — et le pointeur doit l'annoncer, sinon rien
+  // ne le fait.
+  //
+  // ⚠️ Amendé le 2026-09-12 (SKILL-122, finding 7 de la gate) : ils sont DEUX.
+  // La cinquième entrée de `SECTIONS_DEPLACEES` fait du pointeur de l'Étape
+  // 6.6.5 un second cohabitant — `<!-- APPEL:escalade -->` reste lui aussi dans
+  // le skill (D3), sous un pointeur dont le corps est parti dans
+  // `steps/escalades.md`. Ce pointeur-là annonce sa cohabitation de la même
+  // façon (« **reste ici**, sous ce pointeur »), mais la garde dédiée
+  // ci-dessous reste bornée à 6.4.5 : specs/skill-122.md, § Portée, interdit
+  // d'ajouter, de retirer ou d'affaiblir une assertion de ce fichier — la
+  // cinquième entrée de la table EST le point d'extension prévu, et l'ajout
+  // d'un `it()` jumeau pour 6.6.5 n'y entre pas. ⛔ Ne pas lire ce paragraphe
+  // comme « 6.6.5 n'a pas d'aller-retour à annoncer » : il en a un, il
+  // l'annonce, et c'est sa garde qui manque — un ticket qui voudra la poser a
+  // ici la raison pour laquelle SKILL-122 ne l'a pas posée.
   //
   // ⚠️ SKILL-111 : ils sont SIX depuis ce ticket (`<!-- APPEL:impl-fix -->`,
   // Étape 6.5), pas cinq. D3 ne plafonne pas leur nombre — il dit où ils
   // vivent : dans le skill. Le compte figé dans le message d'échec ci-dessous
   // envoyait relire `specs/skill-54.md`, qui en compte cinq à SA date, sans
   // moyen de savoir si le sixième est une entorse ou une extension légitime.
+  //
+  // ⚠️ SKILL-120 (finding de revue) : le compte figé s'est périmé une seconde
+  // fois — `<!-- APPEL:escalade -->` (Étape 6.6.5) en fait SEPT, et le message
+  // en annonçait encore six. Plutôt que de le re-figer à sept, il se MESURE
+  // désormais sur le fichier au moment de l'échec : c'est la seule forme qui
+  // ne se périme pas au huitième bloc, et le lecteur compte alors la même
+  // chose que le message. La ligne qui compte est déclarée ici, en dur (D3) ;
+  // aucun test n'en dépend — elle ne sert qu'à rédiger l'échec.
+  const compterMarqueursAppel = (raw) =>
+    raw.split('\n').filter((l) => l.trim().startsWith('<!-- APPEL:')).length;
 
   // ⚠️ Mutation : déplacer le bloc `<!-- APPEL:aggregator -->` dans
   // `steps/review-deep.md` avec le corps → rouge. Il est épinglé au skill par
   // `impl-templates-coherence.test.js` (contrôle croisé bloc d'appel ↔
   // prompts/aggregator.md), qui lit le skill ENTIER.
   it(`${SKILL} garde le marqueur <!-- APPEL:aggregator --> sur sa propre ligne`, () => {
-    const lignes = readO1(SKILL).split('\n');
+    const raw = readO1(SKILL);
+    const lignes = raw.split('\n');
     const trouve = lignes.filter((l) => l.trim() === '<!-- APPEL:aggregator -->');
     expect(
       trouve.length,
       `${SKILL} : le marqueur <!-- APPEL:aggregator --> n'est plus présent ` +
         `exactement une fois sur sa propre ligne (${trouve.length} occurrence(s)) ` +
         `— TOUS les blocs d'appel restent dans le skill (specs/skill-54.md, D3 ; ` +
-        `ils sont six depuis SKILL-111, D3 n'en plafonne pas le nombre).`
+        `le skill en porte ${compterMarqueursAppel(raw)} à l'instant de cet ` +
+        `échec, D3 n'en plafonne pas le nombre).`
     ).toBe(1);
   });
 
@@ -4155,7 +4352,26 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
 
   // --- Les fichiers cibles : présents et autonomes --------------------------
 
-  for (const rel of [STEPS_CROSS, STEPS_REVIEW_DEEP]) {
+  // ⚠️ Reprise (gate de ce ticket, finding 1) : `fichiersReellementIteres`
+  // n'est PAS `stepsMarkdownFiles()` rappelée — c'est ce que la boucle
+  // ci-dessous a RÉELLEMENT consommé, à l'exécution, un `.push` par tour.
+  // Comparer la méta-assertion plus bas à une variable capturée AVANT la
+  // boucle (au lieu de ce `.push` pendant la boucle) ne rougirait PAS si
+  // seule la ligne `for (const rel of …)` était re-figée sur
+  // `[STEPS_CROSS, STEPS_REVIEW_DEEP]` : la variable capturée en amont
+  // resterait correcte, la boucle mutée tournerait sur 2 fichiers sans que
+  // rien ne le remarque (vérifié en écrivant ce test : une première version
+  // qui capturait juste avant la boucle restait VERTE sur cette mutation).
+  const fichiersReellementIteres = [];
+
+  for (const rel of stepsMarkdownFiles()) {
+    fichiersReellementIteres.push(rel);
+
+    // ⚠️ Mutation : re-figer la boucle sur [STEPS_CROSS, STEPS_REVIEW_DEEP] →
+    // rouge (spec SKILL-128, § Tests, cas 1) : la liste doit venir de la
+    // lecture du dossier, `steps/escalades.md` compris. La méta-assertion
+    // plus bas (« la liste … vient de la lecture du dossier ») porte cette
+    // mutation, pas ce commentaire seul.
     // ⚠️ Mutation : supprimer le fichier → rouge (les pointeurs mèneraient à
     // une lecture impossible, donc à un arrêt, à chaque cycle concerné).
     it(`${rel} existe et n'est pas vide`, () => {
@@ -4174,17 +4390,47 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
     // `/sdd-run-ticket SKILL-09`. Un motif nu ferait rougir un contenu
     // parfaitement autonome — une commande citée n'est pas un renvoi (constaté
     // en écrivant ce test : rouge sur le premier jet).
+    //
+    // ⚠️ SKILL-128 (§ Portée 2b) : l'assouplissement porte SUR LA SECONDE
+    // assertion, et elle SEULE — bornée aux GROUPES (`splitIntoPhrases`, déjà
+    // remonté) qui nomment un marqueur `APPEL:`. D3 de SKILL-54 garde tous ces
+    // blocs dans le skill ; un groupe qui en mentionne un renvoie donc au
+    // skill PAR CONSTRUCTION — ce n'est pas un défaut d'autonomie, c'est le
+    // motif normal depuis SKILL-54. La première assertion, elle, reste
+    // appliquée au fichier ENTIER, exemption comprise : nommer le fichier du
+    // skill n'est jamais toléré.
+    //
+    // ⚠️ Mutations-témoins (spec SKILL-128, § Tests, cas 3/4/5 — vérifiées à
+    // la main, une à la fois, fichier restauré après chaque essai) :
+    //   - cas 3 : déplacer `resté dans le skill` (steps/escalades.md:107,
+    //     dans le groupe qui nomme `<!-- APPEL:escalade -->`) hors de tout
+    //     groupe `APPEL:` → rouge (l'exemption ne doit couvrir QUE les
+    //     groupes qui nomment un marqueur `APPEL:`) ;
+    //   - cas 4 : insérer `voir le skill` dans un groupe de
+    //     `steps/cross-repo.md` qui ne nomme aucun `APPEL:` → rouge
+    //     (l'exemption ne doit pas blanchir les groupes qui n'en nomment
+    //     pas) ;
+    //   - cas 5 : écrire `sdd-run-ticket.md` DANS le groupe qui nomme
+    //     `<!-- APPEL:escalade -->` de `steps/escalades.md` → rouge quand
+    //     même, sur la PREMIÈRE assertion ci-dessus (jamais assouplie) —
+    //     c'est ce cas qui sépare « exemption bornée à une assertion » de
+    //     « groupe entièrement ignoré ».
     it(`${rel} est autonome — il ne renvoie pas au skill pour se comprendre`, () => {
       const raw = readO1(rel);
       expect(
         /sdd-run-ticket\.md/.test(raw),
         `${rel} nomme le FICHIER du skill — il n'est pas autonome.`
       ).toBe(false);
+      const RENVOI_SKILL_RE = /(dans|voir|cf\.?|revois|relis)\s+le skill/i;
+      const groupesEnFaute = splitIntoPhrases(raw).filter(
+        (g) => !/APPEL:/.test(g) && RENVOI_SKILL_RE.test(g)
+      );
       expect(
-        /(dans|voir|cf\.?|revois|relis)\s+le skill/i.test(raw),
+        groupesEnFaute,
         `${rel} renvoie au skill pour se comprendre — un fichier chargé à la ` +
-          `demande doit se suffire à lui-même.`
-      ).toBe(false);
+          `demande doit se suffire à lui-même. Groupe(s) en cause : ` +
+          `${JSON.stringify(groupesEnFaute)}`
+      ).toEqual([]);
     });
 
     // ⚠️ Mutation : commencer le fichier par de la prose sans titre → rouge. Le
@@ -4202,75 +4448,62 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
   }
 
   // --- SKILL-68, D3 : deixis + `APPEL:`, garde-fou ÉTROIT ---------------------
+  // (déclarations remontées avant `SECTIONS_DEPLACEES` — cf. commentaire là-bas)
   //
-  // D3 de SKILL-54 garantit qu'aucun bloc `APPEL:` ne vit dans `steps/*.md`
-  // (ils restent tous les cinq dans le skill) : une phrase d'un `steps/*.md`
-  // qui mentionne un marqueur `APPEL:` avec une deixis relative (`ci-dessous`,
-  // `ci-dessus`, `ce bloc`) est donc fausse par construction, quel que soit
-  // l'ordre du texte (c'est le défaut réel de SKILL-68).
-  //
-  // ⚠️ Reprise (gate de ce ticket, finding 1) : la liste des fichiers examinés
-  // vient de la LECTURE DU DOSSIER, jamais d'un tableau de deux noms en dur.
-  // D3 motive ce garde-fou par « empêcher LE PROCHAIN déplacement de rouvrir
-  // le défaut » — un déplacement futur crée un `steps/*.md` DE PLUS, qui doit
-  // tomber sous ce garde-fou sans action. Même convention que
-  // `mesureDossier()` (__tests__/skill-size-ceiling-coherence.test.js:157-166).
-  const STEPS_DIR = 'steps';
-  const stepsMarkdownNames = () =>
-    fs
-      .readdirSync(path.join(REPO_ROOT, STEPS_DIR))
-      .filter((n) => n.endsWith('.md'))
-      .sort();
-  const stepsMarkdownFiles = () => stepsMarkdownNames().map((n) => `${STEPS_DIR}/${n}`);
-
   // ⚠️ Mutation : figer cette liste à un tableau de deux noms en dur → rouge
   // le jour où un troisième `steps/*.md` apparaît, alors qu'il entrerait
   // autrement en silence, HORS garde-fou (même antipattern documenté par
   // `skill-size-ceiling-coherence.test.js`:267-286).
+  //
+  // ⚠️ Reprise (gate de ce ticket, findings 1 et 7) : cette assertion NE
+  // COMPARE PLUS `stepsMarkdownFiles()` à lui-même — un `f(names).map(f⁻¹)
+  // === names` est vrai par construction quelle que soit l'implémentation de
+  // `stepsMarkdownNames`, et ne rougirait ni si `stepsMarkdownNames` était
+  // figée à un tableau en dur (finding 7), ni si la boucle « Les fichiers
+  // cibles » (plus haut) était re-figée sur `[STEPS_CROSS, STEPS_REVIEW_DEEP]`
+  // (finding 1 — une variable capturée AVANT la boucle resterait correcte
+  // même si la boucle elle-même était mutée, vérifié en écrivant ce test).
+  // Elle compare maintenant DEUX quantités INDÉPENDANTES : ce que la boucle
+  // a RÉELLEMENT consommé (`fichiersReellementIteres`, rempli PENDANT
+  // l'exécution de la boucle, pas avant) et une relecture directe de
+  // `listCommandFiles()` (récursive, déjà utilisée ailleurs dans ce fichier
+  // pour la même vérification sur `prompts/`, ligne ~188) — ni l'une ni
+  // l'autre ne passe par `stepsMarkdownNames`.
+  // ⚠️ Mutations-témoins (les deux constatées rouges sur ce worktree) :
+  //   - re-figer la boucle « Les fichiers cibles » sur
+  //     `[STEPS_CROSS, STEPS_REVIEW_DEEP]` → `fichiersReellementIteres` ne
+  //     contient plus que 2 entrées, `surDisque` (indépendant) en contient
+  //     3 → rouge (cas 1) ;
+  //   - figer `stepsMarkdownFiles` sur un tableau en dur de 2 entrées → la
+  //     boucle n'en consomme que 2, `fichiersReellementIteres` tombe à 2,
+  //     alors que `surDisque` (qui ne passe ni par `stepsMarkdownFiles` ni
+  //     par `stepsMarkdownNames` : il relit `listCommandFiles()`
+  //     directement) en garde 3 → rouge (finding 7 : la comparaison n'est
+  //     plus une fonction contre elle-même, mais contre une source tierce).
   it('la liste des steps/*.md couverts par le garde-fou D3 vient de la lecture du dossier', () => {
-    const surDisque = stepsMarkdownNames();
+    const surDisque = listCommandFiles()
+      .filter((rel) => rel.startsWith(`${STEPS_DIR}/`))
+      .sort();
     expect(
       surDisque.length,
       `${STEPS_DIR}/ ne contient aucun .md — ce garde-fou n'a rien vérifié.`
     ).toBeGreaterThan(0);
-    expect(stepsMarkdownFiles().map((r) => r.slice(STEPS_DIR.length + 1))).toEqual(surDisque);
+    expect(
+      surDisque,
+      `${STEPS_DIR}/ contient ${STEPS_ESCALADES}, absent de listCommandFiles() ` +
+        `filtré sur ${STEPS_DIR}/ — le scan récursif a un trou.`
+    ).toContain(STEPS_ESCALADES);
+    expect(
+      fichiersReellementIteres,
+      `La boucle « Les fichiers cibles » a itéré ` +
+        `${JSON.stringify(fichiersReellementIteres)} — ce n'est pas ce que le ` +
+        `dossier ${STEPS_DIR}/ contient réellement (${JSON.stringify(surDisque)}). ` +
+        `Un fichier entre ou sort du dossier sans que les cinq gardes O1 ne le voient.`
+    ).toEqual(surDisque);
   });
 
-  // ⚠️ Reprise (gate de ce ticket, finding 2) : scope = la PHRASE, pas le
-  // paragraphe. Le premier jet scopait au paragraphe (coupé sur ligne vide),
-  // ce qui fusionnait tout un bloc ``` ``` en une SEULE unité — forçant à
-  // exclure les blocs de code entiers du contrôle, donc à ne plus rien y
-  // examiner. Ici, une « phrase » est un groupe de lignes non vides où
-  // chaque ligne de CONTINUATION est indentée STRICTEMENT plus que la
-  // première ligne du groupe — la convention de ce dépôt pour signaler un
-  // retour à la ligne SANS ouvrir une nouvelle assertion (item de liste qui
-  // se poursuit, ligne de transcript qui se poursuit). Une ligne à
-  // indentation égale ou moindre ouvre un NOUVEAU groupe : c'est ce qui
-  // sépare, dans `steps/cross-repo.md`, `Spec : … (relatif au repo
-  // ci-dessus)` de `agent lancé sans isolation, prompt d'appel
-  // APPEL:impl-cross (…)` — deux groupes distincts d'un même bloc de
-  // transcript, jamais fusionnés, sans qu'aucun bloc de code ne soit exclu.
-  const splitIntoPhrases = (text) => {
-    const lignes = text.split('\n');
-    const groupes = [];
-    let courant = null;
-    let indentCourant = 0;
-    for (const ligne of lignes) {
-      if (ligne.trim() === '') {
-        courant = null;
-        continue;
-      }
-      const indent = ligne.length - ligne.trimStart().length;
-      if (courant !== null && indent > indentCourant) {
-        courant.push(ligne);
-      } else {
-        courant = [ligne];
-        indentCourant = indent;
-        groupes.push(courant);
-      }
-    }
-    return groupes.map((g) => g.join('\n'));
-  };
+  // (`splitIntoPhrases` : déclaré plus haut, remonté avec le reste — voir
+  // commentaire à sa déclaration pour le détail du découpage en groupes.)
 
   for (const rel of stepsMarkdownFiles()) {
     // ⚠️ Mutation-témoin obligatoire (spec SKILL-68, § Tests), vérifiée à
@@ -4297,6 +4530,92 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
       ).toEqual([]);
     });
   }
+
+  // --- Renvois `§` d'un steps/*.md : nommés, jamais nus (SKILL-128, § Portée 2c) ---
+  //
+  // Un `§ ci-dessus` / `§ ci-dessous` NU pointe vers une position relative dans
+  // le fichier qui le porte — un renvoi qui ne se vérifie pas. Un `§` qui NOMME
+  // sa cible (titre, bullet…) se vérifie : c'est la raison même de l'arbitrage
+  // (specs/skill-128.md). Portée bornée aux renvois introduits par `§` : les
+  // `ci-dessus`/`ci-dessous` SANS `§` restent hors contrôle (occurrences
+  // légitimes et internes à chaque fichier).
+  //
+  // ⚠️ Mutation : restaurer `(§ ci-dessus)` au bullet « Contenu requis » de
+  // steps/escalades.md → rouge.
+  //
+  // ⚠️ Déclaré en `const` PARTAGÉE (pas recopié) : le cas 7 ci-dessous (non
+  // sur-portée) rejoue ce MÊME motif — pas une copie qui pourrait diverger —
+  // pour que durcir ce garde ici se répercute automatiquement sur le
+  // contrôle de non-sur-portée (reprise, finding 3).
+  const RENVOI_SECTION_NU_RE = /§\s*(ci-dessus|ci-dessous)\b/gi;
+  for (const rel of stepsMarkdownFiles()) {
+    it(`${rel} : aucun renvoi § ci-dessus/ci-dessous nu`, () => {
+      const raw = readO1(rel);
+      const nus = raw.match(RENVOI_SECTION_NU_RE) || [];
+      expect(
+        nus,
+        `${rel} : porte un renvoi § nu (${JSON.stringify(nus)}) — un § doit ` +
+          `nommer sa cible, pas se référer à une position relative.`
+      ).toEqual([]);
+    });
+  }
+
+  // ⚠️ Le garde ci-dessus ne doit PAS exiger que le nom cité soit un titre
+  // Markdown : `steps/escalades.md:39` porte `(§ « Comment » ci-dessous)`, qui
+  // vise le bullet `- **Comment**`, pas un `#`. Assertion de non-sur-portée.
+  //
+  // ⚠️ Reprise (gate de ce ticket, finding 3) : la première version se
+  // contentait de vérifier la PRÉSENCE LITTÉRALE de la chaîne — verte même
+  // si `RENVOI_SECTION_NU_RE` était durci pour sur-porter (ex.
+  // `/§\s*«[^»]*»/`, qui flaguerait CE texte alors qu'il est correct), et
+  // rouge à tort sur une reformulation future (ex. `(§ « Comment », bullet
+  // ci-dessous)`) qui satisfait toujours le garde. Elle rejoue maintenant le
+  // MÊME motif que le cas 6 (`RENVOI_SECTION_NU_RE`, partagé, pas recopié) :
+  // si ce garde est durci pour sur-porter, cette assertion suit et rougit
+  // à son tour — c'est la propriété que « non sur-portée » doit garantir.
+  // ⚠️ Mutation-témoin : durcir `RENVOI_SECTION_NU_RE` en
+  // `/§\s*(ci-dessus|ci-dessous|«[^»]*»)/gi` (sur-portée volontaire, flague
+  // aussi les renvois nommés) → cette assertion rougit désormais, là où la
+  // version « présence littérale » restait verte à tort.
+  it(`${STEPS_ESCALADES} : le garde des renvois § nus ne sur-porte pas sur un renvoi nommé (§ « Comment » ci-dessous)`, () => {
+    const raw = readO1(STEPS_ESCALADES);
+    expect(
+      raw.includes('(§ « Comment » ci-dessous)'),
+      `${STEPS_ESCALADES} : la ligne de référence (§ « Comment » ci-dessous) ` +
+        `a disparu — ce cas de non-sur-portée n'a plus rien à vérifier.`
+    ).toBe(true);
+    const nus = raw.match(RENVOI_SECTION_NU_RE) || [];
+    expect(
+      nus,
+      `${STEPS_ESCALADES} : le garde des § nus sur-porte — il flague ` +
+        `${JSON.stringify(nus)}, qui vise un bullet valide (« Comment »), pas ` +
+        `une position relative.`
+    ).toEqual([]);
+  });
+
+  // Renvoi ciblé : le bullet « Contenu requis » nomme l'Étape 6.6.5, et
+  // commands/sdd-run-ticket.md porte bien ce titre — c'est ce qui rend ce
+  // renvoi VÉRIFIABLE, là où un `ci-dessus` ne se vérifie pas.
+  // ⚠️ Mutation : retirer le nom du bullet → rouge ; renommer le titre dans le
+  // skill → rouge aussi.
+  it(`${STEPS_ESCALADES} : le renvoi du bullet « Contenu requis » nomme l'Étape 6.6.5, présente dans ${SKILL}`, () => {
+    const raw = readO1(STEPS_ESCALADES);
+    const bulletMatch = raw.match(/Contenu requis[\s\S]{0,400}/);
+    expect(
+      bulletMatch,
+      `${STEPS_ESCALADES} : bullet « Contenu requis » introuvable.`
+    ).not.toBeNull();
+    expect(
+      /Étape 6\.6\.5/.test(bulletMatch[0]),
+      `${STEPS_ESCALADES} : le bullet « Contenu requis » ne nomme pas ` +
+        `l'Étape 6.6.5 — le renvoi n'est plus vérifiable.`
+    ).toBe(true);
+    expect(
+      /^##\s*Étape 6\.6\.5\b/m.test(readO1(SKILL)),
+      `${SKILL} : ne porte plus de titre « Étape 6.6.5 » — le renvoi nommé de ` +
+        `${STEPS_ESCALADES} ne résout plus.`
+    ).toBe(true);
+  });
 });
 
 describe('P1 (SKILL-75) — send.md justifie l’exception « no tests » sans chiffre', () => {
@@ -4368,4 +4687,92 @@ describe('P1 (SKILL-75) — send.md justifie l’exception « no tests » sans c
       ).toBe(true);
     }
   });
+});
+
+describe('Q1 (SKILL-131, § Tests, Volet B) — la migration du bandeau de supersession est réelle, pas annoncée', () => {
+  // Les fichiers de test migrés (D2 de specs/skill-131.md) — le fichier de
+  // test DU helper (bandeau-supersession-coherence.test.js) n'est pas de la
+  // partie : ce contrôle vise les CONSOMMATEURS, pas le porteur du motif.
+  //
+  // ⚠️ SKILL-134 (§ Portée 9) — CINQUIÈME entrée :
+  // `recap-bandeau-gate-coherence.test.js` asserte lui aussi des bandeaus de
+  // supersession (les deux posés sur specs/skill-98.md). Sans son entrée ici,
+  // la migration que Q1 garde serait vraie sur quatre fichiers et fausse sur
+  // le cinquième — exactement le « porteur divergent de demain » que ce
+  // describe existe pour empêcher.
+  const FICHIERS_MIGRES = [
+    '__tests__/commands-shape-coherence.test.js',
+    '__tests__/decoupe-fichier-coherence.test.js',
+    '__tests__/mature-skill-coherence.test.js',
+    '__tests__/recap-bandeau-gate-coherence.test.js',
+  ];
+
+  // Détecte un VRAI import ES module de bandeau-supersession.js — la syntaxe
+  // `from '…'`/`from "…"`, pas une occurrence nue de la chaîne. Ce fichier-ci
+  // (`commands-shape-coherence.test.js`) porte la chaîne
+  // `helpers/bandeau-supersession.js` trois fois : une fois dans son propre
+  // import (ligne ~24), deux fois dans les messages d'erreur ci-dessous — un
+  // `.includes()` sur la chaîne nue serait donc TOUJOURS vrai pour CE fichier,
+  // quoi qu'il arrive, exactement le défaut « test qui se valide contre
+  // lui-même » (D3, cf. `test-selection-coherence.test.js`). L'ancre `from
+  // […]` ne matche ni l'un ni l'autre message d'erreur.
+  const IMPORT_HELPER_SUPERSESSION = /from\s+['"]\.\/helpers\/bandeau-supersession\.js['"]/;
+
+  // Le motif proscrit, en CHAÎNE — jamais dans un littéral de regex `/…/` : ce
+  // détecteur porte sur le CODE SOURCE des fichiers migrés, il ne doit donc
+  // pas lui-même écrire un littéral de regex contenant « Supersédé par », sous
+  // peine de se signaler comme son propre faux positif.
+  const MOTIF_BANDEAU = 'Supersédé par';
+  // Détecte un littéral de regex JS `/…/` dont le contenu porte MOTIF_BANDEAU
+  // — construit via `new RegExp` (jamais `/…/` en dur dans ce fichier) pour la
+  // même raison que ci-dessus. Le texte en commentaire et en message d'erreur
+  // reste permis, c'est le MOTIF DANS UNE REGEX qui est proscrit (§ Tests,
+  // Volet B, cas 4). ⚠️ Lookbehind négatif sur le `/` d'ouverture : sans lui,
+  // un chemin cité en commentaire ou en message d'erreur (`specs/skill-99.md`
+  // suivi plus loin de `commands/mature.md`) forme un faux `/…/` autour du
+  // motif et fait rougir ce contrôle sur du texte pourtant permis — un
+  // identifiant, `)` ou `]` avant le `/` signale une DIVISION, jamais
+  // l'ouverture d'un littéral de regex.
+  const REGEX_LITTERALE_AVEC_MOTIF = new RegExp(
+    '(?<![\\w$)\\]])/(?:\\\\.|[^/\\n])*' + MOTIF_BANDEAU + '(?:\\\\.|[^/\\n])*/'
+  );
+  // Détecte aussi un motif reconstruit DYNAMIQUEMENT (constructeur RegExp,
+  // pas un littéral `/…/`) à partir d'une chaîne qui embarque le texte
+  // proscrit : un motif local n'a pas besoin d'un littéral `/…/` pour
+  // survivre à la migration — `estBandeauDe` lui-même
+  // (`helpers/bandeau-supersession.js`) reconstruit son motif via le
+  // constructeur RegExp, et un site migré qui ferait pareil localement
+  // échapperait à `REGEX_LITTERALE_AVEC_MOTIF` sans être passé par le helper.
+  const NEW_REGEXP_AVEC_MOTIF = new RegExp(
+    "new\\s+RegExp\\s*\\(\\s*['\"`][^'\"`]*" + MOTIF_BANDEAU
+  );
+
+  it.each(FICHIERS_MIGRES)('%s importe le helper partagé bandeau-supersession.js', (relPath) => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+    // ⚠️ Mutation-témoin : retirer la ligne d'import de
+    // `./helpers/bandeau-supersession.js` dans UN SEUL des quatre fichiers →
+    // rouge, en nommant ce fichier.
+    expect(
+      IMPORT_HELPER_SUPERSESSION.test(src),
+      `${relPath} : n'importe pas ./helpers/bandeau-supersession.js.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : rétablir le motif local d'UN SEUL des cinq sites →
+  // rouge, en nommant ce fichier. Sans ce contrôle, migrer quatre sites sur
+  // cinq laisse la suite verte, et le cinquième redevient le porteur
+  // divergent de demain.
+  it.each(FICHIERS_MIGRES)(
+    '%s ne porte plus de regex locale sur le littéral "Supersédé par"',
+    (relPath) => {
+      const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      expect(
+        REGEX_LITTERALE_AVEC_MOTIF.test(src) || NEW_REGEXP_AVEC_MOTIF.test(src),
+        `${relPath} : porte encore une expression régulière (littérale ou ` +
+          `\`new RegExp(...)\`) contenant « Supersédé par » — ce motif doit ` +
+          `venir exclusivement du helper partagé ` +
+          `(./helpers/bandeau-supersession.js), pas d'une copie locale.`
+      ).toBe(false);
+    }
+  );
 });

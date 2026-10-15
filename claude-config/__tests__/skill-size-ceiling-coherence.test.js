@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
+import { mdRecursifs } from './helpers/md-recursifs.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -357,7 +358,341 @@ const RULES_DIR = 'rules';
 // (`review-log-wiring-coherence.test.js`, SKILL-112), donc sa disparition
 // rougirait. Re-mesuré avec l'instrument du dépôt APRÈS rédaction définitive,
 // jamais estimé par delta. Avant SKILL-112 : 103801.
-const PLAFOND_SKILL = 104320;
+//
+// Rehaussé le 2026-09-11 (SKILL-120, qui traite l'escalade E1 finding 1 de
+// specs/skill-119.md) : le § « Comment » de l'Étape 6.6.5 se SCINDE en deux
+// régimes explicites. En `cross-repo`, l'orchestrateur écrit et commite
+// lui-même — les deux commandes `git -C` d'avant, inchangées. En `same-repo`,
+// il ne le PEUT PAS : `<WORKTREE_IMPL>` y vaut `<racine>/.claude/worktrees/
+// agent-*`, la géométrie que le harnais refuse à l'écriture — d'où le calcul
+// d'un `<CHEMIN_ESCALADE>` hors dépôt à suffixe neuf, le spawn d'un sous-agent
+// ré-ancré (`sdd-escalade`, sans `isolation` ni `model`) et son bloc d'appel
+// `<!-- APPEL:escalade -->` (le SEPTIÈME du skill) avec sa liste fermée de
+// cinq substitutions ; puis, dans les deux régimes, la vérification du commit
+// par l'orchestrateur et le STOP PUBLIANT qui affiche l'entrée en entier quand
+// elle n'a pas pu être écrite. Franchissement voulu (D8) : sans ces
+// prescriptions, une escalade `same-repo` n'est écrite NULLE PART et meurt
+// avec la session — exactement la « péremption » (condition 3) que cette étape
+// existe pour empêcher. Ce n'est pas de la prose recopiée : c'est un chemin
+// injouable qui devient jouable. Re-mesuré avec l'instrument du dépôt (`npx
+// vitest run skill-size-ceiling`) APRÈS rédaction définitive, jamais estimé
+// par delta. Avant SKILL-120 : 104320, que le fichier atteignait EXACTEMENT
+// (marge nulle, doctrine SKILL-91/93).
+//
+// ⚠️ Les blocs `APPEL:` du skill sont SEPT depuis ce ticket : les entrées
+// datées ci-dessus en comptent cinq (SKILL-54) puis six (SKILL-111) — état de
+// LEUR date, jamais réécrit. D3 de `specs/skill-54.md` dit où ils vivent, il
+// n'en plafonne pas le nombre.
+//
+// Rehaussé le 2026-09-11 (SKILL-120, findings 2, 4 et 5 de la gate) : le point
+// 2 du régime `same-repo` gagne l'OUTIL de l'écriture (`Write`) et sa raison —
+// une entrée d'escalade cite du code, qu'un `echo "…"` ou un `<<EOF` non quoté
+// ampute en silence, et le sous-agent la recopie telle quelle puisque recopier
+// sans juger est son contrat (même garde que `prompts/reviewer.md` pour
+// `<CHEMIN_RAPPORT>`) — puis le cas de PLUSIEURS entrées dans un même cycle
+// (un fichier, un spawn, un commit, tag `E1/E3`), que la même section prévoyait
+// déjà côté titres sans que le canal neuf le porte. Le STOP publiant, enfin,
+// réserve au seul `same-repo` la mention de `<CHEMIN_ESCALADE>` : en
+// `cross-repo` ce fichier n'existe pas, et le bullet faisait publier un
+// placeholder ou inventer un chemin. Franchissement voulu (D8) : trois trous
+// par lesquels le texte de l'escalade se perd, dans le dispositif même qui
+// existe pour qu'il survive. Re-mesuré avec l'instrument du dépôt (`npx vitest
+// run skill-size-ceiling`) APRÈS rédaction définitive, jamais estimé par delta.
+// Avant cette passe : 109950.
+//
+// ABAISSÉ le 2026-09-12 (SKILL-122) — premier mouvement de ce plafond vers le
+// BAS, et le seul sens qui n'a aucune garde automatique : S2 assert en
+// `toBeLessThanOrEqual`, donc oublier de le baisser après un retrait ne rougit
+// nulle part. Re-mesuré avec l'instrument du dépôt (`npx vitest run
+// skill-size-ceiling`) APRÈS rédaction définitive, jamais estimé par delta.
+// Ce qui est SORTI : le corps de l'Étape 6.6.5 — les deux régimes d'écriture,
+// la vérification du commit, le contenu requis par source, la forme du titre du
+// `###` — parti dans `steps/escalades.md` (chargement paresseux, cinquième
+// entrée de `SECTIONS_DEPLACEES` dans `commands-shape-coherence.test.js`).
+// Ce qui RESTE : le titre de l'étape (les renvois « Étape N » le résolvent), sa
+// condition de déclenchement aux trois sources — condensée mais ENTIÈRE, car un
+// pointeur qui ne dit pas QUAND lire fait ouvrir le fichier « pour voir » à
+// chaque cycle et la compression tombe à zéro —, le bloc
+// `<!-- APPEL:escalade -->` avec sa liste FERMÉE de substitutions (D3 de
+// specs/skill-54.md : aucun bloc `APPEL:` ne vit dans `steps/`) et la phrase de
+// queue qui renvoie au registre et à l'Étape 7. ⛔ Ce n'est pas une cible de
+// taille (D9) : c'est un constat après retrait. L'Étape 6.8, elle, NE sort pas —
+// elle s'exécute à 100 % des cycles, et le commentaire de PLAFOND_STEPS
+// ci-dessous dit pourquoi y verser de la prose inconditionnelle ne comprimerait
+// rien. Avant SKILL-122 : 111578, que le fichier atteignait EXACTEMENT (marge
+// nulle, doctrine SKILL-91/93).
+//
+// Re-mesuré le 2026-09-12 (SKILL-122, findings 9 et 10 de la gate) : 98206 →
+// 98434. La condensation du ⛔ de déclenchement avait AMPUTÉ la condition sur
+// deux points — le motif du cas nul, supprimé du dépôt au lieu d'être déplacé,
+// et le fichier porteur du § de la seconde source, devenu introuvable — que D3
+// interdit nommément d'amputer ; et l'introduction du bloc `APPEL:escalade`
+// resté sous le pointeur ne disait pas qu'il RESTE là, alors que le pointeur
+// jumeau de l'Étape 6.4.5 en a l'obligation explicite (finding 7). Les 228
+// octets rendent ces trois choses au pointeur, qui tient en 20 lignes non
+// vides. Le retrait net de ce ticket reste de 13144 octets. Re-mesuré avec
+// l'instrument du dépôt (`npx vitest run skill-size-ceiling`) APRÈS rédaction
+// définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-09-13 (SKILL-123) : 98434 → 102214. CE QUI EST ENTRÉ, et
+// pourquoi — quatre ajouts, tous des PRESCRIPTIONS, aucune prose de confort ni
+// mode d'emploi recopié (c'est ce que ce plafond existe pour attraper) :
+// (1) § Étape 6.6 — la quatrième disposition `écarté — hors critère` : sa cellule
+//     dans la puce des dispositions, l'exigence que sa justification CITE un
+//     constat (`fichier:ligne`, ou une commande et ce qu'elle rend), et la clause
+//     de NON-CONFUSION avec le geste de portée conventionnelle, qui reste
+//     `escaladé — E1`. Sans cette dernière, la cellule neuve périmerait
+//     l'arbitrage de SKILL-105 (D2b) au commit suivant.
+// (2) § Étape 6.6 — la puce Contrôle gagne son SECOND motif de rejeu (une
+//     disposition présente mais informe) : sa clause d'origine, bornée aux
+//     numéros « restés sans disposition », ne couvrait pas un `écarté` informe,
+//     qui A une disposition. Sans cet élargissement, le contrôle de forme de D1
+//     n'aurait aucun geste.
+// (3) § Étape 6.6 — la colonne `Sévérité` du registre, avec le MOTIF de sa
+//     position (l'ordre des colonnes épouse celui des champs de `--finding`) :
+//     une divergence d'ordre entre les deux artefacts que l'orchestrateur lit et
+//     écrit est un décalage silencieux.
+// (4) § Étape 6.8 — la grammaire à six champs, son exemple littéral, l'énuméré
+//     fermé de `severite`, et la conduite de l'ORCHESTRATEUR quand la sévérité
+//     est absente (champ vide, cellule à `—`, ⛔ jamais `mineur` par défaut).
+// (5) § Règles strictes — la puce « Aucun finding n'est rejeté en silence » est
+//     RÉÉCRITE, et elle GROSSIT : 254 → 619 octets, +365 (4 lignes → 8, mesuré
+//     sur `git show main:commands/sdd-run-ticket.md`). L'énumération des cases
+//     (E1/E2/E3) y est bien RETIRÉE — son domicile est le mode d'emploi de
+//     l'implémenteur, une troisième copie divergerait —, mais ce qui la remplace
+//     est plus long qu'elle : la gravité qui se CONSTATE (le relecteur la pose)
+//     sans décider d'aucune disposition, plus le ⛔ qui NOMME le domicile de la
+//     liste pour que personne ne l'y recopie.
+//     ⛔ Ce poste est une ADDITION, pas une soustraction. Le dire faux coûterait
+//     au suivant : reconstituer ce franchissement à partir des postes déclarés
+//     laisserait ~365 octets inexpliqués, qu'il irait chercher dans un fichier
+//     n'ayant pas bougé — ou qu'il prendrait pour une marge récupérable ici,
+//     qui n'existe pas.
+// ⚠️ Valeur DISPUTÉE, et c'est écrit : specs/skill-122.md § Problème déclare que
+// trois tickets de la vague (SKILL-123, SKILL-125, SKILL-126) écrivent dans ce
+// fichier. Celle-ci peut donc être périmée par un voisin livré entre le commit et
+// le merge — geste prescrit : re-jouer `npx vitest run skill-size-ceiling` APRÈS
+// le rebase de `/send`, avant le push ; si rouge, re-mesurer et ajouter un commit.
+// ⛔ Ne PAS pré-additionner la croissance d'un voisin non livré : ce serait figer
+// une valeur allouée en premier-arrivé. Re-mesuré avec l'instrument du dépôt
+// (`npx vitest run skill-size-ceiling`) APRÈS rédaction définitive, jamais estimé
+// par delta.
+//
+// Re-mesuré le 2026-09-13 (SKILL-123, findings 2 et 4 de la gate) : 102214 →
+// 103547. DEUX ajouts, tous deux § Étape 6.6 :
+// (a) la puce Sévérité gagne le ⚠️ disant que l'appariement des deux colonnes
+//     dans le GABARIT est croisé exprès et n'énonce aucune règle — les quatre
+//     lignes d'exemple, elles, sont ré-appariées (un `corrigé` porte `mineur`,
+//     un `écarté` porte `bloquant`, un `E2` n'a pas de sévérité). Le gabarit
+//     modélisait exactement le rabattement que tout le ticket existe pour
+//     empêcher, et c'est l'exemple qu'on recopie ligne à ligne.
+// (b) la puce Contrôle gagne le ⛔ étendant `n'intègre pas` au SECOND motif. La
+//     barrière d'origine était conditionnée au seul écart numérique ; un
+//     `écarté` informe laisse l'équation boucler `✓`, donc le rejeu était
+//     prescrit sans que rien n'interdise d'enchaîner l'Étape 6.7.
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Re-mesuré le 2026-09-13 (SKILL-125) : 103547 → 106972. La marge était NULLE
+// (103547 pour un plafond de 103547, mesuré à la maturation) : le franchissement
+// n'était pas une éventualité. Les quatre étapes de la gate passent d'un jeu de
+// commandes `git` jouées à la main à des appels de `tools/sdd/gate.mjs` dont le
+// skill lit des CHAMPS, et cette réécriture AJOUTE plus qu'elle ne retire — cinq
+// postes, tous dans `commands/sdd-run-ticket.md` :
+// (1) § Étape 6.1 — l'exemple de JSON passe de cinq champs à douze (le verbe
+//     `start` porte aussi le constat de 6.2), et l'étape gagne une CONDUITE
+//     NEUVE : `found: true` mais `rangeCount: 0` → STOP, le worktree RÉSIDUEL
+//     que la localisation retient sur le seul sujet de son `HEAD` (candidat
+//     `memory/candidates/candidate-locate-designe-un-worktree-residuel.md`).
+// (2) § Étape 6.2 — son bloc ```bash disparaît (le constat vient de l'appel de
+//     6.1), mais la conduite « sortie non vide → stopper », d'une ligne, devient
+//     `dirty !== false` avec ses trois champs, le ⛔ contre `dirty === true` (qui
+//     laisserait passer le `null` — « je ne sais rien »), et la clause disant
+//     qu'en dosage `none` le champ N'EST PAS LU. Net : addition.
+// (3) § Étape 6.4 — deux commandes deviennent un appel, plus une section
+//     « Substitutions résolues à cette étape » (garde F3), et la phrase « les
+//     deux sont nécessaires » réécrite sur ses deux champs (`dirty` ET
+//     `headIsShaImpl`), qui est ce qui porte le motif.
+// (4) § Étape 6.6 — deux blocs ```bash deviennent un appel, et la doctrine de la
+//     puce, qui reste ENTIÈREMENT dans le skill, gagne DEUX CONDUITES NEUVES sans
+//     lesquelles un champ du contrat n'aurait pas de lecteur : `ancestry: "error"`
+//     → STOP (même motif que `"unknown-object"`), et `rangeError` non nul → STOP
+//     (sinon `range: null` rendrait tous les `corrigé` `inRange: false`, et
+//     l'orchestrateur accuserait l'implémenteur de dispositions mensongères sur un
+//     défaut d'outillage). Plus la phrase du court-circuit de D3.3.
+// (5) § Règles strictes — la clause « la garantie réelle est le `git status
+//     --porcelain` avant/après, que tu constates toi-même » devenait FAUSSE : elle
+//     est réécrite en nommant l'outil que l'orchestrateur invoque, sans perdre ce
+//     qu'elle porte (la consigne read-only du relecteur est déclarative).
+// ⛔ Ces cinq postes sont des ADDITIONS NETTES, blocs ```bash retirés déduits.
+// ⚠️ Valeur DISPUTÉE, comme la précédente : specs/skill-122.md § Problème déclare
+// que trois tickets de la vague écrivent dans ce fichier. Geste prescrit
+// inchangé — re-jouer `npx vitest run skill-size-ceiling` APRÈS le rebase de
+// `/send`, avant le push ; si rouge, re-mesurer et ajouter un commit. ⛔ Ne PAS
+// pré-additionner la croissance d'un voisin non livré.
+//
+// Re-mesuré le 2026-09-13 (SKILL-125, finding 2 de la gate) : 106972 → 108398.
+// La marge était de nouveau NULLE (106972 pour un plafond de 106972). Deux
+// postes, tous deux dans `commands/sdd-run-ticket.md` :
+// (6) § Étape 6.4 — la garde D5 n'y lisait que `dirty` et `headIsShaImpl`, et
+//     son message prescrit nommait une cause UNIQUE (« un relecteur a écrit »)
+//     appuyée sur trois champs qui valent tous `null` quand le constat n'a PAS
+//     PU être fait. `dirtyError` et `headError` — le second ajouté au contrat
+//     par l'issue #4 du § Challenge — n'avaient alors AUCUN lecteur dans le
+//     skill. L'étape gagne les deux causes séparées, symétriques de celles que
+//     l'Étape 6.2 portait déjà seule.
+// (7) § Étape 6.6 — la ligne `git status pendant la revue` du registre n'offrait
+//     que `propre` et `A ÉCRIT — <ce qui a bougé>` : aucune des deux n'est vraie
+//     sur un constat impossible, et l'orchestrateur n'avait donc que
+//     l'accusation fausse à écrire. Le gabarit gagne sa troisième valeur, et sa
+//     puce d'explication l'interdit de rabattre sur la deuxième.
+// ⛔ Ces deux postes sont des ADDITIONS NETTES.
+// ⛔ Ne pas BAISSER ce plafond si le fichier maigrit : un plafond n'est pas une
+// cible (SKILL-27, D9), et l'assertion est un `toBeLessThanOrEqual`.
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Re-mesuré le 2026-09-15 (SKILL-134, D12) : 108398 → 109491. La marge était
+// de nouveau NULLE (108398 pour un plafond de 108398, constaté à la maturation
+// avec `Buffer.byteLength` — la PREMIÈRE maturation de ce ticket avait mesuré
+// en unités de code UTF-16 avec `.length` et annoncé 3584 octets de marge qui
+// n'existaient pas ; c'est précisément la confusion contre laquelle ce fichier
+// porte un test dédié). Le rehaussement n'était donc pas conditionnel : il
+// était dû dès le premier octet ajouté. Trois postes, tous dans
+// `commands/sdd-run-ticket.md`, et l'un d'eux SOUSTRAIT :
+// (8) § Étape 5 — le récap se scinde en DEUX blocs (D1) : un bandeau
+//     informatif, jamais interrogatif, toujours rendu ; et une gate bloquante
+//     rendue seulement sur signal, avec sa liste FERMÉE d'un seul signal
+//     (`cross-repo`, D2), sa règle d'arrêt écrite POSITIVEMENT (« oui » →
+//     continuer, toute autre réponse, absence comprise → arrêter, D3) et ce
+//     qu'« oui » autorise (D11). La prose « ⚠️ La ligne `Repo` n'est pas
+//     cosmétique » est SCINDÉE, sa moitié « ne saute jamais l'Étape 5 »
+//     restant attachée au bandeau. Addition nette.
+// (9) § Étape 1.1 — la clause « attend une confirmation explicite, donc aucun
+//     changement de repo n'a lieu en silence » devenait fausse en `same-repo`
+//     (D10) : elle est conditionnée au mode, et le cas `same-repo` à racines
+//     de chemin différentes — que cette même section admet — est nommé comme
+//     celui qui change l'arbre affiché SANS armer de gate. Addition.
+// (10) § Cas d'usage typique — le transcrit SAME-REPO perd sa ligne
+//     `Procéder ? (oui / non)` et sa réplique `[utilisateur] oui` (D5) : sous
+//     la règle nouvelle, ce lancement est le chemin nominal. ⛔ SOUSTRACTION,
+//     et la seule : le transcrit CROSS-REPO de `steps/cross-repo.md` garde les
+//     siennes — cross-repo EST le cas qui arme la gate (hors-scope ACTIF,
+//     asserté positivement par `recap-bandeau-gate-coherence.test.js`).
+// ⚠️ Valeur DISPUTÉE, et c'est écrit : specs/skill-134.md § D12 déclare que
+// [SKILL-135](../specs/skill-135.md) ajoute des lignes de sortie au MÊME
+// fichier sous le MÊME plafond à marge nulle. Règle posée là-bas et rappelée
+// ici : **le second livré re-mesure**, sur l'état réel de `main` au moment de
+// son commit. ⛔ Ne PAS pré-additionner la croissance du voisin non livré :
+// ce serait figer une valeur allouée en premier-arrivé. Geste prescrit
+// inchangé — re-jouer `npx vitest run skill-size-ceiling` APRÈS le rebase de
+// `/send`, avant le push ; si rouge, re-mesurer et ajouter un commit.
+//
+// Rehaussé le 2026-09-25 (SKILL-135, D1/D2/D4) : 109491 → 110962. C'est le
+// voisin annoncé par la note ci-dessus qui re-mesure, sur l'état réel de
+// `main` (le grossissement de SKILL-134 était déjà intégré dans le point de
+// départ). CE QUI EST ENTRÉ, tout dans `commands/sdd-run-ticket.md` :
+// (1) § Étape 6.4 — le gabarit fermé `Intégrité : R = <R> · worktree intact ·
+//     HEAD = <SHA_IMPL>`, la phrase qui en fait TOUT ce que l'étape rend sur
+//     son chemin nominal (narratif renvoyé à l'Étape 6.6, enchaînement dans
+//     le MÊME message), l'exclusion sur STOP, et `<R>` ajouté à la ligne
+//     « Substitutions résolues à cette étape » existante (D1, P1).
+// (2) § Règles strictes — la puce neuve « Où ton tour se termine — liste
+//     fermée », ses cinq items (confirmation de l'Étape 4, gate de l'Étape 5,
+//     `run_in_background: true`, STOP, fin de l'Étape 7) et la clause « hors
+//     de ces cinq […] même message » avec le symptôme nommé (D2, P3).
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-09-25 (SKILL-135, reprise findings) : 110962 → 111145.
+// Findings de revue traités sur commit — item 1 de la liste fermée cite aussi
+// l'Étape 1.5 (confirmation `wip`), et l'Étape 6.4 gagne l'exception `R = 0`
+// (dosage `light`) à l'enchaînement dans le même message. Re-mesuré avec
+// `npx vitest run skill-size-ceiling` APRÈS rédaction définitive.
+//
+// Rehaussé le 2026-09-26 (SKILL-150, § Portée 2 et 6) : 111145 → 112229. La
+// gate de l'Étape 5 ne s'arme plus sur un dépôt DIFFÉRENT mais sur un dépôt
+// DEVINÉ (D2 de specs/skill-150.md). CE QUI EST ENTRÉ, tout dans
+// `commands/sdd-run-ticket.md` :
+// (1) § Étape 1 — deux lignes au tableau « Champs lus du JSON », `source` et
+//     `ambiguous` (le tableau se dit exhaustif : un champ non inscrit y serait
+//     invisible).
+// (2) § Étape 1.1 — la confirmation est conditionnée à `ambiguous`, plus au
+//     mode ; les résolutions déterministes (`source: harness`, `source: flag`)
+//     sont nommées comme n'armant rien ; une puce neuve décrit la collision
+//     (id dans la session ET dans `$HOME/.claude`) et son issue, `--repo`.
+// (3) § Étape 5 — la ligne de signal `(i) dépôt ambigu`, sur deux lignes, qui
+//     nomme les deux racines et `--repo` ; « ce que `oui` autorise » dit que la
+//     copie du harnais n'est jamais touchée ; la note « La ligne `Repo` n'est
+//     pas cosmétique » nomme le `⚠️ CROSS-REPO` qui n'arme plus rien.
+// (4) § Étape 4.5 — le pointeur ne renvoie plus à « la confirmation de
+//     l'Étape 5 », que le cross-repo ne rend plus, mais à « le bandeau de
+//     l'Étape 5 et le hook `start` de l'Étape 5.5 » : un AJOUT net, plus long
+//     que ce qu'il remplace (finding de revue — une première version de ce
+//     commentaire le présentait à tort comme une soustraction).
+// Re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS rédaction
+// définitive, jamais estimé par delta.
+//
+// Abaissé le 2026-09-26 (SKILL-150, reprise findings) : 112229 → 112217. La
+// seule retouche du fichier est l'Étape 1.1 : « Deux issues » → « Trois
+// issues », la première puce bornée à « trouvé **seulement** dans
+// `$HOME/.claude` (`source: harness`) », et la phrase qui re-nommait
+// `source: harness` plus bas condensée en « Cet id » — net négatif. Re-mesuré
+// par `mesureFichier` sur le fichier définitif.
+//
+// Abaissé le 2026-09-27 (SKILL-158, reprise findings) : 112217 → 112033. Le
+// § « Étape 6.7 — Intégration » perd la consigne `git show main:<fichier>`
+// (remplacée par un renvoi à l'Étape 3 de `/send`) et gagne l'appel `node` de
+// `regen-generated.mjs` dans la règle du préfixe `cd "<WORKTREE_IMPL>" && ` —
+// net négatif. Sans marge, pour ne pas laisser 184 octets de mou au prochain
+// paragraphe qui revient. Re-mesuré par `mesureFichier` sur le fichier définitif.
+//
+// Rehaussé le 2026-09-28 (SKILL-159, § Portée 1 et 3) : 112033 → 115686. Le
+// fichier pesait EXACTEMENT l'ancien plafond : tout ajout le franchissait. CE
+// QUI EST ENTRÉ, tout dans `commands/sdd-run-ticket.md` :
+// (1) § Étape 6 — le paragraphe borné par `<!-- REFUS-AGENT -->` : le refus
+//     de l'outil `Agent` (distinct d'un agent lancé puis en échec, Étape 6.1),
+//     le rollback conditionné au statut `todo` de l'Étape 1.5 et son bloc
+//     bash (même MAIN, garde, PATHS et `--only` que l'Étape 5.5, `set
+//     status=todo` à la place de `hook start`), les trois issues de la ligne
+//     `Backlog`, le worktree cité par le refus, le worktree et la branche de
+//     l'Étape 5.7 en cross-repo, l'interdit de rejeu, et le gabarit du STOP.
+// (2) § Étape 5.5 et § Règles strictes — le rollback `unstart` nommé parmi
+//     les écritures permises dans un checkout live (« seules deux » → trois).
+// Sans marge. Re-mesuré sur le fichier définitif, jamais estimé par delta.
+//
+// Rehaussé le 2026-09-28 (SKILL-159, reprise findings) : 115686 → 116441. Le
+// bloc du rollback constate l'état des PATHS après le commit (`status
+// --porcelain`, `UNSTART NON COMMITE`), et la ligne `Backlog` gagne sa
+// quatrième issue — `set` réussi, commit en échec : `todo` écrit, NON commité,
+// arbre sale signalé sans réparation. Sans marge, re-mesuré sur le fichier
+// définitif.
+// Rehaussé le 2026-10-01 (SKILL-164, § Portée 5 et 6) : 116441 → 116745. Le
+// fichier pesait EXACTEMENT l'ancien plafond. CE QUI EST ENTRÉ : dans la
+// sous-section « Le `<sha_final>` se relève APRÈS le rebase de `/send` » de
+// l'Étape 6.7, un paragraphe qui prescrit de refaire le relevé après chaque
+// re-rebase de l'Étape 4 de `/send` (seul le dernier vaut) et de n'enchaîner
+// l'Étape 6.8 qu'après un fast-forward constaté réussi, dans un appel shell
+// séparé. Sans marge. Re-mesuré sur le fichier définitif, jamais estimé par delta.
+//
+// Rehaussé le 2026-10-02 (SKILL-166, § Portée 4, specs/skill-166.md) :
+// 116745 → 116899. Le fichier pesait EXACTEMENT l'ancien plafond. L'Étape 6.1
+// suit la localisation par la plage `main..HEAD` : le bloc JSON gagne
+// `candidates` ; le paragraphe `--worktree` dit qu'il désambiguïse aussi en
+// same-repo ; la puce `found: false` nomme le commit déjà sur `main` et la ref
+// (`rangeError`) ; une puce NEUVE, `candidates` plus d'un → rejeu unique de
+// `start --worktree`, sinon STOP. Le repli de la puce `rangeCount: 0` en une
+// ligne défensive (son motif « résiduel » devenu faux) en a absorbé l'essentiel,
+// pas tout. Sans marge, re-mesuré sur le fichier définitif.
+//
+// Rehaussé le 2026-10-10 (SKILL-168, § Portée 1 et 2, specs/skill-168.md) :
+// 116899 → 117618. Le fichier pesait EXACTEMENT l'ancien plafond. CE QUI EST
+// ENTRÉ : dans l'Étape 5.5 (`hook start`) et le rollback `unstart`, la
+// concaténation `specs/<id>.md` cède la place à une lecture du champ `file` de
+// `backlog.json` (une ligne `F=…`, un avertissement si l'id n'y est pas) ; le bloc
+// `start` gagne en plus son constat après commit (`START NON COMMITE`). Sans
+// marge, re-mesuré sur le fichier définitif.
+const PLAFOND_SKILL = 117618;
 
 // Somme des octets (LF) de TOUS les prompts/*.md, listés par lecture du dossier.
 // Re-mesuré le 2026-08-22 (SKILL-45) : `prompts/reviewer.md` § Dépôt du
@@ -495,7 +830,150 @@ const PLAFOND_SKILL = 104320;
 // LIVE. Franchissement voulu (D8) : quatre défauts introduits par le premier
 // jet de ce ticket, pas de la prose recopiée. Avant ce correctif : 64955
 // (SKILL-111, premier jet).
-const PLAFOND_PROMPTS = 67863;
+//
+// Rehaussé le 2026-09-11 (SKILL-119) : `prompts/impl-same.md` SEUL gagne, au
+// régime « relancé à neuf », le remplacement du ⛔ « aucun sandbox ne borne… »
+// par le prédicat RÉEL du harnais et son geste de sortie. La clause remplacée
+// était FAUSSE depuis un durcissement du harnais (specs/skill-119.md § Cause
+// racine) : une écriture visant un chemin sous le répertoire du checkout de
+// base et hors du worktree de la session est refusée — c'est-à-dire exactement
+// le chemin absolu que la clause prescrivait. Le texte neuf porte le prédicat,
+// le geste (`EnterWorktree({path: <ta ligne Worktree>})` avant la première
+// écriture, confirmé par `git rev-parse --show-toplevel`), le fait que le
+// ré-ancrage DÉPLACE le droit d'écriture (et que `Read` traverse sans lui), et
+// le maintien de la consigne des chemins ABSOLUS — qui ferme un AUTRE mode de
+// défaillance, celui du chemin relatif. ⛔ `prompts/impl-cross.md` ne reçoit
+// RIEN : sa clause jumelle (« aucun sandbox ne te protège ici ») reste vraie
+// dans son mode, la cible y étant un autre dépôt hors de l'arborescence de la
+// session (specs/skill-119.md § Hors-scope). Franchissement voulu (D8) : c'est
+// une clause fausse remplacée, pas de la prose ajoutée par confort — sans elle,
+// TOUT cycle `same-repo` dont la revue remonte un finding s'arrête au refus de
+// la première écriture du correcteur. Re-mesuré avec l'instrument du dépôt
+// APRÈS rédaction définitive, jamais estimé par delta. Avant SKILL-119 : 67863.
+//
+// Rehaussé à nouveau le 2026-09-11 (SKILL-119, gate de revue) : le premier jet
+// nommait le verbe sans rendre le geste jouable. Trois ajouts, tous dans le même
+// ⛔ de `prompts/impl-same.md`, tous dans le régime « relancé à neuf ».
+// (1) Le PRÉCHARGEMENT du schéma : `EnterWorktree` arrive différé, l'appel
+//     direct rend `InputValidationError`, et le § « Si tu te trouves bloqué » ne
+//     range pas ce cas — le correcteur s'arrêtait sans corriger, soit le
+//     symptôme même que le ticket referme. Le texte neuf donne le `ToolSearch`,
+//     classe cet échec en erreur d'appel (corriger et rejouer), et borne le seul
+//     vrai blocage (verbe absent de la liste).
+// (2) La LEVÉE NOMMÉE de « N'« entre » pas dans un autre worktree. » : cette
+//     phrase du § « Outils de fichiers » interdisait littéralement, 120 lignes
+//     plus haut, le geste prescrit ici. Le premier jet ne levait que la phrase
+//     voisine du même bullet.
+// (3) Le RETRAIT de « Second garde, indépendant du premier » et de « jamais sur
+//     ton worktree » : le schéma de l'outil annonce déplacer le « working
+//     directory », donc l'indépendance affirmée n'était pas constatée — une
+//     affirmation sur le harnais dans le document réparé POUR cause
+//     d'affirmation fausse sur le harnais. La consigne opératoire (chemins
+//     absolus) est réobtenue sans elle, en disant ce qui n'a pas été constaté.
+// Franchissement voulu (D8) : trois findings de gate, pas de la prose de
+// confort. Re-mesuré avec l'instrument APRÈS rédaction définitive, jamais estimé
+// par delta. Avant cette passe : 69222.
+//
+// Rehaussé le 2026-09-11 (SKILL-120) : un CINQUIÈME mode d'emploi,
+// `prompts/escalade.md`, celui du sous-agent à qui l'Étape 6.6.5 délègue
+// l'écriture de l'escalade en mode `same-repo`. ⛔ Ce n'est PAS le déménagement
+// que ce plafond existe pour attraper : rien n'a quitté le skill (son § 6.6.5
+// GROSSIT dans le même commit, cf. PLAFOND_SKILL ci-dessus), c'est un rôle qui
+// n'existait pas. Un mode d'emploi est le seul endroit où la conduite d'un
+// sous-agent peut vivre : le prompt d'appel ne porte que des variables (forme
+// C, specs/skill-25.md), et ce rôle-là fait le geste le plus dangereux du
+// cycle — ré-ancrage par `EnterWorktree`, append VERBATIM dans une spec,
+// commit. Re-mesuré avec l'instrument du dépôt (`npx vitest run
+// skill-size-ceiling`) APRÈS rédaction définitive, jamais estimé par delta.
+// Avant SKILL-120 : 70934, que le dossier atteignait EXACTEMENT (marge nulle,
+// doctrine SKILL-91/93).
+//
+// Rehaussé le 2026-09-11 (SKILL-120, finding 5 de la gate) :
+// `prompts/escalade.md` était écrit AU SINGULIER — « le texte à recopier », «
+// Entrée appendée : <le titre ### recopié> » — alors qu'un même cycle peut
+// escalader plusieurs findings dans UN commit (tag `E1/E3`, suffixes de titre
+// `E1-a` / `E1.b` / `E1 (finding 2)`). Un sous-agent qui lit « l'entrée »
+// recopie la première et perd les suivantes, et son rendu ne permet à personne
+// de s'en apercevoir : la vérification de l'orchestrateur (`git log -1`) voit
+// un commit, jamais un compte d'entrées. Le texte neuf le met au pluriel,
+// prescrit de COMPTER les titres `###` avant d'écrire, et rend un titre par
+// ligne. Franchissement voulu (D8) : sans lui, le canal perd silencieusement
+// une escalade sur deux — la panne que ce dispositif existe pour fermer.
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta. Avant cette passe :
+// 79131.
+//
+// Rehaussé le 2026-09-13 (SKILL-123) : 80039 → 83925. CE QUI EST ENTRÉ, dans
+// QUATRE des cinq modes d'emploi — `prompts/escalade.md` est le seul intact
+// (constat : `git show --stat 94de117`) — et ⛔ ce n'est PAS le déménagement que
+// ce plafond existe pour attraper : rien n'a quitté le skill, qui GROSSIT dans
+// le même commit (cf. PLAFOND_SKILL ci-dessus).
+// ⚠️ TROIS postes ci-dessous, QUATRE fichiers : le poste (3) en couvre deux, et
+// c'est le sens de son « coût DOUBLE par construction ». Ne pas lire le nombre
+// de postes comme un nombre de fichiers — celui qui re-mesurera ce plafond
+// chercherait un fichier de moins et attribuerait à sa propre passe les octets
+// entrés par `impl-cross.md`.
+// (1) `prompts/reviewer.md` — le champ **Sévérité** dans le gabarit du finding :
+//     la ligne elle-même, la définition des deux valeurs ANCRÉE SUR LA
+//     CONSÉQUENCE du scénario (et non sur l'effort de correction, qui serait le
+//     rabattement à éviter), et le ⛔ disant qu'elle n'autorise RIEN au
+//     correcteur. Sans ce dernier, le champ neuf devient la porte dérobée du
+//     rejet silencieux que tout le dispositif refuse.
+// (2) `prompts/aggregator.md` — `Sévérité` aux QUATRE énumérations de champs (y
+//     compris l'Étape 1, celle qui décrit ce qu'il LIT et qu'on oublie), plus la
+//     règle de la divergence : recopiée verbatim de l'occurrence retenue, jamais
+//     arbitrée, son ⛔ « Ne juge pas le fond » restant sans exception.
+// (3) `prompts/impl-same.md` ET `prompts/impl-cross.md` — la QUATRIÈME ligne de
+//     la table de tri (`écarté`), le motif de son libellé hors série `E`, le ⛔
+//     « Aucun rejet silencieux » réécrit à trois issues, et le ⛔ qui ferme la
+//     case au « juste, mais pas grave ». Le coût est DOUBLE par construction :
+//     ces deux fichiers portent le même bloc, désormais verrouillé identique par
+//     les marqueurs `COMMUN:tri-findings` — l'alternative (un domicile canonique
+//     et une projection) n'existe pas ici, les deux copies étant à égalité.
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Re-mesuré le 2026-09-13 (SKILL-123, finding 7 de la gate) : 83925 → 84623.
+// UN seul poste, et il entre dans DEUX fichiers (`prompts/impl-same.md` ET
+// `prompts/impl-cross.md`, même coût double que le poste (3) ci-dessus) : le ⚠️
+// qui donne sa case au finding levé sur un geste de PORTÉE CONVENTIONNELLE
+// ferme désormais aussi `écarté`, avec son motif (le geste n'est pas FAUX, il
+// est hors critère *de portée* — une décision de *quoi*, donc une escalade).
+// Son ⛔ n'énumérait que `corrigé` et le classement sans suite : il n'avait pas
+// été amendé pour la quatrième case. La clause existait bien — mais dans le
+// SKILL, que le correcteur ne lit jamais, et où l'orchestrateur s'interdit de
+// juger si un finding est faux : inerte là, absente ici.
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Re-mesuré le 2026-09-27 (SKILL-158, D5, reprise findings incluse) : 84623 →
+// 85003. UN seul poste, dans `prompts/impl-same.md` seul : l'appel de l'outil
+// `regen-generated.mjs` à son Étape 0.1, AVANT la consigne « garder l'état de
+// `main` », et — finding 1 de la revue — la relance de l'outil une fois les
+// fichiers bloquants d'un conflit mixte résolus (sans elle, `backlog.json`
+// retombait dans « l'état de `main` »). Sans lui,
+// l'implémenteur qui rebase son propre worktree résout un conflit sur
+// `backlog.json` en reprenant la version de main — il efface les mutations de
+// frontmatter de sa branche, exactement le défaut que SKILL-158 retire de
+// l'Étape 6.7 de `commands/sdd-run-ticket.md`. Rien n'a quitté le skill pour
+// venir ici (il RÉTRÉCIT dans le même commit) : ce n'est pas le déménagement que
+// ce plafond attrape. Décision de maturation (specs/skill-158.md, D5).
+// Re-mesuré avec l'instrument du dépôt (`npx vitest run skill-size-ceiling`)
+// APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-09-28 (SKILL-160, D1/D2/D3) : 85003 → 88251. La 1ʳᵉ puce de
+// « Garde-fous génériques », dans `prompts/impl-same.md` ET `prompts/impl-cross.md`
+// (texte identique, D3), gagne l'exception fermée à cinq conditions cumulatives
+// qui permet une mesure de labo en lecture seule (Chromium Playwright contre une
+// URL publique) sans latitude de l'implémenteur sur la cible ni la charge (D1),
+// et le paragraphe D2 qui exclut tout prérequis réseau (installation d'un
+// navigateur) de l'exception et prescrit sa déclaration au rapport final quand la
+// mesure n'est pas exécutable. `prompts/reviewer.md` ne bouge pas (D4). Marge
+// nulle avant ce ticket (85003 pour un plafond de 85003, constaté à la
+// maturation) : le franchissement n'était pas conditionnel. Re-mesuré avec
+// l'instrument du dépôt (`node -e "…Buffer.byteLength…"`, § Portée point 2 de
+// specs/skill-160.md) APRÈS rédaction définitive, jamais estimé par delta.
+const PLAFOND_PROMPTS = 88251;
 
 // Somme des octets (LF) de TOUS les steps/*.md, listés par lecture du dossier —
 // même forme que PLAFOND_PROMPTS ci-dessus, et pour la même raison : un
@@ -536,7 +1014,129 @@ const PLAFOND_PROMPTS = 67863;
 // SKILL-111 s'était interdit d'écrire dans `steps/`. 10525 → 10535, quelques
 // octets pour nommer le correcteur au lieu de l'implémenteur repris, pas un
 // changement de fond.
-const PLAFOND_STEPS = 10535;
+//
+// Rehaussé le 2026-09-12 (SKILL-122) : un TROISIÈME fichier, `escalades.md`,
+// 15044 octets — le plus gros franchissement consenti sur ce plafond, et le
+// premier à plus que doubler le dossier. Ce qui est entré : le corps de l'Étape
+// 6.6.5 (les deux régimes d'écriture d'une escalade, la vérification du commit,
+// le contenu requis par source, la forme du titre du `###`), retiré du même
+// coup de `commands/sdd-run-ticket.md`, qui perd 13144 octets (PLAFOND_SKILL
+// ci-dessus, ABAISSÉ dans le même commit). ⛔ Ce n'est donc PAS le déversoir
+// contre lequel ce plafond a été posé : rien n'est ajouté nulle part, du texte
+// change de fichier — et de RÉGIME de lecture. Le skill est relu à CHAQUE tour
+// de l'orchestrateur ; ce corps-ci n'est lu que sur l'une des trois sources de
+// l'étape, soit au moins 3 cycles sur 10 (68 fiches de `sdd-metrics/cycles` sur
+// 228 portent une disposition `E1`/`E3` au 2026-09-12 ; ce ratio est un
+// PLANCHER — la fiche n'enregistre que la première des trois sources).
+// ⛔ Et c'est exactement pourquoi l'Étape 6.8 (mesure) N'entre PAS ici : elle
+// s'exécute à 100 % des cycles, donc l'y verser déplacerait le coût au lieu de
+// le comprimer, et son pointeur devrait inventer un `conditionRe` faux. Le
+// critère d'entrée dans ce dossier reste la CONDITIONNALITÉ de la lecture, pas
+// la taille de la section. Re-mesuré avec `mesureDossier()` (`npx vitest run
+// skill-size-ceiling`) APRÈS rédaction définitive, jamais estimé par delta.
+// Avant SKILL-122 : 10535, que le dossier atteignait EXACTEMENT (marge nulle).
+//
+// Re-mesuré le 2026-09-12 (SKILL-122, findings 1, 3 et 8 de la gate) : 25382 →
+// 25579, dans le même commit et sur le même fichier — la valeur ci-dessus est
+// celle du texte définitif, pas du premier jet. Deux corrections de texte,
+// aucun contenu neuf :
+//   - la seconde réécriture de deixis du bullet « Plusieurs escalades »
+//     (`§ ci-dessous` → une référence nommée) cesse de reproduire le littéral
+//     « Une seule contrainte de forme », qui est l'ancre `from` de
+//     `paragrapheD1` dans `escalation-tag-position-coherence.test.js` — une
+//     seconde occurrence PLUS HAUT dans le fichier y ferait démarrer la tranche
+//     « D1 » à la mauvaise ligne. ⛔ Cette réécriture n'est PAS facultative :
+//     le garde-fou de deixis de SKILL-68 D3 scope à la PHRASE (groupe de lignes
+//     d'indentation croissante), et le bullet « Régime `same-repo` » n'en fait
+//     qu'UNE, de son titre jusqu'au point 4 — elle mentionne donc
+//     `<!-- APPEL:escalade -->`, et toute deixis relative qu'elle contient
+//     rougit, y compris celle-ci. Vérifié en la restaurant : rouge ;
+//   - la section de clôture cesse d'annoncer `<CHEMIN_RAPPORT>` comme une
+//     valeur « déjà résolue à l'entrée » — elle ne l'est ni en dosage `light`,
+//     où elle n'existe pas, ni en `deep`, où l'Étape 6.3 l'attribue indexée par
+//     relecteur.
+//
+// Rehaussé le 2026-09-12 (SKILL-128, § Portée 1) : 25579 → 25646, une seule
+// correction de renvoi dans `escalades.md` — `(§ ci-dessus)`, qui pointait
+// dans le vide (l'énumération des trois sources est restée dans le skill,
+// D3 de SKILL-54), devient `(§ « Étape 6.6.5 », hors de ce fichier — son ⛔
+// d'entrée les énumère)`. Aucun contenu neuf, pas de section rapatriée — le
+// renvoi reste sortant (specs/skill-128.md, § Décision). Re-mesuré avec
+// `mesureDossier()` (`npx vitest run skill-size-ceiling`) APRÈS rédaction
+// définitive, jamais estimé par delta.
+//
+// Re-rehaussé le 2026-09-12 (SKILL-128, gate de ce ticket, finding 5) : 25646
+// → 25785. Le renvoi ci-dessus collisionnait avec le titre qui ouvre CE
+// MÊME fichier (`## Étape 6.6.5`, identique) et avec le ⛔ local qui suit —
+// un lecteur cherchant « § « Étape 6.6.5 » » le trouvait sur PLACE, sur la
+// mauvaise source (le ⛔ local n'énumère que la troisième des trois
+// sources). Reformulé en `(§ « Étape 6.6.5 » du skill — pas le titre
+// identique qui ouvre CE fichier : son ⛔ local, juste au-dessus, n'énumère
+// QUE la troisième source ; l'énumération complète des trois vit au niveau
+// du skill)`. Toujours aucun contenu neuf, aucune section rapatriée — le
+// renvoi reste sortant. Re-mesuré avec `mesureDossier()`
+// (`npx vitest run skill-size-ceiling`) APRÈS rédaction définitive, jamais
+// estimé par delta : le dossier atteint EXACTEMENT ce plafond (marge
+// nulle).
+//
+// Re-rehaussé le 2026-09-18 (SKILL-139) : 25785 → 25950, soit +165 octets.
+// `steps/cross-repo.md`, § « Variante cross-repo », montrait un récap en UN
+// SEUL bloc se fermant sur sa question — la forme d'avant D1 de
+// specs/skill-134.md, celle que `recap-bandeau-gate-coherence.test.js`
+// rougirait partout ailleurs. Or l'Étape 4.5 de `commands/sdd-run-ticket.md`
+// fait lire ce fichier EN ENTIER juste avant l'Étape 5 : l'agent cross-repo
+// lisait cet exemple périmé immédiatement avant d'émettre son propre récap, et
+// c'est le seul mode où la gate mord. Le transcrit passe aux deux blocs — une
+// ligne d'en-tête de gate, une ligne de signal `(i) cross-repo — …`, deux
+// lignes vides de séparation ; la question, elle, est CONSERVÉE (D3/D5 de
+// specs/skill-139.md). Aucune section rapatriée, aucun contenu neuf hors de ce
+// transcrit.
+//
+// ⚠️ Ce rehaussement est une DÉCISION DE PORTÉE, pas un geste conventionnel
+// (`rules/maturation.md`, § « Portée conventionnelle », condition 3) — et il
+// contredit le § Portée de specs/skill-139.md, qui annonçait « aucun
+// rehaussement attendu » sur une marge de 903 octets. Ce 903 vient d'un moyen
+// de constat FAUX, cité dans la spec : il sommait
+// `readFileSync(...,'utf8').length`, c'est-à-dire des unités UTF-16, là où
+// `mesureFichier` ci-dessus somme des OCTETS UTF-8. Sur des fichiers pleins
+// d'accents et d'emojis, l'écart valait exactement les 903 « octets » de marge
+// annoncés : la marge réelle était NULLE, comme le disait déjà la ligne
+// ci-dessus. ⛔ Ne re-constate jamais ce plafond avec `.length` — le seul
+// oracle est `npx vitest run skill-size-ceiling`.
+//
+// Re-mesuré avec `mesureDossier()` APRÈS rédaction définitive, jamais estimé
+// par delta : le dossier atteint EXACTEMENT ce plafond (marge nulle).
+//
+// Rehaussé le 2026-09-25 (SKILL-135, D1, P2) : 25950 → 26507.
+// `steps/review-deep.md`, § Étape 6.4.5, gagne le gabarit fermé
+// `Agrégation : R = <R> → U = <U> · correspondance complète` (placé APRÈS les
+// deux contrôles obligatoires, c'est là qu'ils vivent), la même phrase qu'en
+// P1 sur l'enchaînement du correcteur (Étape 6.5) dans le MÊME message et
+// l'exclusion sur STOP d'un des deux contrôles, et `<R>`/`<U>` ajoutés à la
+// section « Substitutions déjà résolues à l'entrée de ce fichier » — ni l'un
+// ni l'autre n'y étaient déclarés avant ce ticket (`grep -n "<R>\|<U>"
+// steps/review-deep.md` ne rendait que la mention littérale de
+// `TOTAL_UNIQUES: <U>`, pas une déclaration de substitution). Re-mesuré avec
+// `mesureDossier()` (`npx vitest run skill-size-ceiling`) APRÈS rédaction
+// définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-09-25 (SKILL-135, reprise findings) : 26507 → 26787.
+// `steps/review-deep.md` gagne l'exception `U = 0` à l'enchaînement du
+// correcteur dans le même message, et la section « Substitutions déjà
+// résolues » corrige son décompte (quatre valeurs, pas deux) et précise que
+// `<U>` est produit par l'agrégateur, pas résolu en amont. Re-mesuré avec
+// `npx vitest run skill-size-ceiling` APRÈS rédaction définitive.
+//
+// ABAISSÉ le 2026-09-26 (SKILL-150, § Portée 4 et 6) : 26787 → 26656. Le
+// transcrit de `steps/cross-repo.md`, § « Variante cross-repo », perd son bloc
+// de gate — en-tête, ligne de signal `(i) cross-repo — …`, question et réponse
+// `[utilisateur] oui` — : un id trouvé seulement dans `$HOME/.claude` est une
+// résolution déterministe, qui n'arme plus la gate (D2 de specs/skill-150.md).
+// Les Étapes 4.5 et 5.7 du même fichier cessent de renvoyer à une
+// « confirmation » que le cross-repo ne rend plus. Même doctrine, marge
+// nulle : re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS rédaction
+// définitive.
+const PLAFOND_STEPS = 26656;
 
 // Octets (LF) de CLAUDE.md — le seul fichier chargé à CHAQUE session de
 // CHAQUE projet, backlog-as-data ou non (contrairement à SKILL_FILE/
@@ -647,7 +1247,16 @@ const PLAFOND_STEPS = 10535;
 // SKILL-109 : 13125 ; après réécriture : 13109, SEIZE octets rendus.
 // `PLAFOND_CLAUDE_MD` ne bouge PAS : la marge, nulle depuis SKILL-100, est
 // désormais de 16 octets.
-const PLAFOND_CLAUDE_MD = 13125;
+//
+// Rehaussé le 2026-09-12 (SKILL-127, D5) : la section « Fichier > 800 lignes
+// à découper avant d'y ajouter » (538 octets) est retirée et remplacée par
+// « Découper un fichier : au jugement, pas à un seuil » (une règle sans
+// aucun seuil chiffré, qui dit plus de choses — la contrainte réelle, le
+// signal, deux interdits opératoires, la réserve, la date de constat — que
+// les 538 octets qu'elle remplace). Avant SKILL-127 : 13109 ; après
+// réécriture : 13589, RE-MESURÉ EXACTEMENT sur le fichier écrit. Marge
+// nulle, même doctrine que SKILL-91/93/94/100/109.
+const PLAFOND_CLAUDE_MD = 13589;
 
 // Somme des octets (LF) de TOUS les rules/*.md, listés par lecture du dossier —
 // même forme que PLAFOND_PROMPTS et PLAFOND_STEPS, et pour la même raison : un
@@ -724,7 +1333,15 @@ const PLAFOND_CLAUDE_MD = 13125;
 // le titre de l'item 5 étant inchangé. Re-mesuré avec l'instrument du dépôt
 // APRÈS rédaction (reformulée findings de revue) — avant SKILL-95 : 9343,
 // que le dossier atteignait EXACTEMENT.
-const PLAFOND_RULES = 9659;
+//
+// Abaissé le 2026-09-26 (SKILL-150, reprise findings) : 9659 → 9657.
+// § « Choix du modèle à la maturation » : le format de `review` ne se décrit
+// plus « je propose → l'utilisateur override » mais « je décide → le bandeau
+// l'affiche » — le signal du dosage a quitté `/mature` (D1 de
+// specs/skill-150.md), et le renvoi à l'Étape 5.5 disait l'inverse de sa
+// cible. Réécrit à octets décroissants, jamais rehaussé. Re-mesuré avec
+// `mesureDossier()` APRÈS rédaction définitive.
+const PLAFOND_RULES = 9657;
 
 // --- La mesure ---------------------------------------------------------------
 //
@@ -732,11 +1349,18 @@ const PLAFOND_RULES = 9659;
 //
 // 1. OCTETS, pas lignes — le coût réel est en tokens, dont l'octet est le proxy
 //    le plus proche ; le nombre de lignes se truque en reformatant.
-// 2. Contenu NORMALISÉ CRLF → LF avant mesure. `commands/sdd-run-ticket.md` est
-//    `i/lf w/crlf` dans ce dépôt (`core.autocrlf=true`) : mesuré brut, il pèse
-//    dans le working tree UN OCTET DE PLUS PAR LIGNE que dans l'index. Le verrou
-//    `.gitattributes` posé par SKILL-25 (`prompts/*.md text eol=lf`) ne protège
-//    que l'AUTRE moitié — son propre commentaire le dit.
+// 2. Contenu NORMALISÉ CRLF → LF avant mesure. Avant SKILL-136,
+//    `commands/sdd-run-ticket.md` était `i/lf w/crlf` dans ce dépôt
+//    (`core.autocrlf=true`, `commands/*.md` non couvert) : mesuré brut, il
+//    pesait dans le working tree UN OCTET DE PLUS PAR LIGNE que dans l'index.
+//    Le verrou universel de SKILL-136 (`.gitattributes`, `* text=auto eol=lf`)
+//    couvre désormais `commands/*.md` pour tout checkout FUTUR — mais ne
+//    réécrit AUCUN arbre existant (specs/skill-136.md, § « Ce que l'attribut
+//    fait, et ce qu'il ne fait PAS ») : un checkout antérieur au ticket, non
+//    encore réparé, peut donc encore mesurer `i/lf w/crlf` ici. La
+//    normalisation reste due pour cette raison, indépendamment de l'état de
+//    fin de ligne de la machine qui mesure — c'est tout l'objet de la
+//    décision 2.
 //    ⛔ Ce delta n'est PAS une constante : il vaut le nombre de lignes du
 //    fichier, donc il bouge à chaque commit qui en ajoute ou en retire (1 306
 //    octets au commit de SKILL-27 ; 1 353 avant sa compression, à 1 353 lignes).
@@ -769,21 +1393,15 @@ function mesureFichier(rel) {
  * est donc inchangée à l'octet), et le jour où l'un gagne un sous-dossier, il
  * est couvert sans action — c'est la doctrine « couvert sans action » que leurs
  * propres commentaires réclament.
+ *
+ * Le parcours lui-même est PARTAGÉ (`helpers/md-recursifs.js`, promu par
+ * SKILL-149) : ne pas le recoder ici — seul le retrait du préfixe `dir/` est
+ * propre à ce fichier.
  */
 function listeMdRecursive(dir) {
-  const abs = path.join(REPO_ROOT, dir);
-  const out = [];
-  const walk = (absDir, prefix) => {
-    for (const entry of fs.readdirSync(absDir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0
-    )) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(path.join(absDir, entry.name), rel);
-      else if (entry.name.endsWith('.md')) out.push(rel);
-    }
-  };
-  walk(abs, '');
-  return out.sort();
+  return mdRecursifs(REPO_ROOT, dir)
+    .map((rel) => rel.slice(dir.length + 1))
+    .sort();
 }
 
 /**

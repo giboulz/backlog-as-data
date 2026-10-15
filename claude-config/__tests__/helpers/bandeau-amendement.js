@@ -24,7 +24,25 @@
 // nommant un ID précis : un bandeau posé par un AUTRE ticket sur une autre
 // section du même fichier doit être reconnu comme bandeau tout autant, même
 // s'il ne nomme pas l'ID qu'on cherche.
-export const AMORCE_BANDEAU = /^\s*⚠️\s*\*\*Amendée par \[\[/;
+//
+// ⚠️ Le MARQUEUR DE LISTE est optionnel, et ce n'est pas une commodité (élargi
+// par SKILL-123). Un bandeau posé EN TÊTE d'une puce n'a pas d'autre forme
+// possible : Markdown ne permet pas de le détacher en paragraphe propre tout en
+// le gardant premier. `-\n\n  ⚠️ …` ne marche pas — CommonMark sort le contenu
+// de la liste dès qu'un item commence par une ligne blanche suivie de contenu
+// (« a list item can begin with at most one blank line »). Le bandeau doit donc
+// PORTER le marqueur, ou renoncer à la tête de puce. Sans cet élargissement, un
+// bandeau `- ⚠️ **Amendée par [[…]]**` ou `2. ⚠️ **Amendée par [[…]]**` n'était
+// pas reconnu, et l'appelant qui RETIRE les bandeaux avant de compter le corps
+// (pour qu'un bandeau ne se compte pas comme sa propre preuve, cf.
+// `portesLeBandeauDe` ci-dessous) le laissait passer pour du corps — il aurait
+// lu le texte de l'amendement comme l'arbitrage d'origine.
+//
+// ⛔ L'élargissement est strictement ADDITIF : aucune forme reconnue avant ne
+// cesse de l'être. La convention de `specs/skill-106.md` § D1 est inchangée —
+// le bandeau reste un PARAGRAPHE séparé par des lignes vides, jamais un
+// blockquote `>` ; c'est la seule chose que ce motif décide.
+export const AMORCE_BANDEAU = /^\s*(?:[-*+]|\d+[.)])?\s*⚠️\s*\*\*Amendée par \[\[/;
 
 /** Le texte littéral d'un bandeau nommant `id` (ex. "Amendée par [[SKILL-106]]"). */
 export function texteBandeau(id) {

@@ -219,7 +219,10 @@ if [ -f "$TOOL" ]; then
   # « [backlog:hook] ship : rien à faire » ne matche pas (event en minuscules).
   PATHS=""
   for id in $(printf '%s\n' "$OUT" | sed -n 's/^\[backlog:hook\] \([A-Z][A-Z0-9]*\(-[A-Za-z0-9]\{1,\}\)\{1,\}\) : .*/\1/p'); do
-    PATHS="$PATHS specs/$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]').md"
+    # Chemin RÉEL de la spec, lu dans backlog.json (régénéré par le hook) : jamais
+    # recalculé depuis l'id (specs en sous-dossiers, noms suffixés).
+    F="$(node -e "const t=require('./backlog.json').tickets.find((x)=>x.id===process.argv[1]);if(t)console.log(t.file)" "$id")"
+    if [ -n "$F" ]; then PATHS="$PATHS $F"; else printf '[backlog] ⚠️ %s : aucune entrée dans backlog.json — spec non commitée\n' "$id"; fi
   done
   if [ -n "$PATHS" ]; then
     PATHS="backlog.json $PATHS"
@@ -229,6 +232,10 @@ if [ -f "$TOOL" ]; then
     # voisine y aurait stagé. `--only` se limite aux chemins nommés.
     git diff --cached --quiet -- $PATHS \
       || git commit -q --only -m "chore(backlog): ship" -- $PATHS
+    # `ship` a réécrit les fichiers AVANT le commit : un `add` ou `commit` en échec
+    # les laisse modifiés. On le dit au lieu de finir en silence.
+    SALE=$(git --no-optional-locks status --porcelain -- $PATHS)
+    [ -z "$SALE" ] || printf 'SHIP NON COMMITE — les transitions ne sont PAS commitées :\n%s\n' "$SALE"
   fi
 fi
 ```

@@ -212,14 +212,22 @@ export function sectionEntre(raw, from, to, fichier) {
 // ⚠️ Le split est `/\r?\n/`, TOLÉRANT au CRLF, pas `'\n'` nu — c'est LA
 // divergence mesurée entre les six copies avant promotion (specs/skill-43.md,
 // § Amendement) : cinq appelants lisent leur fichier BRUT
-// (`fs.readFileSync(…, 'utf8')`, sans normalisation), et sur ce dépôt
-// `core.autocrlf=true` avec `commands/*.md` absent de `.gitattributes` — leur
-// entrée PEUT porter des `\r`. Un seul appelant (L1/SKILL-27) normalise déjà
-// CRLF → LF en amont (`readNorm`) avant d'appeler ce helper ; pour lui, ce
-// split tolérant est un no-op prouvé (une entrée déjà normalisée ne contient
-// plus de `\r`, les deux splits rendent le même tableau), jamais une
-// régression. NE PAS « simplifier » en `split('\n')` au prétexte qu'un
-// appelant normalise déjà : ce serait casser silencieusement les cinq autres.
+// (`fs.readFileSync(…, 'utf8')`, sans normalisation). Depuis SKILL-136,
+// `commands/*.md` est couvert par le verrou universel `* text=auto eol=lf`
+// de `.gitattributes` — mais ce verrou ne réécrit AUCUN arbre existant
+// (specs/skill-136.md, § « Ce que l'attribut fait, et ce qu'il ne fait
+// PAS » : seuls les checkouts FUTURS en bénéficient). Le checkout live
+// `~/.claude` et les worktrees antérieurs au ticket restent CRLF
+// (`core.autocrlf=true`) jusqu'à une réparation locale explicite
+// (specs/skill-136.md, § Hors-scope) : sur eux, l'entrée de ces cinq
+// appelants PEUT donc encore porter des `\r`. Un seul appelant (L1/SKILL-27)
+// normalise déjà CRLF → LF en amont (`readNorm`) avant d'appeler ce helper ;
+// pour lui, ce split tolérant est un no-op prouvé (une entrée déjà
+// normalisée ne contient plus de `\r`, les deux splits rendent le même
+// tableau), jamais une régression. NE PAS « simplifier » en `split('\n')` au
+// prétexte que le verrou couvre désormais `commands/*.md` : la précaution
+// reste due tant qu'un arbre CRLF antérieur au ticket peut être lu, et ce
+// serait casser silencieusement les cinq autres appelants dessus.
 export function extractSection(raw, headingRe) {
   const lines = raw.split(/\r?\n/);
   let start = -1;

@@ -1,7 +1,7 @@
 ---
 name: sdd-impl-high
 description: Implémenteur SDD (spec→tests→code→vérif→commit) au palier de reasoning « high ». Généré ; invoqué par /sdd-run-ticket via subagent_type.
-tools: Read, Grep, Glob, Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, TodoWrite, Skill, ToolSearch
+tools: Read, Grep, Glob, Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, TodoWrite, Skill, ToolSearch, EnterWorktree
 effort: high
 ---
 

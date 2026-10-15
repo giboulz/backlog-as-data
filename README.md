@@ -24,8 +24,10 @@ backlog is git data — not a document.**
 > made for reading, live in [`reading/`](reading/) and are labelled as the copies
 > they are.
 >
-> **Snapshot taken 2026-09-05.** The system it is extracted from keeps moving;
-> this repo is refreshed by hand, in batches, not on every commit.
+> **Snapshot taken 2026-10-15.** The system it is extracted from keeps moving;
+> this repo is refreshed by hand, in batches, not on every commit —
+> [`MIRROR.json`](MIRROR.json) says exactly how far behind it is
+> ([how to check](#how-to-tell-whether-this-mirror-is-current)).
 >
 > **New here?** Go to [Start here](#start-here-three-routes-in).
 
@@ -466,7 +468,7 @@ orchestrator's read:
 
 | Case | Challengers | Lenses | Trigger |
 |---|---|---|---|
-| 0 | none | — | a batch of 1–2, with no case-2 signal |
+| 0 | none | — | a batch of 1–2, with no case-2 signal — **forbidden** when an escalation being arbitrated sits ≥ 2 hops deep: raised to case 1 |
 | 1 | 1 | architecture + skeptic, combined | a batch of 3–5, no case-2 signal |
 | 2 | 2 | architecture · skeptic, separately | **any** of: several sub-systems · a schema or data-model change · a gate or external dependency · code previously removed being resurrected |
 | 3 | 3 | architecture · skeptic · **slicing/sequencing** | a batch of ≥ 6 |
@@ -501,7 +503,8 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
              not what the tool found
 
   3 arbitr.  one escalation at a time, three blocks in a fixed order, and it
-             WAITS for you. This is the one blocking point of the skill
+             WAITS for you. Arbitration is one of the skill's few genuine
+             waits; it has no default answer
 
   4 gate     closing engraves a marker in a spec, so it is gated. An E1 caused
              by a false clause needs its diagnosis line first — a number 1-7, or
@@ -525,13 +528,17 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
              the seven checks, re-read from their file rather than from memory
 
   5.5 chall. N fresh challengers, dosed on the batch size, reading only the spec
-             files just written. Their arbitration is written into the spec
+             files just written. Their objections come back sorted in three
+             tiers: "to decide" (WAITS for you, no default), "to look at", and
+             the rest, applied. The arbitration is written into the spec, and
+             each challenger spawn is recorded by `review-log/challenges.mjs`,
+             so the dosage can be audited afterwards instead of asked up front
 
   6 triplet  `backlog mature <ID> --model … --effort … --review … --date …`,
              one call per ticket, the date passed explicitly because the CLI
              never invents one. Before the call, the scope just written is re-read
-             against the doc-only test, and `review none` is PROPOSED in the recap
-             when it holds — three cumulative conditions, the sharp one being that
+             against the doc-only test, and `review none` is DECIDED — shown on
+             the banner, not asked — when it holds — three cumulative conditions, the sharp one being that
              no file in the scope is read as INSTRUCTIONS by an agent executing
              it. Markdown that is a repo's executable deliverable is not
              documentation: in `claude-config`, `commands/**` and `rules/**`
@@ -543,17 +550,27 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
              really decided. `parked`/`wont` stop: they are a commitment, not a
              pipeline stage, and un-parking comes first
 
-  recap      ⚠️ displayed BEFORE the first mutation, not after. It enumerates the
-             five side effects the rest will produce, and steps 4, 5.5 and 6
-             mutate nothing until it is approved. It is written last in the
-             skill file only because the batch has to be known to fill it in —
-             a recap shown afterwards protects nothing, and answering "no" to it
-             would no longer cancel anything
+  recap      ⚠️ displayed BEFORE the first mutation, not after, and split in two.
+             A BANNER enumerates the six side effects the rest will produce
+             (the sixth: the challenger measurement record) and the decisions
+             taken — it is not a question, and the skill carries on in the same
+             turn. A GATE is rendered only on a real signal: the target repo
+             could not be resolved unambiguously. Then steps 4, 5, 5.5 and 6
+             mutate nothing until you answer "yes", and there is no default
 ```
 
-The shape worth noticing: **one blocking point (arbitration) and one barrier
-(the recap)**, and everything else runs without asking. Compare that with the
-back half, where the human's touchpoints are also decisions and never mechanics.
+The shape worth noticing: **the skill stops only where a human decision is
+genuinely missing** — an escalation to arbitrate, a challenge objection marked
+"to decide", a repo it cannot resolve. It used to carry a standing barrier (the
+recap, approved every time, reviewer counts included); it was demoted to a
+banner when the user said plainly they did not want to validate that level of
+detail — they wanted to *see afterwards* how many reviewers were spawned, and
+adjust. That is a decision about who decides, not about how many reviewers. Every stopping point of the SDD skills is now
+inventoried and classified in
+[`tools/sdd/points-d-arret.json`](claude-config/tools/sdd/points-d-arret.json),
+and a coherence test fails if a skill grows a stop the registry does not name.
+Compare that with the back half, where the human's touchpoints are also
+decisions and never mechanics.
 
 ### Lifecycle hooks tied to the git flow
 
@@ -563,7 +580,7 @@ hand**. Three workflow commands each fire a hook:
 | Command | Hook | Transition |
 |---|---|---|
 | `/sdd-run-ticket X` (launch an implementer) | `hook start X` | `todo → wip`, for that id only |
-| `/send` (rebase + fast-forward into main) | `hook merge` | every `wip` whose `feat(ID):`/`fix(ID):` commit is **actually on the integration branch** → `merged` |
+| `/send` (rebase + fast-forward into main; a conflict confined to the generated backlog files is regenerated by `tools/rebase/regen-generated.mjs`, and a fast-forward refused only because main moved is re-rebased, up to 5 times) | `hook merge` | every `wip` whose `feat(ID):`/`fix(ID):` commit is **actually on the integration branch** → `merged` |
 | `/deploy` (verify + push to prod) | `hook ship` | every `merged` → `shipped` (a deploy pushes all of main) |
 
 Design decisions that took incidents to learn:
@@ -652,15 +669,22 @@ back → integration. The gate design is the part I have not seen elsewhere:
   removing it — **a path never taken degrades without a witness**, the same
   argument that forbids copying a manual into a spawn prompt. So there is one
   mode and no fallback.
-- **Findings have exactly two exits: fixed, or escalated with justification.**
+- **Findings have closed exits: fixed, escalated, or shown to be false.**
   The corrector triages every finding into fix, or one of three closed
   escapes — E1 (fix requires changing the spec), E2 (pre-existing debt → open a
-  ticket via the CLI), E3 (fix breaks an existing green test). No silent
-  dismissal: "not a big deal" is not a disposition. E2 has its own trap,
+  ticket via the CLI), E3 (fix breaks an existing green test) — or `écarté`:
+  the finding is *false*, and the justification must cite evidence (a
+  `file:line`, or a command and its output). `écarté` is deliberately not
+  numbered, because it is not an escalation, and it is never "true but minor".
+  No silent dismissal: "not a big deal" is not a disposition. E2 has its own trap,
   documented after a real miss: pre-existing-ness is tested on *"would the
   defect exist if my ticket had never shipped?"*, never on *"is the file inside
   my diff?"* — stale docs about your new flag are in scope even though the doc
   file is old.
+- **Every finding carries a severity — `bloquant` or `mineur` — and severity
+  authorises nothing.** It describes the consequence; it never licenses a
+  disposition. A minor finding is still fixed or escalated like any other, and
+  the aggregator copies severities verbatim rather than arbitrating them.
 - **Reviewers report findings-only, no praise.** A report that says "everything
   else conforms" manufactures false confidence — it once accompanied a report
   that declared conformant the very decisions it was missing a defect in. And
@@ -746,7 +770,15 @@ arbitration possible, and making the call itself; and the information must
 defect the corrector *could* have fixed is a finding the gate missed, and
 manufacturing an escalation to house it is the exact inverse of this mechanism.
 
-So the orchestrator writes it down, in the ticket's own spec file:
+So the orchestrator composes it, and it is written down in the ticket's own spec
+file. Who does the writing depends on where the spec lives. In the cross-repo
+case the orchestrator appends and commits it itself. In the same-repo case the
+spec sits in the implementer's worktree, which the harness refuses to let the
+orchestrator write into — so the orchestrator composes the entry into a file
+outside any repo, and a pinned sub-agent (`sdd-escalade`) re-anchors on that
+worktree, appends the file **verbatim** and commits. It writes nothing of its
+own and arbitrates nothing; it is a copier. Either way the orchestrator checks
+the result with `git log`. The entry follows the same rules in both cases:
 
 - **In the body, never the frontmatter.** The frontmatter is mutated exclusively
   by the CLI; an escalation is prose. It gets appended under a single
@@ -756,7 +788,7 @@ So the orchestrator writes it down, in the ticket's own spec file:
   decoration: a `backlog escalations` verb scans every spec in the project and
   lists the open ones. The system does not leave that recognition to inference —
   the repo that *produces* escalations guarantees the shape the reader expects.
-- **A separate commit** — `docs(TICKET-ID): escalation E1`, never folded into the
+- **A separate commit** — `docs(TICKET-ID): escalade E1`, never folded into the
   code commit that went through the gate. What was not reviewed stays visible as
   not-reviewed.
 - **The orchestrator does not arbitrate; it makes arbitration possible.** The
@@ -790,14 +822,15 @@ the arbitration lands where the work is.
 Mapping the whole pipeline by *who performs each step* reveals the system's
 quiet design rule. Every step is one of three kinds:
 
-- **Deterministic scripts** — the preflight resolver (`resolve`/`locate`), the
-  lifecycle hooks, git operations, coherence tests. They emit JSON or exit
+- **Deterministic scripts** — the preflight resolver (`resolve`), the gate
+  recorder (`gate.mjs`: it records facts about the gate — tree state, SHA,
+  where the ticket's commit sits — and decides nothing; an unfavourable fact
+  still exits 0, with the field that says so), the lifecycle hooks, git operations, coherence tests. They emit JSON or exit
   codes; they are the only producers of **evidence** (the commit SHA, the
   `git status` proofs, the backlog statuses). *Attestation is always produced
   by a script, never by the entity it controls.*
 - **LLM judgment (orchestrator)** — scope arbitration, spec writing,
-  dependency confirmation, writing the review register, writing escalations
-  into the spec. Things that genuinely require judgment, kept in conversation.
+  dependency confirmation, writing the review register, composing escalations. Things that genuinely require judgment, kept in conversation.
 - **LLM generation (sub-agents)** — the implementer, the reviewers, the
   aggregator, the corrector that applies the findings, and the challengers that
   read a matured spec before any of them exist. The generative work, behind
@@ -809,7 +842,9 @@ quiet design rule. Every step is one of three kinds:
   Note what the five have in common: **every one of them arrives without the
   conversation that produced its input.** That is not a coincidence of five
   designs, it is the same design applied five times — and it is the single most
-  transplantable thing in this repository.
+  transplantable thing in this repository. A sixth sub-agent arrived since, the
+  escalation writer above, and it follows the same rule — variables and a file,
+  never the conversation — but it is a copier, not a generator.
 
 The design trajectory follows from incidents: **every time a mechanical step
 lived as prose instructions executed by the LLM, it eventually failed** — a
@@ -832,12 +867,19 @@ arguments; what can be *observed* — token counts, the run's rank in the sessio
 the writer reads from the transcript, and the orchestrator is not allowed to
 declare it.
 
-One quantity refused to be read that way, and it is the one that matters most
-here: **the transcript carries no `cache_read` for sub-agents**, which is exactly
-the dominant term of a cycle's cost. So there is a small local OTLP collector
-listening on loopback for the harness's own token-usage telemetry, writing one
-snapshot per session. It exists for a single missing number — and the split holds
-even there: it *observes*, it never lets anything declare. Two consequences fell out of that. The command has to be run by the
+For a while one quantity seemed to refuse that treatment: the sub-agents'
+`cache_read`, the dominant term of a cycle's cost, which the session transcript
+does not carry. A local OTLP collector was built to catch it from the harness's
+own telemetry. It has since been **taken down**, and the reason is worth more
+than the collector was: the premise was wrong. Each sub-agent writes its own
+transcript (`<session>/subagents/agent-*.jsonl`), which does carry
+`cache_read_input_tokens` and goes back two months further than the telemetry
+ever did. It can also be read retrospectively, so the "this data can only be
+collected going forward" argument fell with it. The collector had no consumer,
+and its only automatic caller was a health check that had turned into routine
+noise. The one capability actually lost is named in the ticket that removed it:
+the harness's background spending outside user turns, about 5 % of tokens.
+Two consequences of the observe-don't-declare split remain. The command has to be run by the
 orchestrator from its own shell, because a sub-agent running it would measure
 **its own** transcript — a different quantity, silently. And a finding's fix SHA
 is recorded before integration rebases it, so the writer itself checks whether
@@ -862,8 +904,8 @@ zeroes is indistinguishable, later, from a review that ran and found nothing.
 
 ## The skill became a program, and it has a size budget
 
-The orchestration skill is a little over 100 KB of markdown — its ceiling stands
-at 108,398 bytes as of this snapshot. At that size it is no longer prose with a
+The orchestration skill is close to 118 KB of markdown — its ceiling stands
+at 117,618 bytes as of this snapshot. At that size it is no longer prose with a
 few commands in it — it is a program, and it acquired the two things programs
 need: modules, and a budget.
 
@@ -909,13 +951,13 @@ where the intent lives:
 - There are **five** ceilings, and the last two are singled out by their reader
   rather than by their size. The global `CLAUDE.md` (13,589 bytes) is loaded by
   the harness on **every** session of **every** project and injected into every
-  sub-agent spawned; `rules/` (9,659) holds the path-scoped rules, the maturation
+  sub-agent spawned; `rules/` (9,657) holds the path-scoped rules, the maturation
   method among them. The first three cost something only inside a cycle. These
   two cost something always, which is why the method was moved *out* of
   `CLAUDE.md` into `rules/` and left only its seven titles behind.
 
-The five, as of this snapshot: skill 108,398 · `prompts/` 84,623 · `steps/`
-25,785 · `CLAUDE.md` 13,589 · `rules/` 9,659. They are in
+The five, as of this snapshot: skill 117,618 · `prompts/` 88,251 · `steps/`
+26,656 · `CLAUDE.md` 13,589 · `rules/` 9,657. They are in
 [`claude-config/__tests__/skill-size-ceiling-coherence.test.js`](claude-config/__tests__/skill-size-ceiling-coherence.test.js),
 where each one carries, in a comment, the dated reason it was last raised.
 
@@ -1012,11 +1054,14 @@ agent      /mature PARSE-07 …          (the batch is the unit, not the ticket)
              arbitration is written into the spec, not left in the session
   triplet    backlog mature PARSE-07 --model sonnet --effort medium \
                --review light --date 2026-07-22          # status: todo
-             (the agent asks you for the review dosage rather than
-             choosing in your place)
+             (the review dosage is decided and shown on the banner, not
+             asked — request another one before invoking if you want it)
            …maturation committed and integrated into main: the implementer's
            worktree forks from main, so an unmerged maturation is invisible
-           to it — a preflight guard blocks the launch until it is there
+           to it — a preflight guard blocks the launch until it is there.
+           `/sdd-run-lot PARSE-07 …` does this whole sentence in one pass —
+           /mature, the maturation commit onto main, then /sdd-run-ticket
+           per ticket (see below)
 agent      /sdd-run-ticket PARSE-07
   hook       start → wip  (committed on main, scoped to this ticket's files)
   subagent   implementer sub-agent spawned in an isolated worktree forked
@@ -1040,11 +1085,12 @@ agent      /sdd-run-ticket PARSE-07
              then spawns a FRESH CORRECTOR on the implementer's worktree
              with the raw findings, verbatim. Same model and effort, no
              `isolation` (the worktree already holds the reviewed commit).
-             It triages E1/E2/E3 and fixes; the orchestrator never touches
+             It triages E1/E2/E3/écarté and fixes; the orchestrator never touches
              the code. It closes by verifying the fix commits exist and
              publishing the register
   residue    any E1/E3 escalation is APPENDED to the ticket's spec in its
-             own `docs(PARSE-07): escalation` commit, tag-prefixed so the
+             own `docs(PARSE-07): escalade E1` commit (by the pinned
+             escalation writer when the spec is in the worktree), tag-prefixed so the
              CLI can list it later — arbitration outlives the session.
              A per-cycle measurement file is written outside the repo
 agent      /send   (run by the orchestrator from the implementer's worktree)
@@ -1055,11 +1101,12 @@ agent      /deploy
 ```
 
 The human's three touchpoints are all decisions, never mechanics: agreeing on
-the need, choosing to mature-and-run (with the review dosage), and deciding to
-deploy. Everything between two touchpoints is the agent's. A cycle can leave one
-decision *behind* it — an escalation — but that one is deliberately not a
-touchpoint: it does not block the cycle, it waits in the spec until someone runs
-the verb that lists it.
+the need, choosing to mature-and-run, and deciding to deploy. Between them the
+agent stops only where a decision is genuinely missing — an escalation to
+arbitrate, a challenge objection marked "to decide", a repo it cannot resolve.
+Everything else is the agent's. A cycle can leave one decision *behind* it — an
+escalation — but that one is deliberately not a touchpoint: it does not block
+the cycle, it waits in the spec until someone runs the verb that lists it.
 
 The implementer also has standing orders worth stealing: never touch the
 backlog artifacts (`wip`/`merged`/`shipped` come from hooks keyed on its commit
@@ -1067,6 +1114,68 @@ scope), never invoke integration/deploy commands itself, verify its isolated
 worktree before writing (shell `cd` and file-tool sandboxes can disagree), and
 rebase onto live `main` first (worktrees fork from the session's start
 commit).
+
+### A batch in one pass: `/sdd-run-lot`
+
+"Mature these, send the maturation, then run each ticket" was a sequence typed
+by hand, every time. [`/sdd-run-lot <ID...>`](claude-config/commands/sdd-run-lot.md)
+runs it in one pass, **strictly sequentially**, in the order given. Parallelism
+stays out on purpose: the orchestrator is the one thing that does not
+parallelise, and real parallelism is one session per ticket, opened by hand.
+
+- **Each link is invoked through the `Skill` tool, never replayed from memory.**
+  That reloads the *current* text of a skill which an earlier cycle of the same
+  pass may just have modified in the live checkout, and it runs every step of
+  it. The cost is accepted and written down: each invocation re-injects the
+  skill's text, which brings compaction closer.
+- **Step 0** resolves every id through the same preflight as everything else and
+  stops on any of these: an unknown id, an ambiguous repo, a batch spanning two
+  repos.
+- **Step 1** runs `/mature` on what needs it: `maturing` tickets, and `todo`
+  tickets carrying an open escalation.
+- **Step 2** commits the maturation itself (`docs(<IDS>): maturation`) and
+  brings it onto `main`.
+- **Step 2.5** checks the batch's `blockedBy` **once**, before the first cycle.
+  It reports reverse order, undelivered blockers and unknown blockers, and asks
+  one question. The answer then stands for `/sdd-run-ticket`'s identical
+  question later.
+- **Step 3**, per ticket:
+  - re-read the ticket's status;
+  - check for compaction (a compaction summary is an anomaly, and the pass
+    stops);
+  - snapshot the open escalations;
+  - invoke `/sdd-run-ticket`;
+  - require `merged` or `shipped` afterwards.
+- **The pass crosses no stop.** An anomaly, or a new escalation on the ticket
+  just run, halts the rest of the batch. An escalation still does not block
+  its own cycle; it does stop the pass from carrying on as if nothing happened.
+  The pass then prints a recap and a resume line, `/sdd-run-lot <remaining
+  ids>`. Re-running it in a fresh conversation is safe, because everything is
+  recomputed from git.
+
+### Steering above the tickets: `/suivi`
+
+Implementation conversations stay small, three to five tickets. Something has to
+look at the whole batch from above: which lanes can run in parallel, which must
+be sequential, what is running, what is blocked.
+[`/suivi`](claude-config/commands/suivi.md) is the skill for that **meta**
+conversation, the one that does not code. It keeps a persistent **wave plan** and
+renders it as a local HTML page through a fixed template
+([`tools/suivi/`](claude-config/tools/suivi/)). It never prints the plan in the
+thread: one status line, and a `file:///` link.
+
+**The invariant that governs the rest: the plan is written once, the state is
+derived on every call.** The plan file stores no ticket status; done / running /
+to do is recomputed from the `main` checkout every time. A plan that stored state
+would be lying by the next morning. Only what cannot be derived lives in the plan:
+the disjointness of files between lanes, the cut into waves, the human steps.
+That judgment enters only through three writing gestures — `init`, `--replan`,
+and the absorption of newly appeared tickets. None of them waits for an "ok"; the
+user validates by reading the page. The safety net is the previous version kept
+beside the plan, and `--annuler` to restore it. `--fermer` files a finished plan
+away and optionally records a verdict on the bet it was serving. Each lane on the
+page carries a copyable `/sdd-run-lot` command, which is where the two skills
+meet. `/suivi` **never mutates the backlog**.
 
 ## What's in this repo
 
@@ -1077,22 +1186,25 @@ maps to a place you would create rather than to a chapter of this README.
 
 | Path | What |
 |---|---|
-| [`commands/`](claude-config/commands/) | The twelve skills. `sdd-run-ticket` (orchestration: preflight, launch, review gate, register, integration), `mature` (spec writing, escalation arbitration, challengers, triplet), `send` (integration), `deploy`, `backlog` (conversational wrapper over the CLI verbs), `reflect` (the miner), `improve-skill`, `worktree-clean`, `sync`, `sync-all`, plus two small ones outside the SDD loop |
-| [`prompts/`](claude-config/prompts/) | The **sub-agents'** manuals, which they read themselves: implementer (same-repo and cross-repo), reviewer, aggregator |
-| [`steps/`](claude-config/steps/) | Sections of the orchestration skill read **conditionally** by the orchestrator: the cross-repo branch, the `deep` aggregation body |
+| [`commands/`](claude-config/commands/) | The fourteen skills. `sdd-run-ticket` (orchestration: preflight, launch, review gate, register, integration), `mature` (spec writing, escalation arbitration, challengers, triplet), `send` (integration), `deploy`, `backlog` (conversational wrapper over the CLI verbs), `reflect` (the miner), `improve-skill`, `worktree-clean`, `sync`, `sync-all`, `sdd-run-lot` (a batch in one pass: mature → main → run each ticket), `suivi` (the wave plan, rendered as a local page), plus two small ones outside the SDD loop |
+| [`prompts/`](claude-config/prompts/) | The **sub-agents'** manuals, which they read themselves: implementer (same-repo and cross-repo), reviewer, aggregator, escalation writer |
+| [`steps/`](claude-config/steps/) | Sections of the orchestration skill read **conditionally** by the orchestrator: the cross-repo branch, the `deep` aggregation body, the escalation step (read only when an E1/E3 exists) |
 | [`rules/maturation.md`](claude-config/rules/maturation.md) | The seven checks, the escalation-closure diagnosis, the conventional-scope rule, the model scale. Path-scoped, so it loads when a spec is opened |
-| [`agents/`](claude-config/agents/) | The six agent definitions. Five implementer tiers plus the pinned reviewer — **this is what makes `effort` mechanical** rather than a word in a prompt |
+| [`agents/`](claude-config/agents/) | The seven agent definitions. Five implementer tiers plus the pinned reviewer and the pinned escalation writer — **this is what makes `effort` mechanical** rather than a word in a prompt |
 | [`CLAUDE.md`](claude-config/CLAUDE.md) | The doctrine the harness loads on every session of every project |
 | [`claude-md-template.md`](claude-config/claude-md-template.md) | The per-project `CLAUDE.md` template |
 | [`tools/sdd/preflight.mjs`](claude-config/tools/sdd/preflight.mjs) | Deterministic preflight resolver (ticket lookup, mode, worktree derivation, guards) |
+| [`tools/sdd/gate.mjs`](claude-config/tools/sdd/gate.mjs) | Records the review gate's facts (tree state, SHA, where the ticket's commit sits); decides nothing |
+| [`tools/sdd/points-d-arret.json`](claude-config/tools/sdd/points-d-arret.json) | The classified inventory of every stopping point in the SDD skills, kept honest by a coherence test |
+| [`tools/rebase/regen-generated.mjs`](claude-config/tools/rebase/regen-generated.mjs) | Resolves a rebase conflict confined to the generated backlog files by regenerating them; anything else still stops |
+| [`tools/suivi/`](claude-config/tools/suivi/) | The `/suivi` renderer: fixed page template, global index |
 | [`tools/agent-defs/generate.mjs`](claude-config/tools/agent-defs/generate.mjs) | Generates the agent definitions above; a coherence test asserts disk ↔ generator |
-| [`tools/review-log/`](claude-config/tools/review-log/) | The per-cycle measurement writer, and the baseline reader that mined existing transcripts |
-| [`tools/sdd-telemetry/`](claude-config/tools/sdd-telemetry/) | A local OTLP collector for the one quantity no transcript carries: the sub-agents' `cache_read` |
+| [`tools/review-log/`](claude-config/tools/review-log/) | The per-cycle measurement writer, the baseline reader that mined existing transcripts, the challenger-dosage record of `/mature` (`challenges.mjs`), and a detector of turns that ended on an announced-but-not-performed action (`turn-yield.mjs`) |
 | [`tools/sdd-push/`](claude-config/tools/sdd-push/) | Pushes the measurements to an external consumer |
 | [`memory/`](claude-config/memory/) | The durable-memory index and the candidate tier's README — the capture half of the retro loop |
-| [`__tests__/`](claude-config/__tests__/) | **35 coherence tests**, 3 helpers, 48 fixtures. The size ceilings, the agent-def coherence, the spawn shapes, the escalation wiring. Every "asserted by a test" claim in this README points here |
+| [`__tests__/`](claude-config/__tests__/) | **55 coherence tests**, 6 helpers, 50 fixtures. The size ceilings, the agent-def coherence, the spawn shapes, the escalation wiring. Every "asserted by a test" claim in this README points here |
 | [`package.json`](claude-config/package.json) | `npm test` — vitest, nothing else |
-| [`.gitattributes`](claude-config/.gitattributes) | Worth reading on its own: every entry is a CRLF incident with its date |
+| [`.gitattributes`](claude-config/.gitattributes) | Worth reading on its own: every entry was a CRLF incident with its date, until the last one — a universal `* text=auto eol=lf` lock that replaced adding one path per incident |
 
 ### [`backlog-cli/`](backlog-cli/) — the CLI's own repository
 
@@ -1116,7 +1228,7 @@ synthetic pair this README walks through — a curated entry point, not the
 archive.
 
 The archive itself is now published too, at
-[`claude-config/specs/`](claude-config/specs/): 135 ticket specs, the generated
+[`claude-config/specs/`](claude-config/specs/): 173 ticket specs, the generated
 `backlog.md` view beside them. It was held back at first as one person's pile of
 decisions, which it is. It is here because the guards need it — a third of the
 coherence tests assert that a skill and the ticket which introduced one of its
@@ -1272,7 +1384,7 @@ reader recognizes. Different mechanisms, one discipline: a system that reports
 states must never be able to say something it did not observe.
 
 One of these hardened into a general rule for every sub-agent, and it is
-reproduced in all four manuals: **a tool call refused by the harness (a
+reproduced in all five manuals: **a tool call refused by the harness (a
 permission, a hook, a classifier) is a stop, not an obstacle.** It is carefully
 distinguished from an *error* — a wrong path, a missing argument, an unfound
 `old_string` — which should be fixed and replayed. What is refused is the
@@ -1431,8 +1543,8 @@ you        /reflect            (a deliberate gesture — see below)
              home. Dated n=1 artifacts may be purged, but only on explicit
              approval: never a silent purge
 
-  recap      the same barrier as `/mature`: displayed before the first
-             mutation, enumerating what the rest will write
+  recap      displayed before the first mutation, enumerating what the rest
+             will write, and approved case by case
 ```
 
 Firing the miner is still a manual gesture, and that is the deliberate part.
@@ -1543,7 +1655,7 @@ views being generated instead of maintained.
 git clone https://github.com/giboulz/backlog-as-data
 cd backlog-as-data/backlog-cli
 npm ci                         # ci, not install — see below
-npm test                       # 389 tests; the model is not taken on trust
+npm test                       # 407 tests; the model is not taken on trust
 npm run backlog:build          # → dist-backlog/backlog.mjs
 ```
 
@@ -1554,12 +1666,13 @@ dependency, and `npm install` resolving it forward changes the bundle by nearly
 just read, rather than trusting a blob — which is why `dist-backlog/` is not
 published.
 
-⚠️ **Same behaviour, not the same bytes.** esbuild writes the path at which it
-resolved each dependency into the output, as a comment. A build from a plain
-checkout and the copy `claude-config` tracks at `tools/backlog/backlog.mjs`
-therefore differ by those strings alone — 677,767 against 679,189 at this
-snapshot, about 1.4 KB, all of it inside comments. Compare behaviour with
-`npm test`, not bytes with `cmp`.
+At this snapshot a clean `npm ci && npm run backlog:build` from this folder
+reproduces the copy `claude-config` tracks at `tools/backlog/backlog.mjs`
+**byte for byte** (678,877 bytes; checked with `cmp`). Don't count on that
+holding everywhere: esbuild writes the path at which it resolved each
+dependency into the output, as a comment, so a build whose `node_modules` sits
+elsewhere (a worktree with hoisted dependencies, for instance) differs by
+those strings alone. If `cmp` disagrees, compare behaviour with `npm test`.
 
 One honest note on `npm test`: on a cold first run under Windows, one git-backed
 test can exceed its 5-second timeout while `git init` warms up in a temp
@@ -1616,8 +1729,10 @@ purpose: each step is something you should look at before it is in your harness.
    gesture is left for you.
 
 2. **Copy the skills**: `claude-config/commands/*.md` → `~/.claude/commands/`.
-   They become `/sdd-run-ticket`, `/mature`, `/send`, `/deploy`, `/backlog`,
-   `/reflect`, `/improve-skill`, `/worktree-clean`, `/sync`, `/sync-all`.
+   They become `/sdd-run-ticket`, `/sdd-run-lot`, `/mature`, `/send`,
+   `/deploy`, `/backlog`, `/reflect`, `/suivi`, `/improve-skill`,
+   `/worktree-clean`, `/sync`, `/sync-all` — plus `/deploywithchangelog` and
+   `/fastship`, the two outside the SDD loop.
 
 3. **Copy what the agents read**: `claude-config/prompts/`,
    `claude-config/steps/`, `claude-config/rules/` → `~/.claude/`. Keep the
@@ -1635,9 +1750,13 @@ purpose: each step is something you should look at before it is in your harness.
    node ~/.claude/tools/agent-defs/generate.mjs      # writes ~/.claude/agents/
    ```
 
-5. **Copy the preflight resolver**: `claude-config/tools/sdd/preflight.mjs` →
-   `~/.claude/tools/sdd/`. `/sdd-run-ticket` calls it for every guard; without it
-   the skill has no deterministic half.
+5. **Copy the deterministic tools**: `claude-config/tools/sdd/`,
+   `claude-config/tools/rebase/` and `claude-config/tools/suivi/` →
+   `~/.claude/tools/`. `/sdd-run-ticket` calls `preflight.mjs` for every guard
+   and `gate.mjs` for the review gate's evidence; without them the skill has no
+   deterministic half. `/send` and `/sync` call `regen-generated.mjs` on a rebase
+   conflict (without it, any conflict is a stop), and `/suivi` cannot render
+   without its template.
 
 6. **Take the doctrine, then cut it.** `claude-config/CLAUDE.md` →
    `~/.claude/CLAUDE.md`. **Read it first and delete what is not yours** — it
@@ -1645,10 +1764,12 @@ purpose: each step is something you should look at before it is in your harness.
    belong to one person's projects. What you want from it is the backlog
    doctrine, the ticket-id ownership rule, and the test rules.
 
-7. **Optional: the measurement chain.** `tools/review-log/`,
-   `tools/sdd-telemetry/`, `tools/sdd-push/` → `~/.claude/tools/`. They write to a
-   separate data repository whose path they derive; the corpus itself is not
-   published. Skip this until the rest works.
+7. **The measurement chain.** `tools/review-log/` and `tools/sdd-push/` →
+   `~/.claude/tools/`. They write to a separate data repository whose path they
+   derive; the corpus itself is not published. Mostly optional — with no data
+   repository they write nothing — but `/mature` calls
+   `review-log/challenges.mjs` on every pass, so copy `review-log/` even if you
+   skip the rest.
 
 8. **Install the guards, and use them as your acceptance test:**
 
@@ -1657,30 +1778,14 @@ purpose: each step is something you should look at before it is in your harness.
    cd ~/.claude && npm install && npm test
    ```
 
-   These 35 files are the honest way to find out whether your copy is coherent —
+   These 55 files are the honest way to find out whether your copy is coherent —
    they assert the size ceilings, the agent-def coherence, the reviewer spawn
-   shapes, the escalation wiring. Run against this repository as published, they
-   give **1,623 passing and 2 failing, in a single file**.
+   shapes, the escalation wiring, the inventory of stopping points. Run against
+   this repository as published, they give **2,746 passing and 0 failing**.
+   Any failure is a real problem with your copy.
 
-   Those two are worth reading rather than skipping, because they show the one
-   thing a mirror cannot do in pieces.
-   `commands-shape-coherence.test.js` forbids dangling references to test files
-   that were renamed. Upstream it carries an exemption for `specs/skill-136.md` —
-   the ticket that *describes* that very guard, and which spells the old names in
-   the course of describing them. The copy published here predates the exemption,
-   so it flags a spec it should ignore.
-
-   Refreshing that one file makes it worse, not better: at its current version it
-   also asserts against `commands/suivi.md` and `prompts/escalade.md`, which this
-   snapshot never extracted, and the count goes from 2 failures to 18. A mirror is
-   coherent as a whole or not at all — which is the argument for
-   [checking its freshness with the manifest](#how-to-tell-whether-this-mirror-is-current)
-   rather than by reading it.
-
-   So: any failure outside that one file is a real problem with your copy.
-
-9. **On Windows, copy `claude-config/.gitattributes` too.** Every line in it is a
-   real incident: a CRLF `.mjs` makes Vitest report a false `SyntaxError`, and a
+9. **On Windows, copy `claude-config/.gitattributes` too.** Every line in it was a
+   real incident, and the last one locks every text file to LF: a CRLF `.mjs` makes Vitest report a false `SyntaxError`, and a
    CRLF markdown file moves a byte ceiling without a single word changing.
 
 **What will not transplant, and you should know before starting.** The worktree
@@ -1741,7 +1846,7 @@ as monoliths. Neither requires adopting the skill it comes from.
    a ticket against the method itself. That is a retro loop wired into a gate,
    and it costs one line per closure.
 7. **From [`/sdd-run-ticket`](claude-config/commands/sdd-run-ticket.md): the
-   three-beat loop and its fail-closed guards.** Not the 100 KB — the shape. The
+   three-beat loop and its fail-closed guards.** Not the 118 KB — the shape. The
    orchestrator holds one loop per ticket (spawn → gate → corrector) and is
    never allowed to be the thing it audits: the sub-agent attests to nothing,
    every guard stops rather than improvises (ticket not found, maturation not on

@@ -49,6 +49,13 @@ Ce qui reste intact est le **contrat** de `preflight.mjs` : ses deux verbes CLI
 **aucune** entrée, et aucune section de `specs/skill-13.md` ni de `specs/skill-85.md`
 ne devient fausse.
 
+⚠️ **Amendée par [[SKILL-166]]** — ce contrat n'est plus intact : `locateImplementer`
+gagne `ref` et rend `candidates` et `refError`, le verbe `locate` émet ces deux
+champs et honore `--worktree` en same-repo, et `preflight.mjs` exporte
+`branchRange`, auquel `rangeOf` délègue. La table `POINTS` gagne donc sept
+entrées (`id: 'SKILL-166'`). Voir `specs/skill-166.md` § Portée 1, 2 et 6. Le
+corps ci-dessus n'est pas réécrit.
+
 ⚠️ **Une exception, et une seule, au « fichier non touché »** : l'en-tête de
 `locateImplementer` (`tools/sdd/preflight.mjs`, l. 403-407) affirme
 « Étape 6.1 de commands/sdd-run-ticket.md » — vrai aujourd'hui, faux demain, puisque
@@ -114,6 +121,13 @@ node <GATE> start --ticket <ID> --mode <same-repo|cross-repo> \
 ```
 `found: false` → tous les champs suivants sont à `null` : sans worktree localisé, il
 n'y a rien à constater dessus.
+
+⚠️ **Amendée par [[SKILL-166]]** — la liste des clés de `start` n'est plus de
+douze mais de **treize** : `candidates` (les worktrees qui satisfont le
+prédicat, dans l'ordre de `git worktree list`) s'y ajoute. Sous `found: false`,
+`candidates` vaut `[]` (constat fait et vide, pas `null`), et `rangeError` porte
+le `refError` de la localisation quand c'est la ref qui n'a pas pu être résolue.
+Voir `specs/skill-166.md` § Portée 3. Le bloc ci-dessus n'est pas réécrit.
 
 ```
 node <GATE> integrity --worktree <WORKTREE_IMPL> --sha-impl <SHA_IMPL>
@@ -249,6 +263,13 @@ l'orchestrateur est le **dépôt cible**, et la famille D2 de
   mot pour mot** — `__tests__/commands-shape-coherence.test.js:3391` les exige. Le
   skill gagne une conduite neuve : `found: true` **mais** `rangeCount: 0` → STOP,
   worktree résiduel (voir § Hors-scope, le défaut de `locate`).
+
+  ⚠️ **Amendée par [[SKILL-166]]** — le motif « résiduel » est devenu faux : la
+  localisation lit désormais la plage, et un worktree sans commit propre n'est
+  plus retenu. La conduite reste, repliée en une ligne **défensive**
+  (`rangeCount: 0` ou `rangeError` non nul avec `found: true`), et l'Étape 6.1
+  gagne la conduite `candidates` plus d'un → rejeu `--worktree`. Voir
+  `specs/skill-166.md` § Portée 4. La puce ci-dessus n'est pas réécrite.
 - **6.2** — le bloc ```bash disparaît (le constat vient du même appel qu'en 6.1) ; la
   conduite devient « `dirty !== false` → STOP » — formulation qui couvre `true`
   **et** `null` (worktree disparu, chemin qui n'est pas un dépôt), là où
@@ -361,6 +382,11 @@ restent verts : leur ancre est `puceDispositions` / `puceControleU` / `etape66`,
   **rendre le défaut visible** : `start` rend `rangeCount`, et le skill stoppe sur
   `rangeCount: 0`. C'est exactement le croisement (`git log main..HEAD`) qui a rattrapé
   l'incident ; le corriger dans `locate` reste à instruire par `/reflect`.
+
+  ⚠️ **Amendée par [[SKILL-166]]** — le défaut est corrigé dans `locate` : un
+  worktree n'est retenu que si sa plage `main..HEAD` porte un commit du ticket.
+  Voir `specs/skill-166.md` § Correction attendue. La puce ci-dessus n'est pas
+  réécrite.
 - **`tools/review-log/write.mjs`** — non modifié. Constat fait au passage, mesuré sur
   `git version 2.53.0.windows.2` : `git merge-base --is-ancestor <sha long inconnu> HEAD`
   rend `fatal: Not a valid commit name <sha>`, que `NOT_A_VALID_OBJECT_RE`
@@ -370,6 +396,11 @@ restent verts : leur ancre est `puceDispositions` / `puceControleU` / `etape66`,
   `git merge-base --is-ancestor 0123456789012345678901234567890123456789 HEAD`.
 - **Le contrat de `preflight.mjs`** — ni verbe ajouté, ni verbe retiré, ni signature
   changée, ni champ JSON touché ; seul un commentaire d'en-tête est amendé (D1).
+
+  ⚠️ **Amendée par [[SKILL-166]]** — ce contrat a depuis changé : signature de
+  `locateImplementer` étendue (`ref`), champs `candidates` et `refError` ajoutés
+  au JSON de `locate`, export `branchRange`. Voir `specs/skill-166.md` § Portée 2.
+  La puce ci-dessus n'est pas réécrite.
 - **Le découpage de `commands/sdd-run-ticket.md`** — SKILL-122 a déjà sorti l'Étape
   6.6.5 vers `steps/escalades.md`. Ce ticket ne sort rien de plus vers `steps/` : il
   rehausse le plafond (§ Portée), il ne déménage pas.
@@ -452,6 +483,13 @@ les cas 11-13 et 32 dans le cas 14.
     nul.
 39. worktree localisé dont la plage est **vide** (fixture reproduisant le worktree
     résiduel du candidat PRECON-07) → `found: true` **et** `rangeCount: 0`.
+
+⚠️ **Amendée par [[SKILL-166]]** — deux cas de ce groupe ne décrivent plus ce
+que garde `__tests__/sdd-gate-coherence.test.js`. Le cas 39 est inversé : la
+même fixture (plage vide) rend désormais `found: false`, `candidates: []`, parce
+que la localisation lit la plage `main..HEAD`. Le cas 35 sort `candidates` à
+`[]` et non à `null`, et `rangeError` y porte la ref non résolue s'il y a lieu.
+Voir `specs/skill-166.md` § Tests. Les cas ci-dessus ne sont pas réécrits.
 
 **`main(argv)` — verbe `integrity`**
 40. `--worktree` ou `--sha-impl` manquant → code **2**.
@@ -573,6 +611,13 @@ Attendu : `start` → `found: true`, `dirty: false`, `rangeCount ≥ 1` ;
 `integrity` → `headIsShaImpl: true` ; `dispositions` → `ancestry: "ancestor"`,
 et l'unique entrée `announced` à `inRange: true` **et** `isShaImpl: true` — la garde
 5 de D5, constatée en vrai sur ce ticket-là.
+
+⚠️ **Amendée par [[SKILL-166]]** — la parenthèse « `locateImplementer` décide
+`found` sur le sujet du HEAD » n'est plus vraie : il le décide sur la plage
+`main..HEAD`, dont au moins un sujet doit porter `(<ID>)`. Joué avant le commit
+du ticket, `start` rend toujours `found: false`, mais faute de commit dans la
+plage. Voir `specs/skill-166.md` § Correction attendue. Le point ci-dessus n'est
+pas réécrit.
 
 **6. Plafond.** La mesure, avant de rehausser :
 

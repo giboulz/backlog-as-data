@@ -686,6 +686,40 @@ describe("backlog CLI", () => {
     expect(r.code).toBe(0);
     expect((await fmOf()).blockedBy).toEqual(["A-01", "B-02"]);
   });
+
+  // BLG-14 — set epic=… pose le rattachement (.md et backlog.json).
+  it("BLG-14 — set epic=ROLES pose epic dans le .md et backlog.json", async () => {
+    await runBacklogCommand(["new", "INFRA-99"], { root });
+    const r = await runBacklogCommand(["set", "INFRA-99", "epic=ROLES"], { root });
+    expect(r.code).toBe(0);
+    expect(await readFile(file(), "utf8")).toContain("epic: ROLES");
+    const snap = await snapshot();
+    expect(snap.tickets.find((t: { id: string }) => t.id === "INFRA-99").epic).toBe("ROLES");
+  });
+
+  it("BLG-14 — set epic= (vide) retire la ligne et la clé de backlog.json, annonce (retiré)", async () => {
+    await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    const r = await runBacklogCommand(["set", "INFRA-99", "epic="], { root });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/\(retiré\)/);
+    expect(await readFile(file(), "utf8")).not.toContain("epic:");
+    const snap = await snapshot();
+    const t = snap.tickets.find((x: { id: string }) => x.id === "INFRA-99");
+    expect("epic" in t).toBe(false);
+  });
+
+  it('BLG-14 — set "epic= x" est refusé, le .md est inchangé', async () => {
+    await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    const rawBefore = await readFile(file(), "utf8");
+    const r = await runBacklogCommand(["set", "INFRA-99", "epic= x"], { root });
+    expect(r.code).not.toBe(0);
+    expect(await readFile(file(), "utf8")).toBe(rawBefore);
+  });
+
+  it("BLG-14 D3 — new --epic ' x' est refusé aussi", async () => {
+    const r = await runBacklogCommand(["new", "INFRA-98", "--epic", " x"], { root });
+    expect(r.code).not.toBe(0);
+  });
 });
 
 // INFRA-23 — garde de collision d'id contre main. Dépôt git RÉEL (précédent

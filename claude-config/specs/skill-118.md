@@ -78,6 +78,8 @@ Aucun verbe du CLI backlog ne rend cette vue. `cmdList(root, specsDir)`
 
 ## Décision
 
+> ⚠️ **D10 partiellement supersédée par SKILL-144** — un ticket nouvellement apparu est signalé, et proposé en patch ; inséré seulement après accord explicite (Étape 3ter de `commands/suivi.md`). Le reste de D10 tient.
+
 **D1 — Le plan est écrit une fois ; l'état est dérivé à chaque appel.**
 Le fichier de plan ne porte **aucun statut de ticket**. Le fini / en cours / à faire
 est recalculé depuis le checkout `main` à chaque invocation. Un plan qui stockerait
@@ -93,6 +95,9 @@ et le rendu. L'analyse de disjonction des fichiers n'est **pas** rejouée à la 
 jour ; `/suivi --replan` la refait sur demande explicite.
 
 **D4 — `init` ne fige rien sans accord.**
+
+> ⚠️ **Supersédé par SKILL-163** : `init` — comme `--replan` et l'absorption — écrit désormais le plan sans attendre d'accord ; sa version précédente est gardée (`<slug>.prev.json`) et l'annulation (`/suivi --annuler`) reste offerte jusqu'à la clôture du geste. Voir specs/skill-163.md, D1.
+
 Le mode `init` **propose** le découpage (vagues, voies, ordre, disjonction),
 l'utilisateur l'amende, et le fichier n'est écrit qu'ensuite. C'est le seul moment où
 le plan s'écrit.

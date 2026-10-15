@@ -41,6 +41,19 @@ remplace pas l'autre** :
    incomplète ; c'est une autre forme du même rejet silencieux, et compter
    seulement les lignes de correspondance (contrôle 1) ne l'attrape pas.
 
+Une fois les deux contrôles passés, ceci est **tout** ce que cette étape rend
+sur son chemin nominal :
+
+```
+Agrégation : R = <R> → U = <U> · correspondance complète
+```
+
+Le narratif va au registre de l'**Étape 6.6**, jamais ici ; l'appel du
+correcteur (Étape 6.5) part **dans le même message** — sauf si `U` vaut 0 :
+l'Étape 6.5 prescrit alors de ne lancer aucun correcteur, direction l'Étape
+6.6 avec un registre vide. Sur STOP (contrôle 1 ou 2 en échec), cette ligne
+**n'est pas rendue** : c'est le signalement du STOP qui sort à sa place.
+
 Si l'agrégateur **s'arrête lui-même** (un des trois chemins illisible, vide ou
 sans `TOTAL:` — `prompts/aggregator.md` § Étape 1) : ce n'est **pas** un rapport
 irrecevable comme à l'Étape 6.4 — les trois `TOTAL:` y ont déjà été lus avec
@@ -58,11 +71,15 @@ revue, c'est le premier dépôt qui n'a pas eu lieu.
 
 ## Substitutions déjà résolues à l'entrée de ce fichier
 
-Deux valeurs utilisées ci-dessus sans y être résolues : elles le sont plus tôt
-dans le cycle et arrivent ici telles quelles, jamais redéduites. Déclarées ici
+Quatre valeurs utilisées ci-dessus. Deux sont résolues plus tôt dans le cycle
+et arrivent ici telles quelles, jamais redéduites : `<CHEMIN_RAPPORT>` et
+`<R>`. Les deux autres, `<FINDINGS_BRUTS>` et `<U>`, sont produites par cette
+étape elle-même (l'agrégateur) — déclarées ici, comme les deux premières,
 pour que ce fichier se lise seul.
 
 **Substitutions** : `<CHEMIN_RAPPORT>` — le chemin de dépôt du rapport d'**un**
 relecteur, calculé à l'Étape 6.3 et transmis à ce relecteur-là dans son prompt
-d'appel ; `<FINDINGS_BRUTS>` — ce que l'Étape 6.5 passe au correcteur neuf,
-dont la valeur en dosage `deep` est fixée par cette étape-ci.
+d'appel ; `<R>` — recopié tel quel de la ligne `Intégrité` de l'Étape 6.4 ;
+`<FINDINGS_BRUTS>` — ce que l'Étape 6.5 passe au correcteur neuf, dont la
+valeur en dosage `deep` est fixée par cette étape-ci ; `<U>` —
+`TOTAL_UNIQUES`, rendu par l'agrégateur.

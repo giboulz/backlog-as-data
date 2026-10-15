@@ -1,0 +1,505 @@
+<!doctype html>
+<!--
+  Gabarit FIXE de la page de /suivi — SKILL-143 (specs/skill-143.md, D3),
+  réécrit par SKILL-163 (specs/skill-163.md, D3) sur la maquette
+  specs/maquettes/skill-163-suivi.html : page organisée par VAGUES, commande
+  /sdd-run-lot copiable par voie, alertes rattachées par donnée, bandeau du
+  geste d'écriture annulable.
+  Ne change pas d'un appel à l'autre : tools/suivi/render.mjs y injecte un
+  unique bloc de données (script type="application/json", id="donnees-suivi")
+  et renseigne data-genere / data-sha sur le header ; le script ci-dessous
+  construit le DOM, sans innerHTML. Aucune ressource externe : la page est
+  ouverte en file://.
+  Les titres de section passent TOUS par la fonction titreSection, appelée avec
+  un libellé littéral :
+  __tests__/suivi-render-coherence.test.js (A19 bis) en extrait les libellés
+  et les confronte au § Gabarit du rendu de commands/suivi.md, dans les deux
+  sens. Le bouton Copier n'est créé que par boutonCopier(), appelé une seule
+  fois, dans la branche d'une commande active (A34).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="60">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SUIVI</title>
+<style>
+  :root{
+    --ink-deep:oklch(0.17 0.035 250); --ink:oklch(0.215 0.04 250); --ink-2:oklch(0.25 0.042 250);
+    --ink-line:oklch(0.33 0.04 250);
+    --paper:oklch(0.96 0.008 80); --paper-muted:oklch(0.80 0.012 80); --paper-faint:oklch(0.64 0.014 80);
+    --copper:oklch(0.80 0.10 60); --verdigris:oklch(0.74 0.08 180);
+    --ok:oklch(0.74 0.13 150); --ok-bg:oklch(0.30 0.06 150);
+    --run:oklch(0.82 0.13 80); --run-bg:oklch(0.32 0.06 80);
+    --danger:oklch(0.70 0.18 25);
+    --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+    --ui:"Inter Tight",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--ink-deep);color:var(--paper);font:14px/1.5 var(--ui);padding:28px 16px 80px}
+  .frame{max-width:1040px;margin:0 auto}
+  a{color:var(--verdigris)}
+  code{font-family:var(--mono)}
+
+  /* ---------- en-tête ---------- */
+  header{display:grid;grid-template-columns:1fr auto;gap:6px 24px;align-items:end;margin-bottom:18px}
+  .kicker{font:600 11px var(--mono);letter-spacing:.16em;color:var(--copper);text-transform:uppercase}
+  h1{font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.2}
+  .meta{grid-column:1;font:11.5px var(--mono);color:var(--paper-faint)}
+  .score{grid-row:1/4;grid-column:2;text-align:right}
+  .score b{font:600 34px var(--mono);letter-spacing:-.02em}
+  .score small{font:600 18px var(--mono)}
+  .score span{font:12px var(--mono);color:var(--paper-faint);display:block}
+  .frais{color:var(--ok)} .tiede{color:var(--run)} .perime{color:var(--danger);font-weight:600}
+
+  /* barre segmentée : un segment par vague, largeur ∝ tickets */
+  .segbar{display:flex;gap:3px;height:10px;margin:14px 0 6px}
+  .seg{position:relative;border-radius:2px;background:var(--ink-line);overflow:hidden;min-width:8px}
+  .seg i{position:absolute;inset:0 auto 0 0;background:var(--ok)}
+  .seg.ouverte{outline:1px solid var(--run);outline-offset:1px}
+  .seglbl{display:flex;gap:3px;font:10px var(--mono);color:var(--paper-faint)}
+  .seglbl span{min-width:8px;overflow:hidden;white-space:nowrap}
+
+  .delta{font:11.5px var(--mono);color:var(--paper-muted);margin:14px 0 0;padding:8px 12px;background:var(--ink);border-radius:4px}
+
+  /* bandeaux */
+  .bandeau{border:1px solid var(--run);color:var(--run);border-radius:4px;padding:10px 14px;margin-top:14px;font:12px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+  .bandeau.brouillon{border-color:var(--copper);color:var(--copper)}
+  .fini{border:1px solid var(--ok);border-radius:4px;padding:12px 16px;margin-top:14px;color:var(--ok);font:12px var(--mono);text-transform:uppercase;letter-spacing:.12em}
+  .applique{margin:14px 0 0;border:1px solid var(--copper);border-radius:6px;padding:12px 14px;background:color-mix(in oklch,var(--copper) 8%,transparent)}
+  .applique h3{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin-bottom:6px}
+  .applique ul{list-style:none;font-size:13px;color:var(--paper-muted)}
+  .applique li::before{content:"↻ ";color:var(--copper)}
+  .applique .undo{margin-top:8px;font-size:12px;color:var(--paper-faint)}
+  .applique .undo code{user-select:all;color:var(--paper);background:var(--ink-deep);padding:2px 6px;border-radius:3px}
+
+  /* titres de section */
+  .sect{display:flex;align-items:baseline;gap:12px;margin:34px 0 12px;font:600 11px var(--mono);letter-spacing:.15em;text-transform:uppercase;color:var(--paper-faint)}
+  .sect::after{content:"";flex:1;height:1px;background:var(--ink-line)}
+  .sect small{font-weight:400;letter-spacing:0;text-transform:none;color:var(--paper-muted)}
+
+  /* à lancer */
+  .launch{display:grid;gap:10px}
+  .lcard{background:var(--ink);border:1px solid var(--ink-line);border-left:3px solid var(--ok);border-radius:6px;padding:12px 14px}
+  .lcard.encours{border-left-color:var(--run)}
+  .lcard.humain{border-left-color:var(--danger)}
+  .lhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+  .lhead .vid{font:600 13px var(--mono);color:var(--copper)}
+  .lhead .t{font-weight:500}
+  .lhead .note{font:11.5px var(--mono);color:var(--run);margin-left:auto}
+  .lhead .note.humain{color:var(--danger)}
+
+  .cmd{display:flex;align-items:stretch;border:1px solid var(--ink-line);border-radius:5px;overflow:hidden;background:var(--ink-deep)}
+  .cmd code{flex:1;padding:8px 12px;font-size:13px;color:var(--paper);user-select:all;white-space:nowrap;overflow-x:auto}
+  .cmd button{border:0;border-left:1px solid var(--ink-line);background:var(--ink-2);color:var(--paper-muted);font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:0 14px;cursor:pointer;min-width:84px}
+  .cmd button:hover{background:var(--ink-line);color:var(--paper)}
+  .cmd button.done{color:var(--ok)}
+  .cmd.muted{opacity:.55}
+  .raison{font:11.5px var(--mono);color:var(--run)}
+
+  /* vagues */
+  .toggle{font:11.5px var(--mono);color:var(--verdigris);background:none;border:0;cursor:pointer;margin:-4px 0 10px 26px}
+  .waves{position:relative;padding-left:26px}
+  .waves::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--ink-line)}
+  .wave{position:relative;margin-bottom:14px;border:1px solid var(--ink-line);border-radius:8px;background:var(--ink)}
+  .wave::before{content:"";position:absolute;left:-24px;top:16px;width:12px;height:12px;border-radius:50%;background:var(--ink-deep);border:2px solid var(--paper-faint)}
+  .wave.faite::before{background:var(--ok);border-color:var(--ok)}
+  .wave.ouverte{border-color:var(--run)}
+  .wave.ouverte::before{background:var(--run);border-color:var(--run)}
+  .wave.bloquee{border-style:dashed;background:transparent}
+  .wave>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:baseline;padding:12px 14px}
+  .wave>summary::-webkit-details-marker{display:none}
+  .wid{font:600 16px var(--mono);color:var(--copper)}
+  .wtitle{font-weight:500;font-size:14.5px}
+  .wtitle small{display:block;font:11.5px var(--mono);color:var(--paper-faint);font-weight:400;margin-top:2px}
+  .pill{font:600 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:99px;white-space:nowrap}
+  .pill.faite{background:var(--ok-bg);color:var(--ok)}
+  .pill.ouverte{background:var(--run-bg);color:var(--run)}
+  .pill.bloquee{border:1px dashed var(--ink-line);color:var(--paper-faint)}
+  .wave.faite>summary{padding:8px 14px}
+  .wave.faite .wtitle{color:var(--paper-muted);font-size:13px}
+  .wave.faite .wid{font-size:13px}
+  .wbody{border-top:1px solid var(--ink-line);display:grid}
+  .wbody.par{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .par-hint{font:11px var(--mono);color:var(--paper-faint);padding:6px 14px 0;grid-column:1/-1}
+  .voie{padding:12px 14px;border-bottom:1px solid var(--ink-line);display:flex;flex-direction:column;gap:8px;min-width:0}
+  .wbody.par .voie{border-right:1px solid var(--ink-line)}
+  .voie:last-child{border-bottom:0}
+  .vh{display:flex;gap:8px;align-items:baseline}
+  .vh .vid{white-space:nowrap;font:600 12px var(--mono);color:var(--copper)}
+  .vh .t{font-size:13.5px}
+  .vh .mk{margin-left:auto;font:13px var(--mono)}
+  .mk.done{color:var(--ok)} .mk.run{color:var(--run)} .mk.todo{color:var(--paper)} .mk.none{color:var(--ink-line)}
+  .notes{font:11.5px var(--mono);color:var(--paper-muted)}
+  .chain{display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center}
+  .chain .arr{color:var(--ink-line);font:12px var(--mono);padding:0 3px}
+  .chip{display:inline-flex;gap:6px;align-items:baseline;font:12px var(--mono);padding:2px 8px;border-radius:4px;border:1px solid var(--ink-line);background:var(--ink-deep)}
+  .chip em{font-style:normal;font-size:10.5px;color:var(--paper-faint)}
+  .chip.shipped,.chip.merged{border-color:transparent;background:var(--ok-bg);color:var(--ok)}
+  .chip.shipped em,.chip.merged em{color:var(--ok)}
+  .chip.wip{border-color:var(--run);color:var(--run)}
+  .chip.wip em{color:var(--run)}
+  .chip.maturing{border-style:dashed}
+  .chip.human{border-color:var(--danger);color:var(--danger)}
+  .chip[title]{cursor:help}
+  details.files>summary{font:11px var(--mono);color:var(--paper-faint);cursor:pointer;list-style:none}
+  details.files>summary::before{content:"▸ "}
+  details.files[open]>summary::before{content:"▾ "}
+  details.files ul{list-style:none;font:11.5px var(--mono);color:var(--paper-muted);padding:4px 0 0 12px}
+  .wave-alerts{padding:10px 14px;border-top:1px solid var(--ink-line);font-size:12.5px;color:var(--paper-muted);background:color-mix(in oklch,var(--run) 5%,transparent)}
+  .wave-alerts::before{content:"⚠ ";color:var(--run)}
+
+  /* alertes et annexes */
+  .alerts{list-style:none;counter-reset:a;display:grid;gap:8px}
+  .alert{counter-increment:a;background:var(--ink);border-left:3px solid var(--run);border-radius:4px;padding:9px 14px 9px 40px;position:relative;font-size:13px;color:var(--paper-muted)}
+  .alert::before{content:counter(a);position:absolute;left:12px;top:9px;font:600 12px var(--mono);color:var(--run)}
+  .flat{font:12.5px var(--mono);color:var(--paper-muted)}
+  .warn{border:1px solid var(--ink-line);border-left:3px solid var(--run);background:var(--ink);border-radius:4px;padding:10px 14px;margin-top:8px;font-size:12.5px;color:var(--paper-muted)}
+  .warn.human{border-left-color:var(--danger)}
+  .warn.drift{border-left-color:var(--verdigris)}
+
+  footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--ink-line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font:11px var(--mono);color:var(--paper-faint)}
+
+  @media (max-width:640px){
+    header{grid-template-columns:1fr}
+    .score{grid-row:auto;grid-column:1;text-align:left}
+    .wave>summary{grid-template-columns:44px 1fr}
+    .wave>summary .pill{grid-column:2;justify-self:start}
+    .waves{padding-left:18px}.waves::before{left:4px}.wave::before{left:-19px}
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <header data-genere="" data-sha="">
+    <p class="kicker">◆ SUIVI</p>
+    <h1 id="titre"></h1>
+    <p class="meta"><span id="meta"></span> · <span id="age"></span> · <a id="lien-index">index des plans</a></p>
+    <div class="score" id="score"></div>
+  </header>
+  <main id="contenu"></main>
+  <footer>
+    <span>○ pas commencé   ▶ en cours   ✔ fait</span>
+    <span>Aucun fichier suivi par git n'a été modifié.</span>
+  </footer>
+</div>
+<script type="application/json" id="donnees-suivi"></script>
+<script>
+  (function () {
+    const donnees = JSON.parse(document.getElementById('donnees-suivi').textContent || '{}');
+    const entete = document.querySelector('header');
+    const age = document.getElementById('age');
+    const contenu = document.getElementById('contenu');
+    const genere = new Date(entete.dataset.genere).getTime();
+
+    function el(tag, classe, texte) {
+      const n = document.createElement(tag);
+      if (classe) n.className = classe;
+      if (texte !== undefined && texte !== null) n.textContent = texte;
+      return n;
+    }
+    function deuxChiffres(n) { return (n < 10 ? '0' : '') + n; }
+    function dateCourte(ms) {
+      const d = new Date(ms);
+      return deuxChiffres(d.getDate()) + '/' + deuxChiffres(d.getMonth() + 1) + ' ' +
+        deuxChiffres(d.getHours()) + ':' + deuxChiffres(d.getMinutes());
+    }
+    function libresTexte(n) {
+      if (n === 0) return 'aucune voie libre';
+      return n === 1 ? '1 voie libre' : n + ' voies libres';
+    }
+    const CLASSE_MARQUEUR = { '✔': 'done', '▶': 'run', '○': 'todo' };
+    const LIBELLE_STATUT = { shipped: '✔', merged: '✔', wip: '▶ wip', todo: 'todo', maturing: 'à maturer', parked: 'parqué', wont: 'wont' };
+    const voies = donnees.voies || [];
+    const vagues = donnees.vagues || [];
+    const vaguesParId = {};
+    vagues.forEach(function (vg) { vaguesParId[vg.id] = vg; });
+    const voiesParVague = {};
+    voies.forEach(function (v) { (voiesParVague[v.vague] = voiesParVague[v.vague] || []).push(v); });
+
+    // ---- en-tête
+    document.title = 'SUIVI — ' + (donnees.sujet || '');
+    document.getElementById('titre').textContent = donnees.sujet || '';
+    document.getElementById('meta').textContent =
+      (donnees.depot || '') + ' · main ' + (donnees.sha || '') +
+      (donnees.pullEchoue ? ' (état local)' : '') + ' · ' + dateCourte(genere);
+    if (donnees.index) document.getElementById('lien-index').href = donnees.index;
+    if (donnees.progression) {
+      const score = document.getElementById('score');
+      const p = donnees.progression;
+      const b = el('b', null, String(p.faits));
+      b.appendChild(el('small', null, ' / ' + p.total));
+      score.appendChild(b);
+      const pct = p.total > 0 ? Math.round((100 * p.faits) / p.total) : 0;
+      score.appendChild(el('span', null, 'tickets livrés · ' + pct + ' %'));
+    }
+
+    // ---- barre segmentée par vague (absente sans états)
+    if (!donnees.sansEtats && vagues.length > 0) {
+      const barre = el('div', 'segbar');
+      const libelles = el('div', 'seglbl');
+      vagues.forEach(function (vg) {
+        const total = vg.ticketsTotal || 0;
+        const poids = Math.max(total, 1);
+        const part = vg.etat === 'faite' ? 1 : total > 0 ? vg.ticketsFaits / total : 0;
+        const seg = el('div', 'seg ' + vg.etat);
+        seg.style.flex = String(poids);
+        seg.title = vg.id + ' — ' + (vg.titre || '') + ' (' + vg.ticketsFaits + '/' + total + ')';
+        const rempli = el('i');
+        rempli.style.width = Math.round(part * 100) + '%';
+        seg.appendChild(rempli);
+        barre.appendChild(seg);
+        const lbl = el('span', null, vg.id);
+        lbl.style.flex = String(poids);
+        libelles.appendChild(lbl);
+      });
+      contenu.appendChild(barre);
+      contenu.appendChild(libelles);
+    }
+    if (donnees.depuis) contenu.appendChild(el('p', 'delta', donnees.depuis));
+
+    // ---- bandeaux
+    if (donnees.brouillon) contenu.appendChild(el('p', 'bandeau brouillon', "PROPOSITION — rien n'est figé"));
+    if (donnees.pullEchoue) contenu.appendChild(el('p', 'bandeau', 'état local — le pull de main a échoué'));
+    if (donnees.sansEtats) contenu.appendChild(el('p', 'bandeau', 'sans états — pas de backlog.json dans le checkout main'));
+    if (donnees.termine) contenu.appendChild(el('p', 'fini', '✔ Plan terminé'));
+    const modif = donnees.modification;
+    if (modif) {
+      const bloc = el('div', 'applique');
+      bloc.appendChild(el('h3', null, '↻ plan modifié le ' + modif.date));
+      // Copie précédente perdue en cours de geste : mouvements inconnus, et
+      // aucune annulation promise — l'outil la refuserait.
+      const prevPerdue = !modif.creation && !Array.isArray(modif.mouvements);
+      const liste = el('ul');
+      const lignes = modif.creation ? ['plan créé'] : prevPerdue ? ['inconnu — copie précédente introuvable ou illisible'] : modif.mouvements;
+      if (lignes.length === 0) liste.appendChild(el('li', null, 'aucun changement de structure'));
+      lignes.forEach(function (m) { liste.appendChild(el('li', null, m)); });
+      bloc.appendChild(liste);
+      if (prevPerdue) {
+        bloc.appendChild(el('p', 'undo', 'Annulation impossible — copie précédente introuvable ou illisible'));
+      } else {
+        const undo = el('p', 'undo', "Pas d'accord ? ");
+        undo.appendChild(el('code', null, '/suivi --annuler'));
+        undo.appendChild(document.createTextNode(' — possible tant que ce bandeau est affiché'));
+        bloc.appendChild(undo);
+      }
+      contenu.appendChild(bloc);
+    }
+
+    // ---- blocs communs
+    function titreSection(libelle, sousTitre) {
+      const t = el('p', 'sect', libelle);
+      if (sousTitre) t.appendChild(el('small', null, sousTitre));
+      return t;
+    }
+    function boutonCopier(code, texte) {
+      const bouton = el('button', null, 'Copier');
+      bouton.type = 'button';
+      function reussi() {
+        bouton.textContent = 'Copié ✓';
+        bouton.classList.add('done');
+        setTimeout(function () { bouton.textContent = 'Copier'; bouton.classList.remove('done'); }, 1400);
+      }
+      function repli() {
+        const plage = document.createRange();
+        plage.selectNodeContents(code);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(plage);
+        try { if (document.execCommand('copy')) reussi(); } catch (e) { /* la sélection reste, à copier à la main */ }
+      }
+      bouton.addEventListener('click', function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texte).then(reussi, repli);
+        else repli();
+      });
+      return bouton;
+    }
+    function blocCommande(v) {
+      if (!v.commande) return null;
+      const bloc = el('div', 'cmd');
+      const code = el('code', null, v.commande);
+      bloc.appendChild(code);
+      if (v.commandeActive) {
+        bloc.appendChild(boutonCopier(code, v.commande));
+      } else {
+        bloc.classList.add('muted');
+      }
+      return bloc;
+    }
+    function pastille(t) {
+      const c = el('span', 'chip' + (t.statut ? ' ' + t.statut : ''), t.id);
+      if (t.titre) c.title = t.titre;
+      if (t.statut) c.appendChild(el('em', null, LIBELLE_STATUT[t.statut] || t.statut));
+      return c;
+    }
+    function chaine(v) {
+      const c = el('div', 'chain');
+      (v.tickets || []).forEach(function (t, i) {
+        if (i > 0) c.appendChild(el('span', 'arr', '→'));
+        c.appendChild(pastille(t));
+      });
+      (v.etapes || []).forEach(function (e) { c.appendChild(el('span', 'chip human', '✋ ' + e)); });
+      return c;
+    }
+    function notesDe(v) {
+      const notes = [];
+      if (v.humain) notes.push('← TOI, geste humain');
+      (v.conversations || []).forEach(function (c) { notes.push('conv « ' + c + ' »'); });
+      return notes;
+    }
+    function libre(v) {
+      const vg = vaguesParId[v.vague];
+      return v.marqueur === '○' && Boolean(vg && vg.debloquee);
+    }
+
+    // ---- à lancer : voies libres à commande active, voies humaines libres, puis voies en cours
+    const aLancer = voies.filter(function (v) { return v.commandeActive; });
+    const humainesLibres = voies.filter(function (v) { return v.humain && libre(v); });
+    const enCours = voies.filter(function (v) { return v.marqueur === '▶'; });
+    if (aLancer.length + humainesLibres.length + enCours.length > 0) {
+      const s = el('section');
+      s.appendChild(titreSection('À lancer', libresTexte(donnees.voiesLibres || 0) + ' · une session par voie'));
+      const grille = el('div', 'launch');
+      function carte(v, classe, note, classeNote) {
+        const c = el('div', 'lcard' + (classe ? ' ' + classe : ''));
+        const h = el('div', 'lhead');
+        h.appendChild(el('span', 'vid', v.id));
+        h.appendChild(el('span', 't', v.titre || ''));
+        if (note) h.appendChild(el('span', 'note' + (classeNote ? ' ' + classeNote : ''), note));
+        c.appendChild(h);
+        const cmd = blocCommande(v);
+        if (cmd) c.appendChild(cmd);
+        grille.appendChild(c);
+      }
+      aLancer.forEach(function (v) { carte(v, null, null); });
+      humainesLibres.forEach(function (v) { carte(v, 'humain', '← TOI, geste humain', 'humain'); });
+      enCours.forEach(function (v) { carte(v, 'encours', '▶ ' + (v.raison || 'en cours')); });
+      s.appendChild(grille);
+      contenu.appendChild(s);
+    }
+
+    // ---- vagues : frise verticale, une carte par vague dans l'ordre du plan
+    if (vagues.length > 0) {
+      const s = el('section');
+      const nFaites = vagues.filter(function (vg) { return vg.etat === 'faite'; }).length;
+      s.appendChild(titreSection('Vagues', vagues.length + ' vague' + (vagues.length > 1 ? 's' : '') + ' · ' +
+        nFaites + ' faite' + (nFaites > 1 ? 's' : '')));
+      if (nFaites > 0) {
+        const bascule = el('button', 'toggle', '▸ déplier les vagues faites');
+        bascule.type = 'button';
+        let deplie = false;
+        bascule.addEventListener('click', function () {
+          deplie = !deplie;
+          s.querySelectorAll('details.wave.faite').forEach(function (d) { d.open = deplie; });
+          bascule.textContent = (deplie ? '▾ replier' : '▸ déplier') + ' les vagues faites';
+        });
+        s.appendChild(bascule);
+      }
+      const frise = el('div', 'waves');
+      const alertesRattachees = (donnees.alertes || []).filter(function (a) { return (a.voies || []).length > 0; });
+      vagues.forEach(function (vg) {
+        const siennes = voiesParVague[vg.id] || [];
+        const carteVague = el('details', 'wave ' + vg.etat);
+        carteVague.open = vg.etat !== 'faite';
+        const sommaire = el('summary');
+        sommaire.appendChild(el('span', 'wid', vg.id));
+        const titre = el('span', 'wtitle', vg.titre || '');
+        const parallele = siennes.length > 1 && vg.etat !== 'faite';
+        titre.appendChild(el('small', null, ((vg.apres || []).length > 0 ? 'après ' + vg.apres.join(', ') : 'sans prérequis') +
+          (parallele ? ' · ' + siennes.length + ' voies ∥' : '')));
+        sommaire.appendChild(titre);
+        // Sans états, ou vague sans ticket (voies à étapes seules) : pas de compte.
+        const compte = vg.ticketsTotal ? ' · ' + vg.ticketsFaits + '/' + vg.ticketsTotal : '';
+        const pastilleEtat = vg.etat === 'faite' ? 'faite' + compte :
+          vg.etat === 'bloquee' ? 'attend ' + (vg.attend || []).join(', ') : 'en cours' + compte;
+        sommaire.appendChild(el('span', 'pill ' + vg.etat, pastilleEtat));
+        carteVague.appendChild(sommaire);
+        const corps = el('div', 'wbody' + (parallele ? ' par' : ''));
+        if (parallele) corps.appendChild(el('div', 'par-hint', '∥ voies parallèles — fichiers disjoints, une session chacune'));
+        siennes.forEach(function (v) {
+          const bloc = el('div', 'voie');
+          const tete = el('div', 'vh');
+          tete.appendChild(el('span', 'vid', v.id));
+          tete.appendChild(el('span', 't', v.titre || ''));
+          const marqueur = v.marqueur || '·';
+          tete.appendChild(el('span', 'mk ' + (CLASSE_MARQUEUR[marqueur] || 'none'), marqueur));
+          bloc.appendChild(tete);
+          bloc.appendChild(chaine(v));
+          if (v.marqueur !== '✔') {
+            const cmd = blocCommande(v);
+            if (cmd) bloc.appendChild(cmd);
+            if (v.raison) bloc.appendChild(el('span', 'raison', v.raison));
+          }
+          const notes = notesDe(v);
+          if (notes.length > 0) bloc.appendChild(el('span', 'notes', notes.join(' · ')));
+          if ((v.fichiers || []).length > 0) {
+            const f = el('details', 'files');
+            f.appendChild(el('summary', null, v.fichiers.length + ' fichier' + (v.fichiers.length > 1 ? 's' : '')));
+            const ul = el('ul');
+            v.fichiers.forEach(function (x) { ul.appendChild(el('li', null, x)); });
+            f.appendChild(ul);
+            bloc.appendChild(f);
+          }
+          corps.appendChild(bloc);
+        });
+        carteVague.appendChild(corps);
+        // Alertes rattachées par donnée (D4) : une seule fois par vague, même si
+        // elles citent plusieurs de ses voies ; dans la carte, donc cachées
+        // quand une vague faite est repliée.
+        const ids = siennes.map(function (v) { return v.id; });
+        alertesRattachees
+          .filter(function (a) { return a.voies.some(function (id) { return ids.indexOf(id) >= 0; }); })
+          .forEach(function (a) { carteVague.appendChild(el('div', 'wave-alerts', a.texte)); });
+        frise.appendChild(carteVague);
+      });
+      s.appendChild(frise);
+      contenu.appendChild(s);
+    }
+
+    // ---- sections de texte (le titre est composé à l'appel, par la fonction
+    // titreSection avec un libellé littéral : c'est là qu'A19 bis le lit)
+    function sectionTexte(titre, elements, classe) {
+      if (!elements || elements.length === 0) return;
+      const s = el('section');
+      s.appendChild(titre);
+      if (classe) elements.forEach(function (x) { s.appendChild(el('div', classe, x)); });
+      else s.appendChild(el('p', 'flat', elements.join(' · ')));
+      contenu.appendChild(s);
+    }
+
+    const alertesGlobales = (donnees.alertes || []).filter(function (a) { return (a.voies || []).length === 0; });
+    if (alertesGlobales.length > 0) {
+      const s = el('section');
+      s.appendChild(titreSection('Alertes', alertesGlobales.length + ' · règles transverses du plan'));
+      const liste = el('ol', 'alerts');
+      alertesGlobales.forEach(function (a) { liste.appendChild(el('li', 'alert', a.texte)); });
+      s.appendChild(liste);
+      contenu.appendChild(s);
+    }
+    sectionTexte(titreSection('En attente', 'nés depuis un point précédent, rattachés au sujet — pas encore placés'),
+      (donnees.enAttente || []).map(function (e) {
+        return e.id + (e.commit ? ' (' + e.commit + ')' : '') + (e.rattachement === 'signalé' ? ' — signalé' : '');
+      }));
+    const horsVagues = donnees.horsVagues || [];
+    if (horsVagues.length > 0) {
+      const s = el('section');
+      s.appendChild(titreSection('Hors vagues', null));
+      const c = el('div', 'chain');
+      horsVagues.forEach(function (h) { c.appendChild(pastille(typeof h === 'string' ? { id: h, statut: null, titre: null } : h)); });
+      s.appendChild(c);
+      contenu.appendChild(s);
+    }
+    sectionTexte(titreSection('⚠ Geste humain', 'personne ne peut le faire à ta place'), donnees.gestesHumains, 'warn human');
+    sectionTexte(titreSection('Dérives', 'signalées, jamais corrigées seules'), donnees.derives, 'warn drift');
+
+    function rafraichirAge() {
+      const minutes = Math.floor((Date.now() - genere) / 60000);
+      age.textContent = 'il y a ' + minutes + ' min';
+      age.className = minutes < 15 ? 'frais' : minutes < 60 ? 'tiede' : 'perime';
+    }
+    rafraichirAge();
+    setInterval(rafraichirAge, 1000);
+  })();
+</script>
+</body>
+</html>

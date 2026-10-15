@@ -299,6 +299,10 @@ describe("textes d'adoption", () => {
     expect(adoptionReadmePreamble()).toContain("MSYS_NO_PATHCONV");
   });
 
+  it("BLG-14 — CHEATSHEET contient epic= dans une ligne set <ID>", () => {
+    expect(CHEATSHEET).toMatch(/^\s*set <ID> epic=/m);
+  });
+
   it("BLG-12 — le préambule d'ADOPTION_README avertit explicitement que le quoting ne suffit pas", () => {
     expect(adoptionReadmePreamble()).toContain("ne suffit pas");
   });

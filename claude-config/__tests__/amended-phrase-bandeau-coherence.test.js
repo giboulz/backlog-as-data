@@ -118,6 +118,62 @@ function decouperSections(raw) {
   return sections.map((s) => ({ ...s, corps: s.corps.join('\n') }));
 }
 
+// ---------------------------------------------------------------------------
+// SKILL-123 — le MOTIF lui-même, sur les deux placements que le dépôt emploie.
+//
+// ⛔ Ce n'est PAS une politique générale de test des bandeaux d'amendement — que
+// le § Hors-scope de specs/skill-105.md refuse explicitement, et qui vit dans la
+// table `POINTS` d'`escalade-arbitrage-bandeau-coherence.test.js`. C'est un test
+// du DÉTECTEUR partagé : quelles FORMES il reconnaît, indépendamment de quelle
+// spec porte quel bandeau.
+//
+// Motif : le détecteur n'a qu'un seul consommateur, qui l'emploie pour RETIRER
+// les paragraphes de bandeau avant de compter le corps. Une forme non reconnue
+// n'y produit aucune erreur — elle laisse simplement le bandeau se compter comme
+// du corps, donc comme sa propre preuve. Le mode de défaillance est silencieux :
+// il se teste ici, ou il ne se teste nulle part.
+describe('SKILL-106/SKILL-123 — AMORCE_BANDEAU reconnaît les deux placements réels du dépôt', () => {
+  // Placement 1 — paragraphe de premier niveau, et paragraphe de CONTINUATION
+  // indenté sous une puce (la forme de specs/skill-13.md, skill-24.md,
+  // skill-27.md, skill-56.md, skill-105.md:608 — bandeau adjacent, après le
+  // corps).
+  it('reconnaît un bandeau en paragraphe, au premier niveau comme indenté', () => {
+    expect(AMORCE_BANDEAU.test('⚠️ **Amendée par [[SKILL-77]]** — …')).toBe(true);
+    expect(AMORCE_BANDEAU.test('  ⚠️ **Amendée par [[SKILL-44]]** — …')).toBe(true);
+    expect(AMORCE_BANDEAU.test('    ⚠️ **Amendée par [[SKILL-110]]** — …')).toBe(true);
+  });
+
+  // Placement 2 — EN TÊTE d'une puce, donc PORTANT le marqueur de liste.
+  // ⚠️ Cette forme n'a pas d'alternative : Markdown ne permet pas de détacher le
+  // bandeau en paragraphe propre tout en le gardant premier dans la puce
+  // (CommonMark : « a list item can begin with at most one blank line » — le
+  // contenu qui suit une ligne blanche sort de la liste). Un ticket qui prescrit
+  // « bandeau en tête de la puce » n'a donc que ce placement.
+  // ⚠️ Mutation-témoin : retirer le groupe de marqueur du motif → rouge.
+  it('reconnaît un bandeau en tête de puce, à puce comme à numéro', () => {
+    expect(AMORCE_BANDEAU.test('- ⚠️ **Amendée par [[SKILL-123]]** — …')).toBe(true);
+    expect(AMORCE_BANDEAU.test('  - ⚠️ **Amendée par [[SKILL-123]]** — …')).toBe(true);
+    expect(AMORCE_BANDEAU.test('* ⚠️ **Amendée par [[SKILL-123]]** — …')).toBe(true);
+    expect(AMORCE_BANDEAU.test('2. ⚠️ **Amendée par [[SKILL-123]]** — …')).toBe(true);
+    expect(AMORCE_BANDEAU.test('10) ⚠️ **Amendée par [[SKILL-123]]** — …')).toBe(true);
+  });
+
+  // ⛔ L'élargissement reste BORNÉ : il reconnaît un marqueur de liste, pas
+  // n'importe quel préfixe. De la prose qui PARLE du bandeau, ou une ligne de
+  // tableau qui le cite en exemple, ne doit pas être retirée du corps — ce
+  // serait perdre du texte réel au comptage.
+  // ⚠️ Mutation-témoin : remplacer le groupe de marqueur par `.*` → rouge.
+  it('ne reconnaît PAS une citation du motif en prose ou en tableau', () => {
+    expect(
+      AMORCE_BANDEAU.test('| **amendement** | paragraphe `⚠️ **Amendée par [[SKILL-NN]]**` |')
+    ).toBe(false);
+    expect(
+      AMORCE_BANDEAU.test('quatre points : un **paragraphe** `⚠️ **Amendée par [[SKILL-106]]**`')
+    ).toBe(false);
+    expect(AMORCE_BANDEAU.test('> ⚠️ **Amendée par [[SKILL-123]]** — …')).toBe(false);
+  });
+});
+
 describe('SKILL-81 — bandeau Amendée par [[SKILL-77]] sur les deux specs livrées qui portent la phrase retirée', () => {
   const fichiersAvecSections = FICHIERS.map((f) => ({
     fichier: f,

@@ -180,3 +180,76 @@ describe("applyFieldAssignment (cœur pur)", () => {
     expect(res.next.blockedBy).toEqual(["SKILL-999"]);
   });
 });
+
+// BLG-14 — `epic` rejoint la whitelist de `set`.
+describe("applyFieldAssignment — epic (BLG-14)", () => {
+  const withEpic: TicketFrontmatter = { ...maturedTicket, epic: "ROLES" };
+
+  it("epic=ROLES sur un ticket sans épic pose next.epic, note vide", () => {
+    const res = applyFieldAssignment(maturedTicket, "epic", "ROLES");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.next.epic).toBe("ROLES");
+    expect(res.note).toBe("");
+  });
+
+  it("epic=AUTRE sur un ticket rattaché remplace (déplacement)", () => {
+    const res = applyFieldAssignment(withEpic, "epic", "AUTRE");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.next.epic).toBe("AUTRE");
+  });
+
+  it("epic= (vide) sur un ticket rattaché retire la clé, note (retiré)", () => {
+    const res = applyFieldAssignment(withEpic, "epic", "");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect("epic" in res.next).toBe(false);
+    expect(res.note).toBe(" (retiré)");
+  });
+
+  it("epic= (vide) sur un ticket sans épic : ok, aucune note", () => {
+    const res = applyFieldAssignment(maturedTicket, "epic", "");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect("epic" in res.next).toBe(false);
+    expect(res.note).toBe("");
+  });
+
+  it("epic=' ROLES' (espace de tête) est refusé, pas trimé en silence", () => {
+    const res = applyFieldAssignment(maturedTicket, "epic", " ROLES");
+    expect(res.ok).toBe(false);
+  });
+
+  it("une valeur multi-ligne est refusée", () => {
+    const res = applyFieldAssignment(maturedTicket, "epic", "a\nstatus: shipped");
+    expect(res.ok).toBe(false);
+  });
+
+  it("epic=backlog-as-data est accepté (D5)", () => {
+    const res = applyFieldAssignment(maturedTicket, "epic", "backlog-as-data");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.next.epic).toBe("backlog-as-data");
+  });
+
+  it("poser ou retirer epic conserve exec et le statut", () => {
+    for (const [fm, v] of [
+      [maturedTicket, "ROLES"],
+      [withEpic, ""],
+    ] as const) {
+      const res = applyFieldAssignment(fm, "epic", v);
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.next.exec).toEqual(maturedTicket.exec);
+      expect(res.next.status).toBe("todo");
+    }
+  });
+
+  it("le refus d'un champ inconnu liste epic", () => {
+    const res = applyFieldAssignment(maturedTicket, "priority", "must");
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error).toMatch(/epic/);
+  });
+});

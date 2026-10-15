@@ -2,7 +2,7 @@
 id: SKILL-134
 title: Recap de gate : separer le bandeau informatif de la gate bloquante conditionnelle
 type: ticket
-status: wip
+status: shipped
 priority: should
 exec:
   model: opus
@@ -130,6 +130,50 @@ Les titres de section ne changent pas : dix assertions les utilisent comme ancre
 
 ### D2 — La liste des signaux est **fermée et énumérée**, et c'est le **seul** critère
 
+> ⚠️ **Supersédé par SKILL-140** — **borné à la LONGUEUR de la liste `/mature`** :
+> elle compte désormais **six** signaux, le sixième étant `(vi) profondeur
+> d'escalade` (D5 de specs/skill-140.md, qui le fait rejoindre cette liste
+> plutôt que créer un arrêt propre). Reste vivant, intégralement : le principe
+> de fermeture (« pas de second critère »), l'égalité d'ensembles, et les cinq
+> signaux énumérés ici.
+
+> ⚠️ **Supersédé par SKILL-141** — **borné à la COMPOSITION de la liste
+> `/mature`** : `(ii)` `parked/wont`, `(iii)` `escalades hors lot` et `(v)` `lot
+> non énuméré` l'ont QUITTÉE. Ils rapportaient un fait que la passe traite de la
+> même façon quelle que soit la réponse — leur conduite est fixée par l'Étape 6,
+> l'Étape 2 et le § Arguments —, et « oui » n'y achetait rien : la question ne
+> pouvait que stopper. Leur fait reste devant l'utilisateur, dans le bandeau ;
+> celui de `(v)` y est écrit par la **mention de constitution** de la ligne
+> `Lot`, que ce ticket ajoute. Restent armants : `(i)`, `(iv)` et `(vi)`, sans
+> renumérotation des labels. Reste vivant, intégralement : le principe de
+> fermeture, l'égalité d'ensembles, le ⛔ « pas de second critère » ci-dessous,
+> et les conduites que les trois signaux rapportaient — aucune n'est relâchée.
+
+> ⚠️ **Supersédé par SKILL-142** — **borné, encore, à la COMPOSITION de la liste
+> `/mature`** : `(vi)` `profondeur d'escalade` l'a QUITTÉE à son tour, de sorte
+> que la phrase « Restent armants : `(i)`, `(iv)` et `(vi)` » du bandeau
+> ci-dessus ne vaut plus. **Restent armants : `(i)` et `(iv)`**, toujours sans
+> renumérotation des labels. ⛔ Aucun arrêt n'est retiré : à profondeur ≥ 2, le
+> plancher de dosage de l'Étape 5.5 relève le cas de dosage, donc `(iv)` était
+> armé partout où `(vi)` l'était. Reste vivant, intégralement : le principe de
+> fermeture, l'égalité d'ensembles, et la conduite que `(vi)` rapportait — le
+> régime `## Inventaire` de l'Étape 5 —, qui n'est pas relâchée. ⚠️ Le ⛔ « pas de
+> second critère » ci-dessous reste vivant lui aussi, mais son **illustration**
+> est supersédée : SKILL-142 (D4) fait porter la clause par la **propriété**
+> — marquage et armement sont indépendants —, une instance ne survivant qu'en
+> illustration.
+
+> ⚠️ **Supersédé par SKILL-150** — **borné aux deux signaux restants, `(i)` et
+> `(iv)`, dans les deux skills** : `(iv)` quitte la liste **sans remplaçant** — le
+> dosage de challenge et la revue `none` sont des **décisions** du skill,
+> affichées au bandeau, et un autre dosage se demande avant l'invocation (D1 de
+> specs/skill-150.md) ; `(i)` change de **prédicat** — il ne s'arme plus sur
+> `mode: cross-repo` (un dépôt différent), mais sur un dépôt **deviné** : l'id
+> trouvé dans la session **et** dans `$HOME/.claude`, deux dépôts git distincts
+> (D2), sous la clé `dépôt ambigu`, dans `/mature` comme dans `/sdd-run-ticket`.
+> Reste vivant, intégralement : le principe de fermeture, l'égalité d'ensembles,
+> et le ⛔ « pas de second critère » ci-dessous, par sa propriété.
+
 | Skill | Signaux qui arment la gate |
 |---|---|
 | `/mature` | (i) `mode: cross-repo` · (ii) un ticket du lot en `parked`/`wont` · (iii) des escalades **hors lot** signalées et non traitées · (iv) une **proposition** affichée que l'utilisateur peut override — dosage de challenge (§ Étape 5.5) ou `review none` (§ Étape 6, SKILL-124 D3) · (v) lot **non énuméré par l'utilisateur** (invocation sans argument, § Arguments) |
@@ -184,6 +228,24 @@ Le précédent du dépôt est un bandeau **par section supersédée**, pas un pa
 dans le bandeau » doit rester rouge quelque part, et MAT13 est son domicile historique.
 
 ### D5 — Les deux transcrits d'exemple ne subissent **pas** le même sort
+
+> ⚠️ **Supersédé par SKILL-139** — **borné au « aucune retouche » du transcrit
+> cross-repo** : ce que cette section a tranché — la **présence** de l'arrêt dans
+> `steps/cross-repo.md` — **reste vivant**, cross-repo étant bien le seul signal qui
+> arme la gate de `/sdd-run-ticket`. Sa **forme**, en revanche, n'a jamais été
+> arbitrée ici : le transcrit montrait un bloc unique se fermant sur sa question,
+> c'est-à-dire la forme d'avant D1. SKILL-139 le passe aux **deux blocs** (bandeau,
+> puis bloc de gate avec son en-tête et sa ligne de signal), question conservée. Le
+> sort du transcrit **same-repo**, second tiret ci-dessous, reste vivant lui aussi.
+
+> ⚠️ **Supersédé par SKILL-150** — **borné à la présence de l'arrêt dans le
+> transcrit cross-repo**, que le bandeau ci-dessus déclarait encore vivante : un
+> id trouvé seulement dans `$HOME/.claude` est une résolution **déterministe**,
+> et cross-repo n'arme plus la gate (D2 de specs/skill-150.md). Le transcrit de
+> `steps/cross-repo.md` montre donc le bandeau, puis le cycle qui enchaîne — plus
+> d'en-tête de gate, de question ni de réponse. Reste vivant : le sort du
+> transcrit **same-repo** (second tiret ci-dessous), et le principe qu'un
+> transcrit d'exemple enseigne exactement la forme que le skill prescrit.
 
 C'est le point contre-intuitif du ticket, et la raison pour laquelle il porte un test
 à assertion **positive** :
@@ -293,6 +355,28 @@ ligne a déjà bougé entre l'ouverture du ticket et sa maturation — § Re-con
    section ne change pas**. La prose d'ouverture et la clause finale « Réponse
    explicitement `non` ou `n` → **arrêter**. Sinon **continuer** … » sont réécrites
    selon D10 — la seconde n'est **pas** déplacée telle quelle sous la gate (D3).
+   > ⚠️ **Supersédé par SKILL-140** — **borné au COMPTE** (« les **cinq**
+   > signaux de D2 ») : la gate en compte désormais **six**, le sixième étant
+   > `(vi) profondeur d'escalade` (D5 de specs/skill-140.md). Reste vivant, et
+   > intégralement : le découpage bandeau/gate, la question sans défaut, la
+   > sémantique de la réponse, et le titre de section inchangé.
+
+   > ⚠️ **Supersédé par SKILL-141** — **borné au COMPTE, encore** : `(ii)`
+   > `parked/wont`, `(iii)` `escalades hors lot` et `(v)` `lot non énuméré` ont
+   > QUITTÉ la liste, qui ne vaut donc ni les **cinq** signaux écrits ici ni les
+   > six du bandeau ci-dessus. Aucun de ces trois bandeaux ne fige plus un
+   > nombre : le mot-compte se **dérive** des entrées réellement présentes, des
+   > deux côtés (skill et test). Reste vivant, et intégralement : le découpage
+   > bandeau/gate, la question sans défaut, la sémantique de la réponse, et le
+   > titre de section inchangé.
+
+   > ⚠️ **Supersédé par SKILL-142** — **borné à l'APPARTENANCE de `(vi)`**, que
+   > les deux bandeaux ci-dessus laissaient intacte en ne corrigeant que le
+   > COMPTE : le signal `profondeur d'escalade` a QUITTÉ la liste à son tour, qui
+   > ne porte plus que `(i)` et `(iv)`. Le mot-compte, lui, reste **dérivé** —
+   > aucun des trois bandeaux n'en fige un, et celui-ci pas davantage. Reste
+   > vivant, et intégralement : le découpage bandeau/gate, la question sans
+   > défaut, la sémantique de la réponse, et le titre de section inchangé.
 2. **`commands/mature.md`, § Étapes 4, 5, 5.5 et 6** — les quatre clauses « attendent
    l'aval du § Récap » (D10).
 3. **`commands/mature.md`, § Étape 3, dernière phrase** — « seul point d'arrêt
@@ -341,6 +425,11 @@ ligne a déjà bougé entre l'ouverture du ticket et sa maturation — § Re-con
 - **`steps/cross-repo.md`** — aucune retouche (D5). C'est un **hors-scope actif** :
   le § Tests 6 l'asserte positivement, parce que le geste le plus probable d'un
   implémenteur pressé est de « nettoyer » les deux transcrits ensemble.
+  > ⚠️ **Supersédé par SKILL-139** — **borné à cette puce** : le fichier **est**
+  > retouché, sa forme passant aux deux blocs (voir le bandeau de D5). Ce qui reste
+  > vivant : le caractère **actif** du hors-scope — le § Tests 6 asserte toujours
+  > positivement, et il asserte désormais la **forme** en plus de la présence. Les
+  > autres puces de ce § ne sont pas visées.
 - **`commands/reflect.md`** et **`commands/improve-skill.md`** — aucune retouche (D8),
   assertées positivement au § Tests 7.
 - **Les deux commentaires historiques de tests** (D7) — aucune retouche.
@@ -360,6 +449,16 @@ ligne a déjà bougé entre l'ouverture du ticket et sa maturation — § Re-con
 
 ## Tests
 
+> ⚠️ **Supersédé par SKILL-150** — **borné aux cas 3, 6 et 8, et à la
+> composition de la liste du cas 2** : `(iv)` a quitté la gate de `/mature` sans
+> remplaçant (D1 de specs/skill-150.md), et `(i)` ne s'arme plus sur cross-repo
+> mais sur un dépôt **deviné**, sous la clé `dépôt ambigu` (D2). La gate de
+> `/sdd-run-ticket` vaut donc exactement `{dépôt ambigu}` (cas 3) ; le transcrit
+> cross-repo ne **conserve plus** l'arrêt — bandeau, puis enchaînement du cycle
+> (cas 6) ; la confirmation de l'Étape 1.1 est conditionnée à `ambiguous`, plus
+> au mode (cas 8, sa dernière phrase). Reste vivant : l'égalité d'ensembles du
+> cas 2, et les cas 1, 4, 5, 7, 9, 10 et 11.
+
 Cas 1 à 9 et 11 dans le fichier neuf `__tests__/recap-bandeau-gate-coherence.test.js` ;
 cas 10 dans `__tests__/mature-skill-coherence.test.js`. Chaque cas nomme sa
 **mutation-témoin** — la retouche **du fichier qu'il lit**, rejouée et non seulement
@@ -376,6 +475,20 @@ décrite, qui doit faire virer **ce cas-là** au rouge.
    sur la présence.
    ⚠️ Deux mutations-témoins, la seconde étant celle qui manquait : retirer l'un des
    cinq signaux → rouge ; **ajouter** un sixième signal non prévu par D2 → rouge.
+   > ⚠️ **Supersédé par SKILL-140** — **borné au COMPTE** (« cinq », et la
+   > mutation-témoin qui vise « un sixième signal ») : la liste en compte
+   > désormais six, le sixième étant prévu par D5 de specs/skill-140.md. R2 vise
+   > désormais **six** signaux et sa seconde mutation-témoin un **septième**.
+   > Reste vivant : l'égalité des ensembles, et la première mutation-témoin
+   > (retirer l'un des signaux → rouge), que SKILL-140 ne relâche pas.
+
+   > ⚠️ **Supersédé par SKILL-141** — **borné au COMPTE, encore** : `(ii)`,
+   > `(iii)` et `(v)` ont QUITTÉ la liste. R2 ne vise plus aucun compte écrit à
+   > la main : le mot-compte de son titre est **dérivé** de `SIGNAUX_MATURE`, et
+   > sa seconde mutation-témoin vise le signal **suivant**, quel que soit le
+   > nombre présent. Reste vivant : l'égalité des ensembles, et la première
+   > mutation-témoin (retirer l'un des signaux → rouge), qu'aucun des deux
+   > tickets ne relâche.
 3. **Mêmes deux cas pour `commands/sdd-run-ticket.md`, § `Étape 5 — Récap avant
    lancement`** : premier bloc sans interrogation · gate présente dont la liste vaut
    **exactement** `{CROSS-REPO}`.
@@ -403,6 +516,11 @@ décrite, qui doit faire virer **ce cas-là** au rouge.
    `Procéder ? (oui / non)` et `[utilisateur] oui`, **dans cet ordre** (D5).
    ⚠️ Mutation-témoin : retirer la ligne `Procéder ? (oui / non)` de ce fichier →
    rouge. C'est l'assertion qui empêche le nettoyage par symétrie.
+   > ⚠️ **Supersédé par SKILL-139** — **borné à ce que cet item asserte**, c'est-à-dire
+   > la seule **présence** de trois ancres. R6 asserte désormais la **forme** : bandeau,
+   > puis en-tête de gate, puis ligne de signal, puis question, puis réponse — cinq
+   > ancres, dans cet ordre. Reste vivant : la mutation-témoin citée ici (retirer la
+   > question → rouge), que SKILL-139 ne relâche pas.
 7. **`/reflect` et `/improve-skill` gardent leur régime au cas par cas** (D8), assertion
    **bornée à leur section** `## Récap avant effets de bord` : la locution
    `au cas par cas` y apparaît, et `défaut oui` n'y apparaît pas. ⛔ Pas de lecture du
@@ -664,3 +782,113 @@ le 2026-09-15 sur la première rédaction de cette spec. Chaque objection a une 
   écrire** : ce sont des confirmations, pas des objections. Conservées ici parce que
   « rien à signaler » est une information — elles attestent que les hors-scope actifs
   du ticket et l'arithmétique de D1 ont été vérifiés par un tiers vierge.
+
+## Escalades (D10)
+
+### E1 (finding 1) — le signal (iv) de D2 est armé à chaque passe : le chemin nominal sans question est inatteignable dans `/mature`
+→ Traitée par SKILL-139 (2026-09-18).
+
+**Ce que la gate a trouvé.** Les **trois** relecteurs l'ont remonté indépendamment
+(uniques 1 et 2 de la liste agrégée). D2 pose le signal (iv) — « une **proposition**
+affichée que l'utilisateur peut override — dosage de challenge (§ Étape 5.5) ou
+`review none` (§ Étape 6) ». Or la ligne `Challenge : cas <0|1|2|3> → <n>
+challenger(s) vierge(s)` est un champ **inconditionnel** du gabarit du bandeau
+(`commands/mature.md`, § Récap avant effets de bord), et le § Portée 1 de cette spec
+le gèle explicitement (« il porte exactement les champs que porte le gabarit
+actuel »). Le tableau de dosage de l'Étape 5.5 rend toujours un cas, cas 0 compris :
+la proposition est donc **affichée à toutes les passes**, (iv) est armé à toutes les
+passes, et la gate est rendue à 100 % des invocations de `/mature`.
+
+Deux clauses du fichier livré sont alors vraies séparément et fausses ensemble —
+« aucun signal → aucune question, le chemin est nominal » et « afficher cette
+proposition arme la gate ». C'est le motif que D2 interdit nommément deux paragraphes
+plus haut, rouvert par D2 lui-même.
+
+Conséquence : la friction que ce ticket existe pour supprimer
+(`recap-defaut-oui-traite-comme-bloquant`, n=4) resterait **intacte** pour `/mature`,
+et le § Problème (« Sur le chemin nominal il n'y a plus de question du tout »)
+serait faux du skill qu'il vise en premier.
+
+**Pourquoi l'implémenteur ne pouvait pas le corriger.** Les deux issues sont des
+décisions de *quoi*. D2 se déclare « liste **fermée et énumérée** » et a été arbitrée
+au challenge de la maturation, contre une objection nommée (« supprimer la question
+sur le chemin nominal supprimerait le **seul canal** de cet override », câblage de
+SKILL-124 D3) : borner (iv) revient à rouvrir cet arbitrage, l'élargir revient à
+renoncer au régime que le § Problème promet. Aucun test ne peut départager — le cas
+R2 vérifie l'**égalité des ensembles** de signaux, jamais leur **atteignabilité**.
+
+**Issues possibles, non tranchées.**
+
+- **(a) Borner (iv)** — n'armer la gate que lorsque la proposition **s'écarte** de ce
+  que l'utilisateur a demandé, ou seulement pour `review none` (dont SKILL-124 D3
+  câble nommément la sémantique sur la réponse au récap), en laissant le dosage de
+  challenge s'appliquer sans question. Coût : le canal d'override du dosage
+  disparaît, ce que le challenge avait refusé.
+- **(b) Assumer que la gate de `/mature` est armée à chaque passe** — et écrire que
+  le régime « bandeau seul, sans question » ne vaut que pour `/sdd-run-ticket`. Coût :
+  le ticket ne ferme sa friction que sur un des deux skills, et son titre devient
+  trompeur pour l'autre.
+- **(c) Rendre la ligne `Challenge` conditionnelle** dans le bandeau — ne l'afficher
+  qu'au-delà du cas 0. Coût : touche un champ que le § Portée 1 gèle, et prive
+  l'utilisateur de l'information « aucun challenger n'a été lancé ».
+
+**Diagnostic de méthode (`rules/maturation.md`) : contrôle 3.** « Énumérer les
+branches et les régimes du mécanisme touché. Une portée qui touche un prédicat, un
+dosage ou une machine à états doit dire ce qu'elle fait de **chacun** de ses cas — pas
+seulement de celui qui a motivé le ticket. » Le mécanisme touché est le **prédicat
+d'armement de la gate** ; (iv) a été ajouté en pensant au seul cas qui l'a motivé
+(l'utilisateur veut overrider), sans dérouler ce qu'il fait du cas 0, où la
+proposition est affichée et où personne ne veut rien overrider. La question
+« la ligne `Challenge` est-elle affichée en cas 0 ? » n'a jamais été posée.
+
+---
+
+### E1 (finding 3) — le transcrit cross-repo, verrouillé en hors-scope actif, montre désormais une forme de récap que D1 interdit
+→ Traitée par SKILL-139 (2026-09-18).
+
+**Ce que la gate a trouvé.** Remonté par le relecteur d'axe 2 (unique 3 de la liste
+agrégée). `steps/cross-repo.md`, § « Variante cross-repo », montre un récap dont le
+**bloc unique** se ferme sur `Procéder ? (oui / non)` : bandeau et question dans le
+même bloc, sans en-tête de gate ni ligne de signal. Le gabarit neuf de l'Étape 5 de
+`commands/sdd-run-ticket.md` exige au contraire **deux** blocs — bandeau non
+interrogatif, puis un bloc de gate ouvert par `⛔ Gate — n'affiche QUE les signaux
+réellement armés :` et sa ligne `(i) cross-repo — …`.
+
+L'Étape 4.5 de `commands/sdd-run-ticket.md` fait lire `steps/cross-repo.md` **EN
+ENTIER** juste avant l'Étape 5. L'agent cross-repo lit donc, immédiatement avant
+d'émettre son récap, un exemple de la forme même que les cas R1 et R3 rougissent des
+deux côtés — et c'est le **seul** mode où la gate mord réellement.
+
+**Pourquoi l'implémenteur ne pouvait pas le corriger.** Le § Hors-scope de cette spec
+déclare `steps/cross-repo.md` « **aucune retouche** (D5) … et surtout pas « par
+symétrie » », et le § Tests 6 le **verrouille positivement** (le cas R6 rougit si la
+ligne disparaît). Éditer ce fichier reviendrait à violer un hors-scope actif que la
+spec a écrit exprès pour empêcher ce geste-là.
+
+D5 n'a arbitré que la **présence** de l'arrêt dans ce transcrit — « l'arrêt qu'il
+montre y devient correct, pas contradictoire » — et cette phrase reste vraie. Ce que
+D5 n'a jamais arbitré, c'est la **forme** de ce récap, que D1 change. Trancher, c'est
+élargir la portée : une décision de *quoi*.
+
+**Issues possibles, non tranchées.**
+
+- **(a) Élargir la portée** — mettre à jour le transcrit de `steps/cross-repo.md` pour
+  qu'il montre les deux blocs, en conservant sa question (le cas cross-repo arme
+  bien la gate), et amender D5, le § Hors-scope et le cas R6 en conséquence. Coût :
+  R6 doit être réécrit pour asserter la **forme** et non plus la seule présence ;
+  un hors-scope déclaré est levé en cours de cycle.
+- **(b) Laisser le transcrit tel quel** et écrire dans D5 que la forme de l'exemple
+  est périmée et sans autorité, le gabarit de l'Étape 5 faisant seul foi. Coût : le
+  dépôt livre sciemment un exemple faux, lu en entier par chaque agent cross-repo
+  juste avant le geste qu'il illustre.
+- **(c) Retirer le récap du transcrit** et n'y laisser que l'enchaînement qui suit.
+  Coût : le seul exemple d'une gate réellement armée disparaît du corpus.
+
+**Diagnostic de méthode (`rules/maturation.md`) : contrôle 2.** « Dérouler l'effet de
+bord du geste prescrit. Pour chaque geste : qu'est-ce qui référence ce que j'insère,
+déplace ou supprime ? » Le geste prescrit — scinder le gabarit en deux blocs — périme
+**tout** ce qui montre ce gabarit. La maturation a bien recensé les deux transcrits
+et statué sur la **ligne** `Procéder ?` qu'ils portent (D5), mais n'a pas déroulé
+l'effet de bord sur leur **structure** : un exemple qui reproduit un gabarit est
+invalidé par un changement de gabarit, pas seulement par la suppression d'une de ses
+lignes.

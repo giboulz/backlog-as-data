@@ -39,10 +39,14 @@ const REPO_ROOT = path.join(__dirname, '..');
 
 const SKILL_13_FILE = 'specs/skill-13.md';
 const SKILL_85_FILE = 'specs/skill-85.md';
+const SKILL_14_FILE = 'specs/skill-14.md';
+const SKILL_125_FILE = 'specs/skill-125.md';
 const SPEC_106 = 'specs/skill-106.md';
 const SPEC_85 = 'specs/skill-85.md';
+const SPEC_166 = 'specs/skill-166.md';
 const ID_106 = 'SKILL-106';
 const ID_85 = 'SKILL-85';
+const ID_166 = 'SKILL-166';
 const BANDEAU_85 = texteBandeau(ID_85);
 
 // Le bloc `guards` LITTÉRAL du § D2 de specs/skill-13.md, tel qu'il existait
@@ -145,12 +149,132 @@ const POINTS = [
       );
     },
   },
+  // --- SKILL-166 (§ Portée 6, specs/skill-166.md) — la localisation lit la
+  // plage `<ref>..HEAD`, plus le seul sujet du HEAD ; `locateImplementer`
+  // gagne `ref`, son retour gagne `candidates` et `refError`, `--worktree` est
+  // honoré en same-repo, et `start` gagne `candidates` (treize clés). Neuf
+  // points de specs LIVRÉES le rendent faux (sept à la première passe, deux
+  // ajoutés en reprise) : chacun porte son bandeau, adjacent.
+  {
+    nom: 'specs/skill-14.md § D2 — `found: false` et sélection par le sujet du HEAD',
+    fichier: SKILL_14_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: "- **`found: false`** (pas d'erreur de code) quand aucun worktree ne porte, en HEAD, un",
+    endAnchor: "⚠️ **Symétrie avec l'Étape 6.1 actuelle**",
+    corpsIntact: (tranche) => {
+      const plat = platir(tranche);
+      return (
+        plat.includes('retenir le **premier** dont le sujet contient `(<TICKET-ID>)`. `--worktree` est ignoré') &&
+        plat.includes('on **vérifie** que le HEAD de ce worktree porte bien `(<TICKET-ID>)`')
+      );
+    },
+  },
+  {
+    nom: 'specs/skill-14.md § D3 — retour `{ found, worktree, sha, commitSubject }`, cas « dont le HEAD porte »',
+    fichier: SKILL_14_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: '`export function locateImplementer({ sessionRoot, ticketId, mode, worktreePath })`',
+    endAnchor: '- **`main(argv)` verbe `locate`**',
+    corpsIntact: (tranche) => {
+      const plat = platir(tranche);
+      return (
+        plat.includes('→ `{ found, worktree, sha, commitSubject }`') &&
+        plat.includes('(a) un worktree dont le HEAD porte `(<TICKET-ID>)`')
+      );
+    },
+  },
+  {
+    nom: 'specs/skill-125.md § D1 — « le CONTRAT de `preflight.mjs` intact », `POINTS` sans entrée',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: 'Ce qui reste intact est le **contrat** de `preflight.mjs`',
+    endAnchor: '⚠️ **Une exception, et une seule',
+    corpsIntact: (tranche) =>
+      platir(tranche).includes(
+        '`POINTS` de `__tests__/preflight-contract-bandeau-coherence.test.js` ne gagne **aucune** entrée'
+      ),
+  },
+  {
+    nom: 'specs/skill-125.md § D3 — liste fermée des douze clés de `start`',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: '"verb": "start", "ticket": "SKILL-NN",',
+    endAnchor: 'node <GATE> integrity --worktree',
+    corpsIntact: (tranche) =>
+      tranche.includes('"ref": "main", "rangeCount": 1, "rangeError": null') &&
+      platir(tranche).includes('`found: false` → tous les champs suivants sont à `null`'),
+  },
+  {
+    nom: 'specs/skill-125.md § D6 — puce 6.1, conduite `rangeCount: 0` motivée par le résiduel',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: "- **6.1** — l'appel `preflight locate` devient",
+    endAnchor: '- **6.2** — le bloc',
+    corpsIntact: (tranche) =>
+      platir(tranche).includes('`found: true` **mais** `rangeCount: 0` → STOP, worktree résiduel'),
+  },
+  {
+    nom: 'specs/skill-125.md § Hors-scope — puce « Le défaut de `locate` »',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: '- **Le défaut de `locate`** — documenté et daté',
+    endAnchor: '- **`tools/review-log/write.mjs`** — non modifié.',
+    corpsIntact: (tranche) => platir(tranche).includes('⛔ **Ce ticket ne corrige pas `locate`**'),
+  },
+  {
+    nom: 'specs/skill-125.md § Hors-scope — puce « Le contrat de `preflight.mjs` »',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: '- **Le contrat de `preflight.mjs`** — ni verbe ajouté',
+    endAnchor: '- **Le découpage de `commands/sdd-run-ticket.md`**',
+    corpsIntact: (tranche) => platir(tranche).includes('ni signature changée, ni champ JSON touché'),
+  },
+  // Finding 2 de la revue SKILL-166 : deux points de plus, oubliés à la
+  // première passe — le groupe `start` du § Tests (cas 35 « tous les champs
+  // suivants à `null` », cas 39 « `found: true` et `rangeCount: 0` », que le
+  // test 39 de `__tests__/sdd-gate-coherence.test.js` contredit désormais) et
+  // le point 5 du § Vérification (« `locateImplementer` décide `found` sur le
+  // sujet du HEAD »).
+  {
+    nom: 'specs/skill-125.md § Tests — groupe `start`, cas 35 et 39 (plage vide → `found: true`)',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: '**`main(argv)` — verbe `start`**',
+    endAnchor: '**`main(argv)` — verbe `integrity`**',
+    corpsIntact: (tranche) => {
+      const plat = platir(tranche);
+      return (
+        plat.includes('`found: false`, tous les champs suivants à `null`') &&
+        plat.includes('→ `found: true` **et** `rangeCount: 0`')
+      );
+    },
+  },
+  {
+    nom: 'specs/skill-125.md § Vérification, point 5 — `found` décidé sur le sujet du HEAD',
+    fichier: SKILL_125_FILE,
+    id: ID_166,
+    specRenvoi: SPEC_166,
+    startAnchor: '**5. Les trois verbes tournent pour de vrai**',
+    endAnchor: '**6. Plafond.**',
+    corpsIntact: (tranche) =>
+      platir(tranche).includes('`locateImplementer` décide `found` sur le sujet du HEAD'),
+  },
 ];
 
 describe('Bandeaux d\'amendement du contrat de preflight.mjs sur les specs livrées (table POINTS, multi-amendeurs)', () => {
   const contenus = {
     [SKILL_13_FILE]: readNormalized(REPO_ROOT, SKILL_13_FILE),
     [SKILL_85_FILE]: readNormalized(REPO_ROOT, SKILL_85_FILE),
+    [SKILL_14_FILE]: readNormalized(REPO_ROOT, SKILL_14_FILE),
+    [SKILL_125_FILE]: readNormalized(REPO_ROOT, SKILL_125_FILE),
   };
 
   // Un `it` par point (pas une assertion pour tous) : le message dit

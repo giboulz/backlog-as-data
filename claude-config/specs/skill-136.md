@@ -2,7 +2,7 @@
 id: SKILL-136
 title: sdd-gate-coherence.test.js ne se charge plus : SyntaxError au transform vitest, zero test collecte
 type: ticket
-status: wip
+status: shipped
 priority: should
 kind: bug
 exec:
@@ -249,8 +249,22 @@ grep -n "file: '.gitattributes'" __tests__/commands-shape-coherence.test.js
    valait 190 à la maturation et bouge à chaque fichier ajouté.
 
 ⛔ **Le commit ne contient que deux fichiers** : `.gitattributes` et le fichier de
-test neuf. `git diff main --stat` le montre, et c'est une assertion de la
-§ Vérification.
+test neuf. C'est le commit `fix(SKILL-136): …` lui-même qui porte cette
+contrainte, pas la branche entière : `git show --stat <sha du commit fix>` le
+montre, et c'est une assertion de la § Vérification.
+
+> ⚠️ **Amendement (2026-09-17)** — la branche porte, en plus du commit `fix`,
+> des commits `chore(backlog)`/`docs` légitimes et distincts : l'ouverture puis
+> la clôture `wont` de `SKILL-137` (la référence pendante M2 que la première
+> rédaction de cette spec avait laissée dans ses propres § Tests/§ Challenge —
+> voir `specs/skill-137.md` § Caduc, arbitré avec l'utilisateur), et le bandeau
+> d'exemption M2 posé directement dans cette spec (§ Tests, § Challenge) pour
+> la fermer. Ces commits ne touchent ni `.gitattributes` ni le fichier de test
+> neuf ; ils ne contredisent donc pas la contrainte ci-dessus, posée sur le
+> commit `fix` lui-même. Ce qu'ils changent : `git diff main --stat` sur
+> l'**ensemble** de la branche montre désormais plus de deux fichiers
+> (`backlog.json`, `specs/backlog.md`, `specs/skill-136.md`, `specs/skill-137.md`
+> en plus des deux attendus) — voir § Vérification 5, amendée en conséquence.
 
 ## Hors-scope
 
@@ -279,6 +293,14 @@ test neuf. `git diff main --stat` le montre, et c'est une assertion de la
   de ce ticket, le geste local du § Correction attendue 3 dans son worktree.
 
 ## Tests
+
+> ⚠️ **Exemption M2 (politique SKILL-72, corrigée par SKILL-79).** Le cas 3
+> ci-dessous doit **nommer** les anciens noms de fichier de test qu'il interdit
+> d'écrire, sans quoi il n'énonce rien : `aggregator-wiring.test.js` et
+> `skill-size-ceiling.test.js` y sont des **exemples de ce qu'il ne faut pas
+> écrire**, jamais des renvois vers un fichier qui existerait encore. Ce bandeau
+> porte l'exemption — c'est la forme que le dépôt sanctionne pour une spec qui
+> doit citer un ancien chemin (`__tests__/helpers/legacy-path-policy.js`).
 
 Trois cas, dans le fichier neuf `__tests__/eol-lock-coherence.test.js`. Chacun
 nomme sa **mutation-témoin** — la retouche du fichier qu'il lit, **rejouée** et non
@@ -392,10 +414,14 @@ lequel, c'est le champ `mode` de l'Étape 1 qui le dit).
    ```
    Attendu : `text: auto` et `eol: lf`.
 
-5. **Le commit ne change aucun blob et ne touche que deux fichiers** :
+5. **Le commit ne change aucun blob, et le commit `fix` ne touche que deux
+   fichiers** — voir l'amendement du § Portée (2026-09-17) : la branche porte
+   en plus des commits `chore(backlog)`/`docs` légitimes, donc `git diff main
+   --stat` sur l'ensemble de la branche n'est plus limité à deux fichiers :
    ```bash
-   git ls-files --eol | grep -c "^i/crlf"        # 0
-   git diff main --stat                          # .gitattributes + le test neuf, rien d'autre
+   git ls-files --eol | grep -c "^i/crlf"                      # 0
+   git log --format='%H %s' | grep '^[0-9a-f]* fix(SKILL-136)' # isole le commit fix
+   git show --stat <sha du commit fix>                         # .gitattributes + le test neuf, rien d'autre
    ```
 
 6. **La ligne universelle est la dernière, et elle est après la 36ᵉ** :
@@ -416,6 +442,11 @@ lequel, c'est le champ `mode` de l'Étape 1 qui le dit).
    un geste de l'utilisateur.
 
 ## Challenge
+
+> ⚠️ **Exemption M2 (politique SKILL-72, corrigée par SKILL-79).** L'objection
+> reprise plus bas cite `aggregator-wiring.test.js` pour dire précisément que
+> l'écrire était l'erreur : la mention est un **exemple**, jamais un renvoi. Ce
+> bandeau porte l'exemption, au même titre que celui du § Tests.
 
 Deux challengers vierges (cas 2 du dosage — signal « dépendance externe » : la
 cause est un comportement de vite/vitest et le correctif repose entièrement

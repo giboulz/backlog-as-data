@@ -10,25 +10,29 @@
 > (+ `priority` = engagement MoSCoW, bloc `exec` = maturation).
 > Détail : `node "$HOME/.claude/tools/backlog/backlog.mjs" help`.
 
-## À maturer (2)
+## À maturer (7)
 
 - **SKILL-117 — fastship Etape 3 porte la prose que SKILL-116 retire de send : divergence a arbitrer** _(could)_ — [spec](skill-117.md)
-- **SKILL-135 — Borner la sortie de l orchestrateur aux frontieres de gate : le tour ne se clot pas sur une intention** _(should)_ — [spec](skill-135.md)
+- **SKILL-138 — decidedAt extrait par la premiere date du corps, pas la date de decision (extractDecidedAt)** _(should)_ — [spec](skill-138.md)
+- **SKILL-154 — suivi : annoter une voie debranche sa derivation d etat, en silence — etapes est le seul texte libre, et il vaut travail hors-ticket** _(should)_ — [spec](skill-154.md)
+- **SKILL-171 — sdd-run-ticket : branches conditionnelles en fichiers d'étape, liste steps émise par preflight** _(should)_ — [spec](skill-171.md)
+- **SKILL-172 — sdd-run-ticket : séparer le quoi du pourquoi dans les sections du tronc** _(could)_ — [spec](skill-172.md)
+- **SKILL-173 — mature : sortir l'historique caduc et les branches conditionnelles (spawn challenger, inventaire, gate d'ouverture)** _(should)_ — [spec](skill-173.md)
+- **SKILL-174 — mature : séparer le quoi du pourquoi (récap, sonde, gate de fermeture)** _(could)_ — [spec](skill-174.md)
 
 ## Todo (0)
 
 _(vide)_
 
-## WIP (2)
+## WIP (1)
 
-- **SKILL-134 — Recap de gate : separer le bandeau informatif de la gate bloquante conditionnelle** _(should · opus · high · review:deep · 2026-09-15)_ — [spec](skill-134.md)
-- **SKILL-136 — sdd-gate-coherence.test.js ne se charge plus : SyntaxError au transform vitest, zero test collecte** _(should · sonnet · medium · review:deep · 2026-09-16)_ — [spec](skill-136.md)
+- **SKILL-170 — sdd-run-ticket : sortir du skill le texte de référence (agents parallèles, cas d'usage)** _(should · sonnet · medium · review:light · 2026-10-15)_ — [spec](skill-170.md)
 
 ## Mergé (0)
 
 _(vide)_
 
-## Livré (128)
+## Livré (156)
 
 - **SKILL-01 — Adopter le backlog-as-data sur claude-config : regle de propriete des artefacts globaux** _(should)_ — [spec](skill-01.md)
 - **SKILL-02 — Registre de findings, axes non partitionnes, prose de reassurance interdite, doctrine deep** _(should · opus · high · review:light · 2026-07-20)_ — [spec](skill-02.md)
@@ -74,9 +78,37 @@ _(vide)_
 - **SKILL-130 — Critere doc-only : le predicat de la condition 2 porte sur le ROLE (mode d emploi), pas sur la lecture** _(should · sonnet · medium · review:deep · 2026-09-13)_ — [spec](skill-130.md)
 - **SKILL-131 — Promouvoir le detecteur de bandeau Supersede par en helper partage et migrer ses cinq porteurs** _(should · sonnet · medium · review:deep · 2026-09-13)_ — [spec](skill-131.md)
 - **SKILL-133 — mature Etape 4 : regime de fermeture d une escalade traitee sur place** _(should · sonnet · medium · review:deep · 2026-09-13)_ — [spec](skill-133.md)
+- **SKILL-134 — Recap de gate : separer le bandeau informatif de la gate bloquante conditionnelle** _(should · opus · high · review:deep · 2026-09-15)_ — [spec](skill-134.md)
+- **SKILL-135 — Borner la sortie de l orchestrateur aux frontieres de gate : le tour ne se clot pas sur une intention** _(should · sonnet · medium · review:light · 2026-09-25)_ — [spec](skill-135.md)
+- **SKILL-136 — sdd-gate-coherence.test.js ne se charge plus : SyntaxError au transform vitest, zero test collecte** _(should · sonnet · medium · review:deep · 2026-09-16)_ — [spec](skill-136.md)
+- **SKILL-139 — Recap de gate : dissocier afficher et armer le signal (iv), et remettre le transcrit cross-repo a la forme a deux blocs** _(should · opus · high · review:deep · 2026-09-18)_ — [spec](skill-139.md)
 - **SKILL-14 — Outiller l Etape 6.1 : localisation du worktree implementeur + SHA dans le verbe locate de preflight** _(should · sonnet · high · review:deep · 2026-07-22)_ — [spec](skill-14.md)
+- **SKILL-140 — Deux gardes contre les cascades d'escalade, armees sur la profondeur : challenger qui lit le porteur, inventaire du mecanisme** _(should · opus · high · review:deep · 2026-09-18)_ — [spec](skill-140.md)
+- **SKILL-141 — mature : demoter les signaux (ii) (iii) (v) de la gate en lignes de bandeau** _(should · opus · high · review:deep · 2026-09-20)_ — [spec](skill-141.md)
+- **SKILL-142 — gate de mature : (vi) profondeur d'escalade est-il de nature 2 ? demoter ou justifier** _(should · opus · high · review:deep · 2026-09-24)_ — [spec](skill-142.md)
+- **SKILL-143 — suivi : script de rendu + gabarit HTML fixe, brouillon promu par renommage, index global des plans** _(should · opus · high · review:light · 2026-09-24)_ — [spec](skill-143.md)
+- **SKILL-144 — suivi : absorption incrémentale des tickets nés depuis le dernier point (patch de plan)** _(should · opus · medium · review:light · 2026-09-24)_ — [spec](skill-144.md)
+- **SKILL-145 — gardes vides : interdire l assertion de locution sur une tranche a titre, et exiger le balayage du corpus** _(should · opus · high · review:deep · 2026-09-25)_ — [spec](skill-145.md)
+- **SKILL-148 — Mesurer le tour rendu sur une intention : detecteur dans les transcripts** _(should · sonnet · medium · review:light · 2026-09-25)_ — [spec](skill-148.md)
+- **SKILL-149 — Passe non surveillee : inventorier et classer TOUS les points d arret des trois skills SDD — anomalie, arbitrage, barriere de conception** _(must · opus · high · review:deep · 2026-09-25)_ — [spec](skill-149.md)
 - **SKILL-15 — /deploy refuse de tourner hors de main (garde de branche symetrique de /send) + test de forme** _(should · sonnet · medium · review:light · 2026-07-24)_ — [spec](skill-15.md)
+- **SKILL-150 — Gates SDD : retirer (iv) et n armer (i) que sur un depot devine (ambigu) — plus aucune question sur le chemin nominal** _(must · opus · high · review:deep · 2026-09-26)_ — [spec](skill-150.md)
+- **SKILL-151 — Lecture a posteriori du dosage : combien de relecteurs et de challengers ont ete poses — la donnee existe deja dans les fiches, il manque le verbe** _(must · sonnet · medium · review:light · 2026-09-25)_ — [spec](skill-151.md)
+- **SKILL-153 — Verbe de chainage SEQUENTIEL : un lot -> mature -> send -> sdd-run-ticket ticket par ticket, sans rendre la main hors vraie demande** _(must · opus · high · review:deep · 2026-09-26)_ — [spec](skill-153.md)
+- **SKILL-155 — suivi : écrire le brouillon par l'outil — init inutilisable depuis un worktree isolé** _(should · sonnet · medium · review:light · 2026-09-26)_ — [spec](skill-155.md)
+- **SKILL-156 — Demonter la telemetrie OTEL : sa premisse fondatrice est perimee, les transcripts portent le cacheRead des sous-agents et remontent deux mois plus loin** _(must · sonnet · medium · review:light · 2026-09-26)_ — [spec](skill-156.md)
+- **SKILL-157 — sdd-run-lot : contrôler les blockedBy posés par /mature avant de lancer les implémentations** _(should · opus · medium · review:light · 2026-09-26)_ — [spec](skill-157.md)
+- **SKILL-158 — send Etape 3 : conflit de rebase limite aux artefacts generes → regenerer par snapshot et continuer** _(should · opus · medium · review:light · 2026-09-27)_ — [spec](skill-158.md)
+- **SKILL-159 — /sdd-run-ticket : un refus d'isolation du harnais laisse le ticket en wip sans agent** _(should · opus · high · review:light · 2026-09-28)_ — [spec](skill-159.md)
 - **SKILL-16 — skill /mature-epic — orchestrer la maturation d'un épic (brief + challenger vierge + découpage)** _(should · opus · high · review:light · 2026-07-26)_ — [spec](skill-16.md)
+- **SKILL-160 — Garde-fou « service live » des implémenteurs SDD : permettre les mesures de labo en lecture seule contre une URL publique** _(should · sonnet · medium · review:light · 2026-09-28)_ — [spec](skill-160.md)
+- **SKILL-161 — /mature : rendu d'arbitrage des challengers trie par ce qui demande l'utilisateur** _(should · sonnet · medium · review:light · 2026-09-28)_ — [spec](skill-161.md)
+- **SKILL-163 — suivi : page refondue par vagues, commande de lot copiable, plan écrit sans « ok » et annulable** _(should · opus · high · review:light · 2026-09-29)_ — [spec](skill-163.md)
+- **SKILL-164 — send Etape 4 : ff refuse parce que main a seulement avance -> re-rebaser et reessayer, jamais stopper** _(must · sonnet · medium · review:light · 2026-10-01)_ — [spec](skill-164.md)
+- **SKILL-165 — suivi : fermer un plan terminé — verbe fermer (déplacement en _termines/, registre, index)** _(should · sonnet · medium · review:light · 2026-10-02)_ — [spec](skill-165.md)
+- **SKILL-166 — gate start : localiser le commit du ticket sur toute la branche, pas sur le seul sujet du HEAD** _(should · opus · high · review:light · 2026-10-02)_ — [spec](skill-166.md)
+- **SKILL-168 — Hooks backlog : lire le chemin réel d'une spec dans backlog.json au lieu de présumer specs/<id>.md** _(should · sonnet · medium · review:light · 2026-10-10)_ — [spec](skill-168.md)
+- **SKILL-169 — /suivi : rattacher un plan à une possibilité et recueillir un verdict à la fermeture (config .claude/suivi.md par dépôt)** _(should · opus · high · review:deep · 2026-10-11)_ — [spec](skill-169.md)
 - **SKILL-17 — convention palier « candidat » + classification projet/global (CLAUDE.md global)** _(should · opus · medium · review:light · 2026-07-26)_ — [spec](skill-17.md)
 - **SKILL-18 — skill /reflect mode projet — miner les candidats du projet courant, router les propositions** _(should · opus · high · review:light · 2026-07-26)_ — [spec](skill-18.md)
 - **SKILL-19 — skill /improve-skill — loop d'amélioration d'un skill jeune (rapport de run + agent neuf, rubric pattern/n=1)** _(should · opus · high · review:light · 2026-07-26)_ — [spec](skill-19.md)
@@ -159,12 +191,17 @@ _(vide)_
 - **SKILL-98 — Skill mature : maturation par lot et fermeture d escalade sous gate** _(should · opus · high · review:deep · 2026-09-02)_ — [spec](skill-98.md)
 - **SKILL-99 — Mise en caduc de mature-epic** _(could · sonnet · medium · review:deep · 2026-09-02)_ — [spec](skill-99.md)
 
-## Parked (0)
+## Parked (1)
 
-_(vide)_
+- **SKILL-162 — /sdd-run-ticket : rejouer le refus d'isolation par timeout de sonde avant unstart** _(should)_ — [spec](skill-162.md)
 
-## Won't (3)
+## Won't (8)
 
 - **SKILL-126 — Carve-out d agregateur : fusionner les rapports soi-meme sous un seuil de findings** _(should)_ — [spec](skill-126.md)
 - **SKILL-132 — Telemetrie : attribution par role — agent.name rend custom pour tout agent-def maison, relecteur et implementeur indistinguables** _(should)_ — [spec](skill-132.md)
+- **SKILL-137 — Reference pendante M2 dans specs/skill-136.md — deux anciens noms de test cités en exemple** _(should)_ — [spec](skill-137.md)
+- **SKILL-146 — Constat n1 de telemetrie : mesurer le demarrage automatique, pas le mecanisme — le lanceur du dossier Demarrage rend le temoin rouge sur un systeme vert** _(should)_ — [spec](skill-146.md)
+- **SKILL-147 — Chargement paresseux de prompts/impl-*.md : le correcteur d abord — il recharge le mode d emploi complet pour un diff deja connu** _(should)_ — [spec](skill-147.md)
+- **SKILL-152 — Reprise sans conversation vivante : repli ECRIT quand SendMessage disparait — sinon la passe laisse un ticket wip et des findings non disposes** _(must)_ — [spec](skill-152.md)
+- **SKILL-167 — Le CLI backlog sait poser ou retirer le champ epic: d'un ticket existant** _(should)_ — [spec](skill-167.md)
 - **SKILL-38 — README backlog genere : whereismycard n'est plus la source canonique (c'est backlog-cli)** _(should)_ — [spec](skill-38.md)

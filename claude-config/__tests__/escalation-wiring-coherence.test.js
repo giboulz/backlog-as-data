@@ -13,19 +13,47 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { readNormalized, extractBetween, sectionEntre, platir } from './helpers/prompt-blocks.js';
+import {
+  readNormalized,
+  extractBetween,
+  extractBlockAfterMarker,
+  declaredTokens,
+  tokensOf,
+  sectionEntre,
+  platir,
+} from './helpers/prompt-blocks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 const SDD_FILE = 'commands/sdd-run-ticket.md';
+// SKILL-122 : le CORPS de l'Étape 6.6.5 a quitté le skill pour ce fichier, lu à
+// la demande par le MÊME orchestrateur, et seulement quand l'une des trois
+// sources de l'étape est présente (chargement paresseux, famille O1 de
+// `commands-shape-coherence.test.js`).
+const STEPS_ESCALADES = 'steps/escalades.md';
 
 const readSkill = () => readNormalized(REPO_ROOT, SDD_FILE);
+const readEscalades = () => readNormalized(REPO_ROOT, STEPS_ESCALADES);
 
 // Découpe de l'Étape 6.6.5, ajoutée par ce ticket entre 6.6 et 6.7. Bornée ici
 // pour éviter qu'une regex non scopée n'aille chercher un mot sans rapport
 // ailleurs dans un fichier de plus de mille lignes (leçon de SKILL-26, finding
 // 4 : cf. spec § Comment ces mutations-témoins doivent être écrites, point 1).
+//
+// ⚠️ SKILL-122 : ce fichier lit désormais DEUX sources, et chaque assertion est
+// branchée sur celle qui porte réellement son texte — jamais « la constante de
+// fichier repointée », qui serait mécaniquement fausse ici : le skill garde la
+// POSITION de l'étape entre 6.6 et 6.7, sa condition de déclenchement à trois
+// sources et le bloc `<!-- APPEL:escalade -->` ; `steps/escalades.md` porte les
+// deux régimes, la vérification, le contenu requis et la forme du titre.
+//   - `etape665` sur le skill      → ce qui est RESTÉ dans le skill ;
+//   - `corps665` sur le fichier de step → ce qui en est PARTI.
+// `corps665` borne symétriquement à `etape665` : du titre de l'étape jusqu'à la
+// section de substitutions qui ferme le fichier, pour qu'une regex non scopée
+// n'aille pas chercher son motif dans cette déclaration-là.
 const etape665 = (raw) => sectionEntre(raw, '## Étape 6.6.5', '## Étape 6.7', SDD_FILE);
+const corps665 = (raw) =>
+  sectionEntre(raw, '## Étape 6.6.5', '## Substitutions déjà résolues', STEPS_ESCALADES);
 
 // --- Découpe d'une puce de contenu, et comptage de ses éléments --------------
 //
@@ -116,6 +144,57 @@ describe('SKILL-31 — cas nul : aucune escalade → aucune section, aucun commi
       `${SDD_FILE} § 6.6.5 ne précise plus que E2 est hors de son périmètre.`
     ).toBe(true);
   });
+
+  // ⚠️ Mutation-témoin : retirer le motif du cas nul (« une section vide
+  // dirait qu'un arbitrage a été demandé alors que rien ne l'a été ») →
+  // rouge. L'assertion précédente ne tient que la CONSÉQUENCE (« aucune
+  // section, aucun commit ») ; sans son motif, la clause devient une règle
+  // sans raison, et le renvoi qui la rattache au registre fabriqué en dosage
+  // `none` (§ Étape 7) disparaît avec lui. SKILL-122 (finding 9 de la gate) :
+  // la condensation du ⛔ de déclenchement avait supprimé ce motif du dépôt
+  // entier — ni déplacé dans `steps/escalades.md`, ni condensé — sans qu'aucun
+  // test ne rougisse, alors que le commentaire de la mutation ci-dessus
+  // continuait de le citer comme sa raison d'être.
+  it('la section 6.6.5 donne le MOTIF du cas nul, et le rattache au dosage `none`', () => {
+    const section = etape665(readSkill());
+    expect(
+      /une section vide dirait\s*\n?\s*qu.un arbitrage a été demandé alors que rien ne l.a/i.test(
+        section
+      ),
+      `${SDD_FILE} § 6.6.5 ne dit plus POURQUOI une section vide est interdite ` +
+        `(« une section vide dirait qu'un arbitrage a été demandé alors que ` +
+        `rien ne l'a été ») — la clause reste, sa raison a disparu.`
+    ).toBe(true);
+    expect(
+      /registre fabriqué en dosage `none`/.test(section),
+      `${SDD_FILE} § 6.6.5 ne rattache plus l'interdit de la section vide au ` +
+        `registre fabriqué en dosage \`none\` (§ Étape 7) — le renvoi qui fait ` +
+        `de ces deux interdits le MÊME défaut est rompu.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer la phrase de queue de l'Étape 6.6.5 → rouge.
+  // SKILL-122 (finding 2 de la gate) : cette phrase RESTE dans le skill (D2),
+  // et le motif que la spec lui donnait — servir de borne d'extraction à
+  // `escalation-tag-position-coherence.test.js` — a disparu avec la scission,
+  // cette borne étant devenue « ## Substitutions déjà résolues » dans le
+  // fichier de step. La phrase n'était plus citée nulle part : conservée, donc,
+  // mais plus gardée du tout. Une suppression la ferait cesser de dire que la
+  // publication en conversation subsiste, sans que rien ne rougisse.
+  it('la section 6.6.5 garde sa phrase de queue : 6.6 et l’Étape 7 continuent de PUBLIER', () => {
+    const section = etape665(readSkill());
+    expect(
+      /continuent de publier les escalades en\s*\n?\s*conversation/i.test(section),
+      `${SDD_FILE} § 6.6.5 ne dit plus que le registre (6.6) et l'Étape 7 ` +
+        `continuent de publier les escalades en conversation — l'écriture dans ` +
+        `la spec se lirait alors comme un REMPLACEMENT de la publication.`
+    ).toBe(true);
+    expect(
+      /elle ne les remplace pas/i.test(section),
+      `${SDD_FILE} § 6.6.5 ne dit plus que cette étape S'AJOUTE à la ` +
+        `publication en conversation au lieu de la remplacer.`
+    ).toBe(true);
+  });
 });
 
 describe('SKILL-31 — une escalade peut porter sur la spec elle-même (cas nominal)', () => {
@@ -125,12 +204,12 @@ describe('SKILL-31 — une escalade peut porter sur la spec elle-même (cas nomi
   // pour l'implémenteur — l'orchestrateur édulcorerait en une remarque non
   // actionnable (spec § Problème, retour d'expérience point 2).
   it('la section 6.6.5 dit explicitement qu’une escalade sur la spec elle-même est le cas nominal', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /porter sur la spec elle-même, et c.est le cas\s*\n?\s*nominal/i.test(
         section
       ),
-      `${SDD_FILE} § 6.6.5 ne dit plus explicitement qu'une escalade sur la ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne dit plus explicitement qu'une escalade sur la ` +
         `spec elle-même (le défaut qu'elle décrit) est un cas nominal, pas ` +
         `une exception.`
     ).toBe(true);
@@ -141,10 +220,10 @@ describe('SKILL-31 — une escalade peut porter sur la spec elle-même (cas nomi
   // pas à la spec ») comme s'appliquant à LUI, alors qu'il borne
   // l'implémenteur — c'est précisément l'ambiguïté que ce paragraphe lève.
   it('la section 6.6.5 précise que l’interdit d’E1 borne l’implémenteur, pas l’orchestrateur qui écrit ici', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /porte sur l.\*\*implémenteur\*\*/.test(section),
-      `${SDD_FILE} § 6.6.5 ne précise plus que l'interdit d'E1 (« tu ne ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne précise plus que l'interdit d'E1 (« tu ne ` +
         `touches pas à la spec ») borne l'implémenteur, pas l'orchestrateur.`
     ).toBe(true);
   });
@@ -155,7 +234,7 @@ describe('SKILL-31 — emplacement : le worktree, jamais le frontmatter, jamais 
   // cette ancre, l'implémenteur pourrait écrire dans la copie de
   // l'orchestrateur (checkout live) plutôt que dans le worktree relu.
   it('la section 6.6.5 prescrit l’écriture dans `<WORKTREE_IMPL>`', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(section.includes('<WORKTREE_IMPL>')).toBe(true);
   });
 
@@ -164,20 +243,20 @@ describe('SKILL-31 — emplacement : le worktree, jamais le frontmatter, jamais 
   // (Règles strictes du skill) : y écrire à la main serait une contradiction
   // directe, pas une simple omission.
   it('la section 6.6.5 interdit explicitement d’écrire dans le frontmatter', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /jamais dans le frontmatter/.test(section),
-      `${SDD_FILE} § 6.6.5 ne dit plus explicitement que l'écriture se fait ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne dit plus explicitement que l'écriture se fait ` +
         `dans le corps, jamais dans le frontmatter.`
     ).toBe(true);
   });
 
   // ⚠️ Mutation-témoin : retirer « jamais dans un checkout live » → rouge.
   it('la section 6.6.5 interdit explicitement l’écriture dans un checkout live', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /jamais dans un checkout live/.test(section),
-      `${SDD_FILE} § 6.6.5 ne dit plus explicitement que l'écriture n'a ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne dit plus explicitement que l'écriture n'a ` +
         `jamais lieu dans un checkout live.`
     ).toBe(true);
   });
@@ -189,7 +268,7 @@ describe('SKILL-31 — emplacement : le worktree, jamais le frontmatter, jamais 
   // titre, et `BLG-08` (specs/skill-31.md § Hors-scope) en dépend comme ancre
   // stable.
   it('la section 6.6.5 nomme le titre `## Escalades (D10)` de la section appendée', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(section.includes('## Escalades (D10)')).toBe(true);
   });
 });
@@ -198,7 +277,7 @@ describe('SKILL-31 — commit séparé, jamais fondu dans le commit du ticket', 
   // ⚠️ Mutation-témoin : retirer le gabarit `docs(<TICKET-ID>): escalade` →
   // rouge. Sans lui, rien ne distingue ce commit de celui du ticket relu.
   it('la section 6.6.5 prescrit le gabarit `docs(<TICKET-ID>): escalade`', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(section.includes('docs(<TICKET-ID>): escalade')).toBe(true);
   });
 
@@ -207,10 +286,10 @@ describe('SKILL-31 — commit séparé, jamais fondu dans le commit du ticket', 
   // exact de D10 : ce qui n'est pas du code relu doit rester visible comme
   // tel, séparé du commit qui, lui, a traversé la gate.
   it('la section 6.6.5 interdit explicitement de fondre l’escalade dans le commit du ticket', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /jamais fondu[e]? dans le commit du ticket/.test(section),
-      `${SDD_FILE} § 6.6.5 ne dit plus explicitement que ce commit ne peut ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne dit plus explicitement que ce commit ne peut ` +
         `pas se fondre dans celui du ticket relu.`
     ).toBe(true);
   });
@@ -223,12 +302,12 @@ describe('SKILL-31 — commit séparé, jamais fondu dans le commit du ticket', 
   // autre assertion ne bouge (`npm test` resterait vert sur une étape
   // devenue une convention de nommage sans enjeu).
   it('la section 6.6.5 donne le MOTIF de la séparation, pas seulement le gabarit', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /ce qui n.est pas du code relu\s*\n?\s*doit rester visible comme tel/.test(
         section
       ),
-      `${SDD_FILE} § 6.6.5 ne donne plus le motif de la séparation du commit ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne donne plus le motif de la séparation du commit ` +
         `(« ce qui n'est pas du code relu doit rester visible comme tel ») — ` +
         `seuls le gabarit et l'interdit de fusion resteraient, sans raison.`
     ).toBe(true);
@@ -241,11 +320,11 @@ describe('SKILL-31 — commit séparé, jamais fondu dans le commit du ticket', 
   // et le commit d'escalade s'exécuterait dans le mauvais arbre, laissant
   // l'Étape 6.7 buter sur un `git status --porcelain` non vide.
   it('la section 6.6.5 cible explicitement `<WORKTREE_IMPL>` pour l’add ET le commit', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       section.includes('git -C "<WORKTREE_IMPL>" add') &&
         section.includes('git -C "<WORKTREE_IMPL>" commit'),
-      `${SDD_FILE} § 6.6.5 ne cible plus explicitement \`<WORKTREE_IMPL>\` ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne cible plus explicitement \`<WORKTREE_IMPL>\` ` +
         `pour l'add et/ou le commit — une commande \`git\` nue hériterait du ` +
         `répertoire courant du shell.`
     ).toBe(true);
@@ -256,7 +335,7 @@ describe('SKILL-31 — commit séparé, jamais fondu dans le commit du ticket', 
   // session voisine y aurait stagé (même raison que le commit de backlog de
   // l'Étape 5.5, § Étape 1.2).
   it('la commande de commit de la section 6.6.5 est scopée `--only` à la spec', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(section.includes('commit -q --only')).toBe(true);
   });
 });
@@ -299,24 +378,24 @@ describe('SKILL-31 (+ SKILL-94) — les éléments requis du contenu (§ Décisi
   // escalade inexploitable. SKILL-94 § D3 en ajoute un CINQUIÈME, testé plus
   // bas dans ce même describe : le diagnostic de méthode.
   it('la section 6.6.5 exige le numéro du finding et son type (E1 ou E3)', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(/numéro du finding/.test(section)).toBe(true);
   });
 
   it('la section 6.6.5 exige ce que la gate a trouvé, avec ce qui le rend vrai', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(/ce que la gate a trouvé/.test(section)).toBe(true);
   });
 
   it('la section 6.6.5 exige la raison pour laquelle l’implémenteur ne pouvait pas corriger', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /pourquoi l.implémenteur ne pouvait pas le corriger/.test(section)
     ).toBe(true);
   });
 
   it('la section 6.6.5 exige les issues possibles, non tranchées', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(/issues possibles, non tranchées/.test(section)).toBe(true);
   });
 
@@ -350,31 +429,31 @@ describe('SKILL-31 (+ SKILL-94) — les éléments requis du contenu (§ Décisi
   // laissant « cinq éléments » dans la prose → rouge sur le compte constaté ;
   // le retirer AVEC son annonce (retour à « quatre ») → rouge sur l'annonce.
   it('la section 6.6.5 énumère CINQ éléments pour la source « registre », le cinquième étant le diagnostic', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     const puce = puceSource(section, '- **Source « registre »**');
     expect(
       puce,
-      `${SDD_FILE} § 6.6.5 : la puce de contenu « Source « registre » » est ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce de contenu « Source « registre » » est ` +
         `introuvable.`
     ).not.toBeNull();
     expect(
       /cinq\s+éléments/.test(puce),
-      `${SDD_FILE} § 6.6.5 : la puce « Source « registre » » n'annonce plus ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « Source « registre » » n'annonce plus ` +
         `CINQ éléments (SKILL-94 § D3 en ajoute un aux quatre de SKILL-31).`
     ).toBe(true);
     const elements = elementsApres(puce, /éléments\s*:/);
     expect(
       elements,
-      `${SDD_FILE} § 6.6.5 : aucun « éléments : » dans la puce « registre ».`
+      `${STEPS_ESCALADES} § 6.6.5 : aucun « éléments : » dans la puce « registre ».`
     ).not.toBeNull();
     expect(
       elements.length,
-      `${SDD_FILE} § 6.6.5 : la puce « Source « registre » » énumère ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « Source « registre » » énumère ` +
         `${elements.length} élément(s) séparés par « ; », 5 attendus.`
     ).toBe(5);
     expect(
       /diagnostic de méthode/.test(elements[4]),
-      `${SDD_FILE} § 6.6.5 : le CINQUIÈME élément de la source « registre » ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le CINQUIÈME élément de la source « registre » ` +
         `n'est pas le diagnostic de méthode exigé par SKILL-94 § D3.`
     ).toBe(true);
   });
@@ -386,12 +465,12 @@ describe('SKILL-31 (+ SKILL-94) — les éléments requis du contenu (§ Décisi
   // distinction entre « la méthode a un trou » (`aucun`) et « je ne l'ai pas
   // suivie » (un numéro).
   it('le diagnostic de la source « registre » énonce ses DEUX issues (un numéro, ou `aucun`)', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     const puce = puceSource(section, '- **Source « registre »**');
-    expect(puce, `${SDD_FILE} § 6.6.5 : puce « registre » introuvable.`).not.toBeNull();
+    expect(puce, `${STEPS_ESCALADES} § 6.6.5 : puce « registre » introuvable.`).not.toBeNull();
     expect(
       /un numéro \(1 à 7\)/.test(puce) && /`aucun`/.test(puce),
-      `${SDD_FILE} § 6.6.5 : le diagnostic ne nomme plus ses deux issues ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le diagnostic ne nomme plus ses deux issues ` +
         `possibles — un numéro (1 à 7), ou \`aucun\` (SKILL-94 § D3).`
     ).toBe(true);
   });
@@ -415,18 +494,18 @@ describe('SKILL-31 (+ SKILL-94) — les éléments requis du contenu (§ Décisi
   // l'id du ticket `SKILL-NN` ouvert sur la méthode » (la formulation du
   // premier jet) → rouge sur les deux assertions ci-dessous.
   it('la source « registre » interdit d’ouvrir le SKILL-NN ou d’en inventer l’id à cette étape', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     const puce = puceSource(section, '- **Source « registre »**');
-    expect(puce, `${SDD_FILE} § 6.6.5 : puce « registre » introuvable.`).not.toBeNull();
+    expect(puce, `${STEPS_ESCALADES} § 6.6.5 : puce « registre » introuvable.`).not.toBeNull();
     expect(
       /`SKILL-NN`/.test(puce) && /n.invente aucun id/.test(puce),
-      `${SDD_FILE} § 6.6.5 : le cinquième élément ne nomme plus le \`SKILL-NN\` ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le cinquième élément ne nomme plus le \`SKILL-NN\` ` +
         `de méthode, ou n'interdit plus d'en INVENTER l'id — un placeholder ` +
         `littéral se lit comme une référence réelle.`
     ).toBe(true);
     expect(
       /condition de la \*\*fermeture\*\*/.test(puce),
-      `${SDD_FILE} § 6.6.5 : le cinquième élément ne rattache plus l'ouverture ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le cinquième élément ne rattache plus l'ouverture ` +
         `du \`SKILL-NN\` à la FERMETURE de l'escalade (le geste de ` +
         `l'utilisateur, hors gate) — il la demanderait donc à l'orchestrateur, ` +
         `qui n'a aucune étape pour l'ouvrir et, en cross-repo, devrait muter le ` +
@@ -443,34 +522,34 @@ describe('SKILL-31 (+ SKILL-94) — les éléments requis du contenu (§ Décisi
   // ci-dessus » : laissé à « quatre », il désignerait un compte qui n'existe
   // plus).
   it('la puce « première passe » compte TOUJOURS trois éléments, non contaminés par D3', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     const puce = puceSource(section, '- **Source « première passe »**');
     expect(
       puce,
-      `${SDD_FILE} § 6.6.5 : la puce de contenu « Source « première passe » » ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce de contenu « Source « première passe » » ` +
         `est introuvable.`
     ).not.toBeNull();
     expect(
       /trois éléments, PAS les cinq ci-dessus/.test(puce),
-      `${SDD_FILE} § 6.6.5 : la puce « première passe » n'annonce plus trois ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « première passe » n'annonce plus trois ` +
         `éléments, ou son renvoi croisé désigne encore « les quatre ci-dessus » ` +
         `alors que la source « registre » en compte cinq depuis SKILL-94 § D3.`
     ).toBe(true);
     const elements = elementsApres(puce, /À la place\s*:/);
     expect(
       elements,
-      `${SDD_FILE} § 6.6.5 : aucun « À la place : » dans la puce ` +
+      `${STEPS_ESCALADES} § 6.6.5 : aucun « À la place : » dans la puce ` +
         `« première passe ».`
     ).not.toBeNull();
     expect(
       elements.length,
-      `${SDD_FILE} § 6.6.5 : la puce « première passe » énumère ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « première passe » énumère ` +
         `${elements.length} élément(s) séparés par « ; », 3 attendus — ` +
         `l'ajout de SKILL-94 § D3 ne porte QUE sur la source « registre ».`
     ).toBe(3);
     expect(
       /diagnostic de méthode/.test(puce),
-      `${SDD_FILE} § 6.6.5 : la puce « première passe » exige un diagnostic de ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « première passe » exige un diagnostic de ` +
         `méthode — or à ce stade la gate n'a pas eu lieu, aucun contrôle n'a ` +
         `encore pu manquer (SKILL-94 § Hors-scope).`
     ).toBe(false);
@@ -488,15 +567,15 @@ describe('SKILL-31 (+ SKILL-94) — les éléments requis du contenu (§ Décisi
   // Ce test contrôle donc les DEUX faces : le désaveu est présent, ET aucune
   // citation-gabarit (blockquote Markdown `>`) ne figure dans la section.
   it('la section 6.6.5 ne verrouille pas de gabarit littéral à recopier', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     expect(
       /pas de gabarit littéral/.test(section),
-      `${SDD_FILE} § 6.6.5 ne porte plus le désaveu explicite de gabarit ` +
+      `${STEPS_ESCALADES} § 6.6.5 ne porte plus le désaveu explicite de gabarit ` +
         `littéral.`
     ).toBe(true);
     expect(
       /^\s*>\s/m.test(section),
-      `${SDD_FILE} § 6.6.5 contient une citation en blockquote (\`>\`) : un ` +
+      `${STEPS_ESCALADES} § 6.6.5 contient une citation en blockquote (\`>\`) : un ` +
         `gabarit littéral à recopier mot pour mot a été réintroduit, malgré ` +
         `le désaveu qui reste présent à côté.`
     ).toBe(false);
@@ -668,8 +747,12 @@ const AMORCE_CONSTAT = "- **Source « constat d'orchestrateur »**";
 // « pas une relecture ». ⛔ Borné à CE paragraphe, jamais à la section : le mot
 // « ancrage » d'une puce voisine suffirait à satisfaire une assertion large
 // (specs/skill-105.md, § Tests, cas 3).
+// ⚠️ SKILL-122 : ce paragraphe est parti avec le corps — le skill n'en garde,
+// dans sa condition de déclenchement, que la mention « bornée par trois
+// conditions cumulatives que le fichier ci-dessous énonce ». Découpe donc dans
+// `steps/escalades.md`, bornée aux deux mêmes ancres qu'avant.
 const paragrapheConditions = (raw) =>
-  sectionEntre(etape665(raw), '⛔ **La troisième source', '- **Où** :', SDD_FILE);
+  sectionEntre(corps665(raw), '⛔ **La troisième source', '- **Où** :', STEPS_ESCALADES);
 
 describe('SKILL-105 — 6.6.5 : la condition d’exécution nomme la TROISIÈME source', () => {
   // ⛔ Regex bornée à l'INCRÉMENT — la seconde source suivie de la troisième —
@@ -725,11 +808,11 @@ describe('SKILL-105 — 6.6.5 : les TROIS conditions d’admissibilité de la tr
   // rouge, celle-là seule.
   for (const [label, motifs, pourquoi] of CONDITIONS) {
     it(`le paragraphe ⛔ porte la condition ${label}`, () => {
-      const p = paragrapheConditions(readSkill());
+      const p = paragrapheConditions(readEscalades());
       for (const motif of motifs) {
         expect(
           motif.test(p),
-          `${SDD_FILE} § 6.6.5 : le paragraphe des conditions ne porte plus ` +
+          `${STEPS_ESCALADES} § 6.6.5 : le paragraphe des conditions ne porte plus ` +
             `« ${motif} » (condition ${label}) — ${pourquoi}`
         ).toBe(true);
       }
@@ -741,15 +824,15 @@ describe('SKILL-105 — 6.6.5 : les TROIS conditions d’admissibilité de la tr
   // rien, et une source d'escalade sans garde-fou transforme l'Étape 6.6 en
   // quatrième relecture.
   it('les trois conditions sont déclarées CUMULATIVES, et une qui manque FERME la source', () => {
-    const p = paragrapheConditions(readSkill());
+    const p = paragrapheConditions(readEscalades());
     expect(
       /cumulatives/i.test(p),
-      `${SDD_FILE} § 6.6.5 : le paragraphe des conditions ne dit plus qu'elles ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le paragraphe des conditions ne dit plus qu'elles ` +
         `sont cumulatives.`
     ).toBe(true);
     expect(
       /ferme[^.]*(?:elle ne l.assouplit pas)/i.test(platir(p)),
-      `${SDD_FILE} § 6.6.5 : le paragraphe ne dit plus qu'une condition qui ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le paragraphe ne dit plus qu'une condition qui ` +
         `manque FERME la source au lieu de l'assouplir — sans cette phrase, ` +
         `les trois conditions se lisent comme des recommandations.`
     ).toBe(true);
@@ -759,15 +842,15 @@ describe('SKILL-105 — 6.6.5 : les TROIS conditions d’admissibilité de la tr
   // de bord (specs/skill-105.md, § Tests, cas 4).
   // ⚠️ Mutation : retirer cette borne → rouge.
   it('le paragraphe ⛔ dit que le constat N’EST PAS une relecture — 6.6 n’est pas une seconde gate', () => {
-    const p = platir(paragrapheConditions(readSkill()));
+    const p = platir(paragrapheConditions(readEscalades()));
     expect(
       /ce n.est pas un constat mais une \*\*relecture\*\*/.test(p),
-      `${SDD_FILE} § 6.6.5 : la borne « sans ancrage, ce n'est pas un constat ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la borne « sans ancrage, ce n'est pas un constat ` +
         `mais une relecture » a disparu.`
     ).toBe(true);
     expect(
       /tu n.es pas relecteur, et l.Étape 6\.6 n.est pas une seconde\s*gate/.test(p),
-      `${SDD_FILE} § 6.6.5 : la section ne dit plus que l'orchestrateur n'est ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la section ne dit plus que l'orchestrateur n'est ` +
         `pas relecteur et que l'Étape 6.6 n'est pas une seconde gate — la ` +
         `troisième source devient une quatrième relecture.`
     ).toBe(true);
@@ -778,11 +861,11 @@ describe('SKILL-105 — 6.6.5 : les TROIS conditions d’admissibilité de la tr
   // l'inverse exact de ce dispositif.
   // ⚠️ Mutation : retirer cette clause → rouge.
   it('le paragraphe ⛔ interdit de fabriquer une escalade pour loger un finding manqué', () => {
-    const p = platir(paragrapheConditions(readSkill()));
+    const p = platir(paragrapheConditions(readEscalades()));
     expect(
       /est un finding que la gate a manqué/.test(p) &&
         /fabriquer une escalade pour le loger/.test(p),
-      `${SDD_FILE} § 6.6.5 : la clause qui renvoie un défaut corrigeable vers ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la clause qui renvoie un défaut corrigeable vers ` +
         `« finding manqué par la gate », et interdit de fabriquer une escalade ` +
         `pour le loger, a disparu.`
     ).toBe(true);
@@ -796,39 +879,39 @@ describe('SKILL-105 — 6.6.5 : la puce « constat d’orchestrateur » et ses C
   // rouge sur le compte constaté ; le retirer AVEC son annonce → rouge sur
   // l'annonce.
   it('la puce énumère CINQ éléments, le premier étant l’ANCRAGE et le cinquième le diagnostic', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     const puce = puceSource(section, AMORCE_CONSTAT);
     expect(
       puce,
-      `${SDD_FILE} § 6.6.5 : la puce de contenu « Source « constat ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce de contenu « Source « constat ` +
         `d'orchestrateur » » est introuvable.`
     ).not.toBeNull();
     expect(
       /cinq\s+éléments/.test(puce),
-      `${SDD_FILE} § 6.6.5 : la puce « constat d'orchestrateur » n'annonce ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « constat d'orchestrateur » n'annonce ` +
         `plus CINQ éléments.`
     ).toBe(true);
     const elements = elementsApres(puce, /éléments\s*:/);
     expect(
       elements,
-      `${SDD_FILE} § 6.6.5 : aucun « éléments : » dans la puce « constat ` +
+      `${STEPS_ESCALADES} § 6.6.5 : aucun « éléments : » dans la puce « constat ` +
         `d'orchestrateur » — le compte ne peut pas être constaté.`
     ).not.toBeNull();
     expect(
       elements.length,
-      `${SDD_FILE} § 6.6.5 : la puce « constat d'orchestrateur » énumère ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « constat d'orchestrateur » énumère ` +
         `${elements.length} élément(s) séparés par « ; », 5 attendus. ⚠️ Cette ` +
         `puce doit porter EXACTEMENT quatre « ; », parenthèses comprises.`
     ).toBe(5);
     expect(
       /ancrage/i.test(elements[0]),
-      `${SDD_FILE} § 6.6.5 : le PREMIER élément de la troisième source n'est ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le PREMIER élément de la troisième source n'est ` +
         `plus l'ancrage — c'est pourtant ce qui la distingue de la source ` +
         `« registre », dont le premier élément est un numéro de finding.`
     ).toBe(true);
     expect(
       /diagnostic de méthode/.test(elements[4]),
-      `${SDD_FILE} § 6.6.5 : le CINQUIÈME élément de la troisième source n'est ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le CINQUIÈME élément de la troisième source n'est ` +
         `plus le diagnostic de méthode.`
     ).toBe(true);
   });
@@ -838,11 +921,11 @@ describe('SKILL-105 — 6.6.5 : la puce « constat d’orchestrateur » et ses C
   // le constat sort, et elle est ce qui empêche de le confondre avec la
   // première source.
   it('l’ancrage dit d’emblée que le constat n’est PAS une disposition `escaladé`', () => {
-    const puce = puceSource(etape665(readSkill()), AMORCE_CONSTAT);
-    expect(puce, `${SDD_FILE} § 6.6.5 : puce « constat » introuvable.`).not.toBeNull();
+    const puce = puceSource(corps665(readEscalades()), AMORCE_CONSTAT);
+    expect(puce, `${STEPS_ESCALADES} § 6.6.5 : puce « constat » introuvable.`).not.toBeNull();
     expect(
       /n.est \*\*pas\*\* une disposition\s*`escaladé`/.test(puce),
-      `${SDD_FILE} § 6.6.5 : l'élément d'ancrage ne dit plus que le constat ` +
+      `${STEPS_ESCALADES} § 6.6.5 : l'élément d'ancrage ne dit plus que le constat ` +
         `n'est PAS une disposition \`escaladé\` du registre.`
     ).toBe(true);
   });
@@ -851,21 +934,21 @@ describe('SKILL-105 — 6.6.5 : la puce « constat d’orchestrateur » et ses C
   // contenu → rouge. Un compte laissé à deux fait sauter la troisième puce à un
   // lecteur qui suit le préambule (specs/skill-105.md, § Tests, cas 5).
   it('le préambule des puces de contenu compte TROIS sources, plus deux', () => {
-    const section = etape665(readSkill());
+    const section = corps665(readEscalades());
     const preambule = puceSource(section, '- **Contenu requis, pas de gabarit littéral**');
     expect(
       preambule,
-      `${SDD_FILE} § 6.6.5 : la puce « Contenu requis » est introuvable.`
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « Contenu requis » est introuvable.`
     ).not.toBeNull();
     expect(
       /dans les trois cas/.test(preambule),
-      `${SDD_FILE} § 6.6.5 : le préambule des puces de contenu ne compte plus ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le préambule des puces de contenu ne compte plus ` +
         `TROIS cas — il y a désormais trois sources, et un lecteur qui suit le ` +
         `préambule sauterait la troisième puce.`
     ).toBe(true);
     expect(
       /dans les deux cas/.test(preambule),
-      `${SDD_FILE} § 6.6.5 : le préambule des puces de contenu compte encore ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le préambule des puces de contenu compte encore ` +
         `« les deux cas » — le compte est faux depuis l'ajout de la troisième ` +
         `source.`
     ).toBe(false);
@@ -883,23 +966,23 @@ describe('SKILL-105 — 6.6.5 : la puce « constat d’orchestrateur » et ses C
   // ⚠️ Mutation : rétablir « les deux listes de contenu » → rouge.
   it('le désaveu de gabarit porte sur les TROIS listes de contenu, plus deux', () => {
     const puce = puceSource(
-      etape665(readSkill()),
+      corps665(readEscalades()),
       '- **Une seule contrainte de forme, sur le titre du `###`**'
     );
     expect(
       puce,
-      `${SDD_FILE} § 6.6.5 : la puce « Une seule contrainte de forme » est ` +
+      `${STEPS_ESCALADES} § 6.6.5 : la puce « Une seule contrainte de forme » est ` +
         `introuvable.`
     ).not.toBeNull();
     expect(
       /désaveu de gabarit porte sur les \*\*trois\*\* listes de contenu/.test(puce),
-      `${SDD_FILE} § 6.6.5 : le désaveu de gabarit ne porte plus sur les ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le désaveu de gabarit ne porte plus sur les ` +
         `TROIS listes de contenu — une liste laissée hors du désaveu se lit ` +
         `comme un gabarit littéral à recopier.`
     ).toBe(true);
     expect(
       /porte sur les deux listes de contenu/.test(puce),
-      `${SDD_FILE} § 6.6.5 : le désaveu de gabarit compte encore DEUX listes ` +
+      `${STEPS_ESCALADES} § 6.6.5 : le désaveu de gabarit compte encore DEUX listes ` +
         `de contenu — il y en a trois depuis l'ajout de la source ` +
         `« constat d'orchestrateur ».`
     ).toBe(false);
@@ -1104,5 +1187,474 @@ describe('SKILL-105 — 6.2 : le détour du dosage `none` BORNE la troisième so
         `pas l'Étape 6.6, donc aucun registre n'existe d'où un constat ` +
         `pourrait sortir.`
     ).toBe(true);
+  });
+});
+
+// ============================================================================
+// SKILL-120 — l'ÉCRITURE de 6.6.5 se scinde en deux régimes (D1).
+// ============================================================================
+//
+// Contexte (specs/skill-120.md, qui traite l'escalade E1 finding 1 de
+// specs/skill-119.md) : le harnais refuse toute écriture visant un chemin sous
+// le répertoire du checkout de base et hors du worktree de la session. En mode
+// `same-repo`, `<WORKTREE_IMPL>` vaut `<racine>/.claude/worktrees/agent-*` —
+// exactement cette géométrie. L'orchestrateur ne peut donc PAS écrire
+// l'escalade lui-même : il la compose, l'écrit dans un fichier hors de tout
+// dépôt, et délègue l'append + le commit à `sdd-escalade`, un sous-agent qui se
+// ré-ancre par `EnterWorktree`. En `cross-repo`, rien ne change : le worktree
+// est un AUTRE dépôt, le garde n'y mord pas.
+//
+// ⛔ Ces assertions sont BORNÉES aux fichiers nommés, par lecture directe —
+// JAMAIS un grep du dépôt : `specs/skill-120.md` cite les chaînes contrôlées
+// pour les décrire, et un balayage de `specs/` rougirait sur le document qui
+// explique le mécanisme.
+//
+// ⚠️ D3 : les chaînes et les ancres sont déclarées ICI, jamais lues des
+// fichiers qu'elles contrôlent.
+
+const PROMPT_ESCALADE = 'prompts/escalade.md';
+const MARQUEUR_ESCALADE = '<!-- APPEL:escalade -->';
+const ANCRE_CROSS = '- **Régime `cross-repo`';
+const ANCRE_SAME = '- **Régime `same-repo`';
+const ANCRE_VERIF = '- **Vérification, dans les DEUX régimes**';
+// ⚠️ Borne de FIN de la tranche « vérification + STOP publiant ». Le premier
+// `---` du fichier après `ANCRE_VERIF` est la fin de TOUTE la section 6.6.5 :
+// il embarque le bloc `<!-- APPEL:escalade -->` et son paragraphe
+// « Substitutions », où `<CHEMIN_ESCALADE>` figure DÉJÀ — une assertion
+// `includes('<CHEMIN_ESCALADE>')` y serait vraie par construction, donc
+// incapable de rougir (trouvé en revue, SKILL-120). La tranche s'arrête donc
+// au bullet suivant.
+const ANCRE_CONTENU = '- **Contenu requis';
+
+// Les deux régimes, découpés DANS la section 6.6.5 (jamais dans le fichier
+// entier) : une assertion « le mot X est quelque part » ne dirait rien de
+// l'endroit où il est prescrit.
+// ⚠️ SKILL-122 : les deux régimes, la vérification et le contenu requis sont
+// partis dans `steps/escalades.md` ; seul le bloc `<!-- APPEL:escalade -->` que
+// le régime `same-repo` fait recopier est resté dans le skill (D3 de SKILL-54),
+// et il garde ses assertions propres (`extractBlockAfterMarker(readSkill())`
+// plus bas). Les trois découpes ci-dessous suivent donc le texte, pas le
+// fichier d'origine.
+const regimeCross = (raw) =>
+  sectionEntre(corps665(raw), ANCRE_CROSS, ANCRE_SAME, STEPS_ESCALADES);
+const regimeSame = (raw) => sectionEntre(corps665(raw), ANCRE_SAME, ANCRE_VERIF, STEPS_ESCALADES);
+const blocVerif = (raw) =>
+  sectionEntre(corps665(raw), ANCRE_VERIF, ANCRE_CONTENU, STEPS_ESCALADES);
+
+describe('SKILL-120 — 7. En `same-repo`, 6.6.5 délègue à `sdd-escalade` par un bloc d’appel', () => {
+  // ⚠️ Mutation-témoin : retirer le marqueur `<!-- APPEL:escalade -->` (ou le
+  // sortir de la section 6.6.5) → rouge. Sans bloc d'appel, l'orchestrateur
+  // improvise le prompt du sous-agent — exactement ce que la forme C interdit.
+  it(`la section 6.6.5 porte le marqueur ${MARQUEUR_ESCALADE}`, () => {
+    const section = etape665(readSkill());
+    expect(
+      section.split('\n').filter((l) => l.trim() === MARQUEUR_ESCALADE).length,
+      `${SDD_FILE} § 6.6.5 : le marqueur ${MARQUEUR_ESCALADE} n'est pas présent ` +
+        `exactement une fois sur sa propre ligne.`
+    ).toBe(1);
+  });
+
+  // ⚠️ Mutation-témoin : remplacer `sdd-escalade` par `general-purpose` →
+  // rouge. Seul un agent-def de ce dépôt garantit `EnterWorktree` dans sa
+  // liste `tools:` — un allowlist d'agent-def est TERMINAL (SKILL-119).
+  it('le régime `same-repo` nomme `sdd-escalade` comme subagent_type', () => {
+    const bloc = regimeSame(readEscalades());
+    expect(
+      bloc.includes('subagent_type: "sdd-escalade"'),
+      `${STEPS_ESCALADES} § 6.6.5, régime \`same-repo\` : le \`subagent_type\` n'est ` +
+        `plus \`sdd-escalade\` — un \`general-purpose\` n'a aucune garantie de ` +
+        `porter \`EnterWorktree\`, et ce dépôt ne teste pas son inventaire.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer la clause « sans condition » (ou la remplacer
+  // par « si l'écriture échoue, délègue ») → rouge. Un repli « tenter puis se
+  // rabattre » rejouerait par un autre acteur un effet qui vient d'être
+  // refusé — le geste que les modes d'emploi interdisent (D1).
+  it('le régime `same-repo` est INCONDITIONNEL, jamais un repli après un refus', () => {
+    const plat = platir(regimeSame(readEscalades()));
+    expect(
+      /SANS CONDITION/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : la délégation \`same-repo\` n'est plus déclarée ` +
+        `inconditionnelle — elle redevient lisible comme un repli.`
+    ).toBe(true);
+    expect(
+      /Ne tente pas l.écriture pour voir/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : l'interdit de « tenter l'écriture d'abord » a ` +
+        `disparu du régime \`same-repo\`.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer la prescription du suffixe neuf → rouge. Une
+  // reprise du même ticket retomberait sur le fichier d'une tentative
+  // antérieure, et le sous-agent recopierait verbatim un texte périmé (D2).
+  it('le régime `same-repo` exige un `<CHEMIN_ESCALADE>` hors dépôt, à suffixe NEUF', () => {
+    const plat = platir(regimeSame(readEscalades()));
+    expect(plat.includes('<CHEMIN_ESCALADE>')).toBe(true);
+    expect(
+      /hors de tout dépôt/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : \`<CHEMIN_ESCALADE>\` n'est plus exigé HORS de ` +
+        `tout dépôt — écrit dans le worktree, il se ferait commiter avec.`
+    ).toBe(true);
+    expect(
+      /suffixe est \*{0,2}NEUF à chaque exécution/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le suffixe de \`<CHEMIN_ESCALADE>\` n'est plus ` +
+        `exigé NEUF à chaque exécution (D2).`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer l'outil du point 2 (« Écris dedans l'entrée
+  // … », sans dire par quoi) → rouge. C'est la PREMIÈRE écriture de prose vers
+  // un fichier que ce skill demande à l'orchestrateur, et une entrée
+  // d'escalade cite du code (« fichier, ligne, citation ») : passée par un
+  // `echo "…"` ou un `<<EOF` non quoté, elle arrive amputée en silence, et le
+  // sous-agent la recopie telle quelle — recopier sans juger EST son contrat.
+  // Même garde que `prompts/reviewer.md`, § Dépôt du rapport, pour
+  // `<CHEMIN_RAPPORT>` (trouvé en revue, SKILL-120).
+  it('le régime `same-repo` prescrit `Write` pour composer `<CHEMIN_ESCALADE>`', () => {
+    const plat = platir(regimeSame(readEscalades()));
+    expect(
+      /avec l.outil `Write`/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le point qui fait écrire \`<CHEMIN_ESCALADE>\` ne ` +
+        `nomme plus l'outil \`Write\` — l'orchestrateur choisit alors le shell.`
+    ).toBe(true);
+    expect(
+      /Jamais `<<EOF` non quoté ni `echo "…"`/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : les deux formes shell qui amputent le texte ne ` +
+        `sont plus interdites nommément.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : revenir au singulier strict (« l'entrée que tu viens
+  // de composer ») → rouge. La même section prévoit plusieurs `###` dans UN
+  // commit (tag `E1/E3`, suffixes de titre `E1-a` / `E1.b` / `E1 (finding
+  // 2)`) : un canal singulier fait spawner deux fois, donc produire deux
+  // commits là où le bullet « Comment » n'en prescrit qu'un (trouvé en revue,
+  // SKILL-120).
+  it('le régime `same-repo` couvre PLUSIEURS entrées : un fichier, un spawn, un commit', () => {
+    const plat = platir(regimeSame(readEscalades()));
+    expect(
+      /Plusieurs escalades d.un même cycle vont dans CE MÊME fichier/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le régime \`same-repo\` ne dit plus que plusieurs ` +
+        `entrées d'un même cycle passent par le MÊME \`<CHEMIN_ESCALADE>\`.`
+    ).toBe(true);
+    expect(
+      /Un seul fichier, un seul spawn, un seul commit/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : l'unicité du spawn et du commit, quel que soit le ` +
+        `nombre d'entrées, n'est plus prescrite.`
+    ).toBe(true);
+  });
+});
+
+describe('SKILL-120 — 8. Le sous-agent d’escalade est spawné SANS `isolation`', () => {
+  // ⚠️ Mutation-témoin : ajouter `isolation: "worktree"` au bloc d'appel →
+  // rouge. Même précédent que SKILL-111, cas 3 : un worktree isolé ferait
+  // écrire le sous-agent dans un arbre vierge, où la spec du ticket n'existe
+  // pas.
+  it(`le bloc ${MARQUEUR_ESCALADE} ne contient pas la chaîne "isolation"`, () => {
+    const bloc = extractBlockAfterMarker(readSkill(), MARQUEUR_ESCALADE);
+    expect(
+      bloc,
+      `${SDD_FILE} : ${MARQUEUR_ESCALADE} introuvable, ou non suivi d'un bloc ` +
+        `à quatre backticks.`
+    ).not.toBeNull();
+    expect(
+      bloc.includes('isolation'),
+      `${SDD_FILE} : le bloc ${MARQUEUR_ESCALADE} nomme "isolation" — le ` +
+        `sous-agent doit atterrir sur le worktree du ticket, pas dans un ` +
+        `arbre vierge.`
+    ).toBe(false);
+  });
+
+  // ⚠️ Mutation-témoin : retirer la consigne de spawn → rouge. L'assertion
+  // ci-dessus, seule, serait verte sur une étape qui ne dit RIEN de
+  // l'`isolation` : c'est la prose qui la proscrit, le bloc ne fait que ne pas
+  // la porter.
+  it('le régime `same-repo` proscrit explicitement le paramètre `isolation`', () => {
+    const plat = platir(regimeSame(readEscalades()));
+    expect(
+      /paramètre `isolation`/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le régime \`same-repo\` ne proscrit plus le ` +
+        `paramètre \`isolation\` de l'appel \`Agent\`.`
+    ).toBe(true);
+  });
+});
+
+describe('SKILL-120 — 9. En `cross-repo`, l’écriture directe est INCHANGÉE', () => {
+  // ⚠️ Mutation-témoin : remplacer les deux commandes par une délégation →
+  // rouge. `EnterWorktree` REFUSERAIT cette cible (son schéma exige un
+  // worktree du MÊME dépôt) : déléguer y serait à la fois inutile et
+  // impossible (D1).
+  it('le régime `cross-repo` garde les deux commandes `git -C "<WORKTREE_IMPL>"`', () => {
+    const bloc = regimeCross(readEscalades());
+    expect(
+      bloc.includes('git -C "<WORKTREE_IMPL>" add') &&
+        bloc.includes('git -C "<WORKTREE_IMPL>" commit'),
+      `${STEPS_ESCALADES} § 6.6.5 : le régime \`cross-repo\` ne porte plus l'add ` +
+        `et/ou le commit ciblés sur \`<WORKTREE_IMPL>\`.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : déplacer le bloc d'appel dans le régime `cross-repo`
+  // → rouge. Le sous-agent n'a rien à faire là : son verbe de ré-ancrage
+  // refuse un worktree d'un autre dépôt.
+  it('le régime `cross-repo` ne nomme NI le bloc d’appel NI `sdd-escalade`', () => {
+    const bloc = regimeCross(readEscalades());
+    expect(bloc.includes('sdd-escalade')).toBe(false);
+    expect(bloc.includes('APPEL:escalade')).toBe(false);
+  });
+});
+
+describe('SKILL-120 — 10. L’échec de la délégation ARRÊTE le cycle et PUBLIE l’entrée', () => {
+  // ⚠️ Mutation-témoin : remplacer le STOP publiant par un simple « signale
+  // l'échec » → rouge. Une escalade ni écrite ni affichée est EXACTEMENT la
+  // péremption (condition 3 du paragraphe ⛔) que cette étape existe pour
+  // empêcher : un repli qui perd le texte est pire que pas de repli (D4).
+  it('la section 6.6.5 prescrit un STOP qui publie l’entrée EN ENTIER', () => {
+    const plat = platir(blocVerif(readEscalades()));
+    expect(
+      /STOP/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : l'échec de l'écriture n'arrête plus le cycle.`
+    ).toBe(true);
+    expect(
+      /EN ENTIER dans la conversation/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : l'échec ne fait plus PUBLIER l'entrée d'escalade ` +
+        `en entier — le texte meurt avec la session, ce que cette étape existe ` +
+        `pour empêcher (D4).`
+    ).toBe(true);
+    expect(
+      plat.includes('<CHEMIN_ESCALADE>'),
+      `${STEPS_ESCALADES} § 6.6.5 : le repli ne dit plus OÙ se trouve le fichier ` +
+        `d'escalade composé.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer la réserve « en `same-repo` seulement » →
+  // rouge. `<CHEMIN_ESCALADE>` n'est calculé qu'au point 1 du régime
+  // `same-repo` ; en `cross-repo` l'orchestrateur écrit et commite lui-même,
+  // AUCUN fichier hors dépôt n'existe. Un STOP qui vaut « dans les DEUX
+  // régimes » et prescrit sans réserve d'annoncer l'emplacement du fichier
+  // fait publier un placeholder tel quel, ou inventer un chemin (trouvé en
+  // revue, SKILL-120).
+  it('le STOP borne l’emplacement du fichier au seul régime `same-repo`', () => {
+    const plat = platir(blocVerif(readEscalades()));
+    expect(
+      /En `same-repo`\s*\*{0,2}\s*seulement/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le STOP publiant ne réserve plus au régime ` +
+        `\`same-repo\` la mention de l'emplacement de \`<CHEMIN_ESCALADE>\` — ` +
+        `en \`cross-repo\`, ce fichier n'existe pas.`
+    ).toBe(true);
+    expect(
+      /En `cross-repo`\*{0,2},\*{0,2} ne cite aucun chemin/.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le STOP publiant n'interdit plus de citer (donc ` +
+        `d'inventer) un chemin en \`cross-repo\`.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : remettre le STOP au singulier strict (« publie
+  // l'entrée », sans la réserve) → rouge. Un cycle peut escalader plusieurs
+  // findings (un `E1` et un `E3`) : un repli qui n'en publie qu'un perd les
+  // autres, ce que ce STOP existe précisément pour empêcher.
+  it('le STOP publie TOUTES les entrées quand il y en a plusieurs', () => {
+    const plat = platir(blocVerif(readEscalades()));
+    expect(
+      /toutes les entrées, s.il y en a plusieurs/i.test(plat),
+      `${STEPS_ESCALADES} § 6.6.5 : le STOP publiant ne couvre plus le cas de ` +
+        `plusieurs entrées composées dans le même cycle.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : borner la vérification au seul régime `same-repo` →
+  // rouge. C'est l'orchestrateur qui constate, dans les DEUX régimes : le
+  // rapport d'un sous-agent n'est pas une preuve (même doctrine que l'Étape
+  // 6.4).
+  it('la vérification du commit vaut dans les DEUX régimes', () => {
+    const section = corps665(readEscalades());
+    expect(
+      section.includes(ANCRE_VERIF),
+      `${STEPS_ESCALADES} § 6.6.5 : la vérification n'est plus annoncée comme valant ` +
+        `dans les deux régimes.`
+    ).toBe(true);
+  });
+});
+
+describe('SKILL-120 — 11. `prompts/escalade.md` : ré-ancrage, et jamais le frontmatter', () => {
+  const lire = () => readNormalized(REPO_ROOT, PROMPT_ESCALADE);
+
+  // ⚠️ Mutation-témoin : supprimer le fichier → rouge. Le bloc d'appel ne
+  // porte que des variables : sans ce fichier, le sous-agent improvise le
+  // geste le plus dangereux du cycle.
+  it(`${PROMPT_ESCALADE} existe et n'est pas vide`, () => {
+    expect(
+      fs.existsSync(path.join(REPO_ROOT, PROMPT_ESCALADE)),
+      `${PROMPT_ESCALADE} est absent du dépôt.`
+    ).toBe(true);
+    expect(lire().trim().length).toBeGreaterThan(0);
+  });
+
+  // ⚠️ Mutation-témoin : retirer le préchargement `select:EnterWorktree` →
+  // rouge. Le verbe arrive DIFFÉRÉ : l'appeler tel quel rend
+  // `InputValidationError`, que le sous-agent lirait comme un refus — il
+  // s'arrêterait sans écrire, soit le symptôme même que ce ticket referme
+  // (SKILL-119, findings de gate).
+  it(`${PROMPT_ESCALADE} prescrit le préchargement \`select:EnterWorktree\``, () => {
+    expect(lire().includes('select:EnterWorktree')).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer le geste de ré-ancrage → rouge.
+  it(`${PROMPT_ESCALADE} nomme le verbe \`EnterWorktree\``, () => {
+    expect(lire().includes('EnterWorktree')).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer l'interdit → rouge. Le frontmatter est de la
+  // donnée de backlog mutée EXCLUSIVEMENT par l'outil : y écrire créerait une
+  // divergence vue↔frontmatter que le test de cohérence rejette au `/send`.
+  it(`${PROMPT_ESCALADE} interdit explicitement d'écrire dans le frontmatter`, () => {
+    expect(
+      /jamais le frontmatter/i.test(lire()),
+      `${PROMPT_ESCALADE} : l'interdit d'écrire dans le frontmatter a disparu.`
+    ).toBe(true);
+  });
+});
+
+describe('SKILL-120 — 12. `prompts/escalade.md` : l’append est VERBATIM', () => {
+  const lire = () => readNormalized(REPO_ROOT, PROMPT_ESCALADE);
+
+  // ⚠️ Mutation-témoin : retirer l'exigence verbatim → rouge. Le contrat de
+  // l'escalade est d'être un artefact d'ARBITRAGE, pas un résumé : un
+  // sous-agent qui reformule détruit la seule chose que l'orchestrateur lui
+  // confie (D2).
+  it(`${PROMPT_ESCALADE} exige un append verbatim, et nomme les quatre gestes interdits`, () => {
+    const brut = lire();
+    expect(
+      /verbatim/i.test(brut),
+      `${PROMPT_ESCALADE} : le mot « verbatim » a disparu.`
+    ).toBe(true);
+    expect(
+      /résumer, reformuler, réordonner ou compléter/.test(platir(brut)),
+      `${PROMPT_ESCALADE} : l'interdiction de résumer / reformuler / ` +
+        `réordonner / compléter a disparu — « verbatim » seul se lit comme un ` +
+        `objectif de style.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : remplacer `###` par `##` → rouge. `backlog
+  // escalations` (BLG-08) exige cette profondeur exacte, et le conteneur
+  // `## Escalades (D10)` occupe déjà le niveau 2.
+  it(`${PROMPT_ESCALADE} prescrit le conteneur \`## Escalades (D10)\` et une entrée en \`###\``, () => {
+    const plat = platir(lire());
+    expect(plat.includes('## Escalades (D10)')).toBe(true);
+    expect(
+      /jamais `##`, jamais `####`/.test(plat),
+      `${PROMPT_ESCALADE} : la profondeur exacte du titre d'entrée (\`###\`) ` +
+        `n'est plus bornée des deux côtés.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : retirer l'arrêt sur verbe absent → rouge. Sans lui,
+  // le sous-agent chercherait « une autre façon » d'écrire — un `bash` hors
+  // du garde — exactement le rejeu que SKILL-111 et SKILL-84 proscrivent.
+  it(`${PROMPT_ESCALADE} ARRÊTE si \`EnterWorktree\` est hors de sa liste d'outils`, () => {
+    const plat = platir(lire());
+    expect(
+      /No matching deferred tools found/.test(plat),
+      `${PROMPT_ESCALADE} : le cas « verbe absent de la liste » n'est plus ` +
+        `nommé par son symptôme constatable.`
+    ).toBe(true);
+    expect(
+      /ARRÊTE-TOI/.test(plat),
+      `${PROMPT_ESCALADE} : l'ordre d'arrêt a disparu.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : remettre le mode d'emploi au singulier strict (« c'est
+  // le texte à recopier, titre `###` compris » / « Entrée appendée : <le titre
+  // ### recopié> ») → rouge. Un cycle peut escalader plusieurs findings dans
+  // UN commit (tag `E1/E3`) : un sous-agent qui lit « l'entrée » recopie la
+  // première et perd les suivantes, et son rendu n'annonce qu'un titre — ce
+  // que la vérification de l'orchestrateur (`git log -1`) ne distingue pas
+  // (trouvé en revue, SKILL-120).
+  it(`${PROMPT_ESCALADE} recopie TOUTES les entrées du fichier, et les rend toutes`, () => {
+    const plat = platir(lire());
+    expect(
+      /plusieurs\*{0,2} entrées/i.test(plat),
+      `${PROMPT_ESCALADE} : le fichier d'escalade n'est plus annoncé comme ` +
+        `pouvant porter plusieurs entrées.`
+    ).toBe(true);
+    expect(
+      /Compte ses titres `###` avant d.écrire/.test(plat),
+      `${PROMPT_ESCALADE} : le geste qui empêche d'en oublier une (compter les ` +
+        `titres avant d'écrire) a disparu.`
+    ).toBe(true);
+    expect(
+      /Entrées appendées :/.test(plat),
+      `${PROMPT_ESCALADE} : le rendu n'a plus qu'un emplacement de titre — un ` +
+        `sous-agent qui en a appendu deux ne peut plus le dire.`
+    ).toBe(true);
+  });
+});
+
+// SKILL-120 — contrôle croisé du COUPLE (bloc d'appel ↔ mode d'emploi), sur le
+// modèle de ce que SKILL-26 a fait pour l'agrégateur : un prompt d'appel neuf
+// et son mode d'emploi neuf sont un dispositif à DEUX côtés, et le seul défaut
+// qu'aucune des deux moitiés ne voit seule est un jeton renommé d'UN SEUL
+// côté — l'agent lit alors une consigne dont la valeur n'arrive jamais.
+//
+// ⚠️ Le bloc n'est pas versé au registre `CALL_BLOCKS` de
+// `impl-templates-coherence.test.js` : ce registre porte des invariants propres
+// aux blocs qu'il énumère, et SKILL-26 a posé le précédent de ne pas l'étendre
+// sans mandat. Les assertions qui comptent pour CE couple sont donc ici, dans
+// le domicile du câblage de 6.6.5.
+describe('SKILL-120 — 13. Contrôle croisé : bloc `APPEL:escalade` ↔ `prompts/escalade.md`', () => {
+  // ⚠️ Mutation-témoin : ajouter une variable au bloc sans la déclarer dans le
+  // § Substitutions du mode d'emploi (ou l'inverse) → rouge.
+  it(`${PROMPT_ESCALADE} déclare EXACTEMENT les jetons du bloc d'appel`, () => {
+    const bloc = extractBlockAfterMarker(readSkill(), MARQUEUR_ESCALADE);
+    expect(bloc, `${MARQUEUR_ESCALADE} introuvable.`).not.toBeNull();
+    const declares = [...declaredTokens(readNormalized(REPO_ROOT, PROMPT_ESCALADE))].sort();
+    expect(
+      declares,
+      `${PROMPT_ESCALADE} déclare ${JSON.stringify(declares)} alors que ` +
+        `${MARQUEUR_ESCALADE} fournit ${JSON.stringify([...tokensOf(bloc)].sort())}.`
+    ).toEqual([...tokensOf(bloc)].sort());
+  });
+
+  // ⚠️ Mutation-témoin : faire pointer le bloc vers `impl-same.md` (le mode
+  // d'emploi qui porte, lui aussi, un ré-ancrage) → rouge. Le sous-agent y
+  // lirait une discipline SDD complète — tests, code, findings — qui n'est pas
+  // la sienne.
+  it(`${MARQUEUR_ESCALADE} nomme escalade.md, et aucun autre mode d'emploi`, () => {
+    const bloc = extractBlockAfterMarker(readSkill(), MARQUEUR_ESCALADE);
+    expect(bloc).not.toBeNull();
+    expect(bloc.includes('escalade.md')).toBe(true);
+    for (const autre of ['impl-same.md', 'impl-cross.md', 'reviewer.md', 'aggregator.md']) {
+      expect(bloc.includes(autre), `${MARQUEUR_ESCALADE} nomme ${autre}.`).toBe(false);
+    }
+  });
+
+  // ⚠️ Mutation-témoin : retoucher d'un mot le bullet « refus du harnais » de
+  // `prompts/escalade.md` → rouge. SKILL-84 (D1) exige ce bullet MOT POUR MOT
+  // dans les modes d'emploi ; sa famille d'identité énumère les quatre
+  // fichiers d'alors, ce cinquième porteur est né après elle. L'ancre de
+  // sélection est déclarée ici (D3) et n'est réassertionnée par aucune
+  // assertion de ce bloc.
+  it(`${PROMPT_ESCALADE} porte le bullet « refus du harnais » à l'identique de prompts/aggregator.md`, () => {
+    const ANCRE = "classifieur d'auto-mode";
+    const bullet = (rel) => {
+      const brut = readNormalized(REPO_ROOT, rel);
+      const i = brut.indexOf(ANCRE);
+      expect(i, `${rel} : le bullet « refus du harnais » est introuvable.`).toBeGreaterThan(-1);
+      const debut = brut.lastIndexOf('\n- ', i);
+      expect(debut, `${rel} : aucun début de bullet avant l'ancre.`).toBeGreaterThan(-1);
+      const fin = brut.indexOf('\n\n', i);
+      return brut.slice(debut, fin === -1 ? brut.length : fin).trimEnd();
+    };
+    const reference = bullet('prompts/aggregator.md');
+    expect(reference.length).toBeGreaterThan(100);
+    expect(
+      bullet(PROMPT_ESCALADE),
+      `${PROMPT_ESCALADE} diverge de prompts/aggregator.md sur le bullet ` +
+        `« refus du harnais » — l'identité mot pour mot (SKILL-84, D1) est rompue.`
+    ).toEqual(reference);
   });
 });

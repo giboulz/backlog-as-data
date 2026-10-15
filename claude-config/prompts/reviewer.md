@@ -162,6 +162,23 @@ la liste finale.
 - **Ce qui casse** : <la défaillance, en une phrase>
 - **Scénario** : <entrées concrètes / séquence d'actions → résultat erroné>
 - **Axe** : <numéro>
+- **Sévérité** : <bloquant|mineur>
+
+⚠️ **La sévérité qualifie la CONSÉQUENCE du scénario que tu viens d'écrire**, et
+rien d'autre — ni la difficulté de corriger, ni ton degré de certitude, ni
+l'importance du fichier. Énuméré fermé, deux valeurs, pas de troisième :
+
+- `bloquant` — le scénario produit un résultat faux, une perte, ou met en échec
+  un lecteur ou un opérateur.
+- `mineur` — le scénario tient, et le coût de ne pas corriger est une gêne.
+
+⛔ **La sévérité n'AUTORISE rien au correcteur.** Un `mineur` reste un finding
+entier : il se corrige comme les autres, et il ne fonde **jamais** un `écarté`
+— la seule fondation légitime de cette disposition-là est la fausseté
+constatée, ce qu'un champ posé par toi ne peut pas établir. Tu **constates** une
+conséquence ; tu n'accordes aucune permission. ⛔ N'ajuste donc pas ta sévérité
+pour peser sur ce qui sera fait du finding : ce serait remplacer une mesure par
+une négociation.
 
 ⚠️ **Un finding sans scénario concret n'est pas un finding — omets-le.**
 Une préférence de style qui n'est ancrée dans aucun `CLAUDE.md` ne passe pas ce

@@ -223,8 +223,12 @@ dans ton worktree**, n'y va pas le chercher. Le bloc ci-dessus en est une
 ligne **E1** de la table de tri ci-dessous. Corriger supposerait de retirer un
 geste que le dépôt prescrit sans latitude, ou d'élargir le § Portée — deux
 décisions de *quoi*. Escalade-le en nommant la convention, qui tient lieu de
-justification. ⛔ Ne le classe ni `corrigé` (il n'y a rien à corriger) ni sans
-suite.
+justification. ⛔ Ne le classe ni `corrigé` (il n'y a rien à corriger), ni
+`écarté` (il n'est **pas faux** : son constat tient et le geste est bien dans
+ton diff — il est hors critère *de portée*, ce qui est une décision de *quoi*),
+ni sans suite. Seule une escalade **remonte l'arbitrage à l'utilisateur** ; un
+`écarté` ne remonte rien, et la question « ce geste est-il vraiment
+conventionnel ? » ne serait jamais posée.
 
 ⚠️ **Trois « bandeaux » cohabitent dans ce fichier — ne les confonds pas.** Le
 bandeau de supersession ci-dessus remplit les trois conditions. Celui du
@@ -236,14 +240,22 @@ spec amendée), ne les remplit pas non plus : sa convention vit dans une **spec*
 du dépôt, qu'aucun mode d'emploi de sous-agent ne lit — condition 1 — donc il
 reste lui aussi un item de § Portée.
 
-1. **Tri.** Par défaut **TOUT finding est corrigé**. Trois exceptions fermées, et
-   aucune autre :
+<!-- COMMUN:tri-findings -->
+1. **Tri.** Par défaut **TOUT finding est corrigé**. **Quatre** exceptions
+   fermées, et aucune autre :
 
    | | Cas | Ce que tu fais |
    |---|---|---|
    | **E1** | La correction exige de **changer la spec** — le finding conteste le *quoi*, pas le *comment* | **Escalade** dans ta réponse. Tu ne touches pas à la spec. |
    | **E2** | **Dette préexistante** : le défaut existerait à l'identique si ton ticket n'avait jamais été livré | Crée un ticket (`backlog new`) et donne son id |
    | **E3** | La correction **casse un test existant vert** | **Escalade**. Tu ne modifies pas ce test. |
+   | **`écarté`** | Le finding est **faux** : son scénario ne se produit pas, ou son constat est démenti par le code | **Écarte-le**, avec une justification qui **cite** le constat (`fichier:ligne`, ou une commande et ce qu'elle rend) |
+
+   ⚠️ **`écarté` ne porte pas de numéro de la série `E`, et c'est délibéré.** La
+   série `E` désigne des **escalades** : elles remontent à l'utilisateur, qui
+   doit arbitrer. Un `écarté` ne remonte rien et n'attend aucun arbitrage — il
+   constate que le finding n'avait pas lieu d'être. Lui donner un numéro de la
+   série le ferait lire comme une escalade.
 
    ⚠️ **E2 est la seule exception au point 5 de la discipline SDD**, et elle passe
    par l'**outil** (`backlog new`), jamais par une édition à la main. L'outil laisse
@@ -265,10 +277,17 @@ reste lui aussi un item de § Portée.
    pas derrière « ce n'était pas un finding formel » — c'est exactement comme ça
    qu'un défaut passe.
 
-   ⛔ **Aucun rejet silencieux.** Un finding a exactement deux issues : corrigé, ou
-   escaladé **avec sa justification**. Tu n'as pas le droit de classer sans suite
-   parce que « ce n'est pas grave » — tu ne juges pas l'importance, tu constates
-   dans quelle case ça tombe, et la réponse est presque toujours « aucune ».
+   ⛔ **Aucun rejet silencieux.** Un finding a exactement trois issues : corrigé,
+   escaladé **avec sa justification**, ou **écarté sur un constat de fausseté**.
+   Tu n'as pas le droit de classer sans suite parce que « ce n'est pas grave » —
+   tu ne juges pas l'importance, tu constates dans quelle case ça tombe, et la
+   réponse est presque toujours « aucune ».
+
+   ⛔ **`écarté` n'est PAS la case du « juste, mais pas grave ».** Ni le coût de
+   la correction, ni l'enjeu, ni une sévérité `mineur` posée par un relecteur
+   n'autorisent un `écarté` : sa seule fondation légitime est la **fausseté
+   constatée**, et sa justification **cite** ce constat. Un finding vrai mais
+   mineur se corrige comme les autres.
 
    Si **deux findings se contredisent**, ne tranche pas : c'est **E1**, escalade les
    deux formulations ensemble.
@@ -284,17 +303,46 @@ reste lui aussi un item de § Portée.
    | 1 | corrigé (<sha>) |
    | 2 | escaladé — E1 : <justification> |
    | 3 | ticket créé — E2 : <id> |
+   | 4 | écarté — hors critère : <justification> |
    ```
 
    Puis **ARRÊTE-TOI**, working tree propre. Toujours pas de `/send`, pas de
    `/deploy`, et **pas de seconde revue** : tu n'en spawnes aucune.
+<!-- /COMMUN:tri-findings -->
 
 ## Garde-fous génériques (le CLAUDE.md du projet complète)
 
-- **Aucune commande qui touche un service live ou peut prompter.** Pas de connexion
-  DB, pas de dev server, pas d'outil interactif/CLI qui attend une entrée. Ton
-  worktree n'a pas les secrets (`.env.local`) → ces commandes échouent ou **hangent**.
-  Limite-toi aux commandes de test/typecheck hors-ligne du projet.
+- **Aucune commande qui touche un service live ou peut prompter, sauf l'exception
+  fermée ci-dessous.** Pas de connexion DB, pas de dev server, pas d'outil
+  interactif/CLI qui attend une entrée. Ton worktree n'a pas les secrets
+  (`.env.local`) → ces commandes échouent ou **hangent**.
+  **Exception fermée — mesure de labo en lecture seule**, à cinq conditions
+  cumulatives : une seule qui manque, et la commande retombe sous l'interdit
+  ci-dessus.
+  1. la commande — cible et charge comprises — est celle que nomme la
+     § Vérification du ticket : l'implémenteur ne choisit ni l'une ni l'autre ;
+  2. elle vise une URL publique en `https` — jamais `localhost`, une IP ou un nom
+     de réseau privé ;
+  3. la commande ne porte aucune authentification ni aucun secret qu'elle
+     fournirait elle-même (cookie de session, jeton d'accès, en-tête d'auth,
+     variable lue de `.env*`) — ce que la page chargée fait d'elle-même (cookie
+     anonyme d'un fournisseur d'auth, script tiers) ne compte pas ;
+  4. la commande n'écrit rien côté service : aucune soumission de formulaire,
+     aucune requête `POST`/`PUT`/`PATCH`/`DELETE` qu'elle émet elle-même — les
+     requêtes que la page émet d'elle-même au chargement (beacons d'analytics)
+     ne comptent pas ;
+  5. elle est non interactive et se termine d'elle-même, un nombre de runs fixé
+     par la commande ; aucun timeout explicite n'est exigé.
+
+  **Aucun prérequis réseau** : l'exception couvre la mesure, pas son
+  installation — aucun téléchargement de navigateur ni d'outil (`npx playwright
+  install` exclu). Si la mesure n'est pas exécutable dans le worktree
+  (navigateur absent, paquet manquant), déclare-le dans ton rapport final
+  (« mesure non exécutée : prérequis absent », et lequel), sans escalade et sans
+  contournement.
+
+  Hors cette exception, limite-toi aux commandes de test/typecheck hors-ligne du
+  projet.
 - **Lis les garde-fous spécifiques dans `CLAUDE.md`** (ex. règles de migration, ORM,
   fichiers interdits) et respecte-les à la lettre. S'il interdit une commande, ne la
   lance pas, même si elle te semble utile.

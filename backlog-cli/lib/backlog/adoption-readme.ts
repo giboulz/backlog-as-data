@@ -48,6 +48,9 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
                                 gating) ; blockedBy= (vide) la retire — la forme QUOTÉE est
                                 recopiable telle quelle : plusieurs ids non quotés (espace
                                 après la virgule) sont découpés par le shell (cf. --flag=valeur)
+  set <ID> epic=<e>             pose ou remplace le rattachement du ticket à un épic (sans
+                                contrôle d'existence de l'épic) ; epic= (vide) le retire —
+                                ≠ epic set <id> phase=…, qui mute un épic, pas un ticket
   brief <ID> [--kind bug|feature]
                                 scaffolde les sections core de la spec (feature/bug),
                                 idempotent ; override projet : .claude/ticket-sections.json
