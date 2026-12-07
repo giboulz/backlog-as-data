@@ -140,7 +140,7 @@ Champs lus du JSON, utilisés dans tout le reste du skill :
 | `model` / `effort` / `review` | bloc exec, lu indifféremment au niveau 0 ou sous `exec:` (Étape 2) |
 | `mode` | `same-repo` \| `cross-repo` (Étape 1.2) |
 | `source` | `session` \| `harness` \| `flag` — la racine où l'id a été trouvé (Étape 1.1) |
-| `ambiguous` | `true` si l'id existe dans la session **et** dans `$HOME/.claude`, deux dépôts git distincts — arme la gate de l'Étape 5 |
+| `steps` | les fichiers d'étape de ce cycle, chemins relatifs à `$HOME/.claude` — contrôlés aux Étapes 4.5, 5.7 et 6.4.5, comptés à l'Étape 7 |
 | `worktreePath` / `branch` | non nuls en cross-repo (Étape 4.5) |
 | `guards.*` | garde-fous (Étapes 3.5, 4.5) |
 
@@ -149,6 +149,19 @@ Champs lus du JSON, utilisés dans tout le reste du skill :
 toute commande `git` des étapes suivantes la vise, jamais le repo de la session.
 `<spec_path>` — le champ `specPath` du JSON ; partout où il réapparaît plus bas
 (Étapes 3, 6), c'est ce littéral, jamais retapé ni redéduit.
+
+**Constat d'entrée — `/send` outillé (SKILL-233).** L'Étape 6.7 intègre par
+`tools/flow/send.mjs`, qui refuse un dépôt dont le checkout principal ne porte
+pas de `.claude/flow.json` avec `send`. Constate-le ici, avant toute mutation
+(le statut `wip` de l'Étape 5.5) ; le script trouve lui-même le checkout
+principal de `<racine_cible>` et ne joue rien d'autre :
+
+```bash
+cd "<racine_cible>" && node "$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','flow','send.mjs'))")" --check-config
+```
+
+Code non nul → **anomalie** : STOP, rien n'est muté, sortie relayée telle
+quelle — sur `10`, elle nomme le fichier à créer et le commit à jouer sur `main`.
 
 ---
 
@@ -165,18 +178,18 @@ Trois issues, lues du résultat de l'Étape 1 :
   `same-repo` malgré des racines de chemin différentes ; une session dans un
   autre dépôt obtient `cross-repo`, comme avant. Tu **n'as pas** à redemander
   `--repo` — mais le bandeau de l'Étape 5, **toujours rendu**, affiche le repo
-  cible en clair, donc aucun changement de repo n'a lieu en silence. ⚠️ La
-  **confirmation explicite**, elle, est **conditionnée à `ambiguous`** : seul un
-  dépôt **deviné** arme la gate de l'Étape 5. Cet id, comme un id nommé par
-  `--repo` (`source: flag`), est une résolution déterministe : il change bien
-  l'arbre que la ligne `Repo` affiche, sans armer de gate — comme le `same-repo`
-  à racines de chemin différentes (ci-dessus). Le bandeau en est alors la seule
-  trace, d'où l'interdiction de sauter l'Étape 5.
-- Ticket trouvé dans la session **et** dans `$HOME/.claude` → la session est
-  retenue (`source: session`), en silence jusqu'ici. Si ce sont deux dépôts git
-  distincts, `ambiguous` vaut `true` et la gate de l'Étape 5 le montre ; même
-  dépôt (session dans un worktree de `claude-config`), rien n'est ambigu.
-  L'autre copie se prend par `--repo`.
+  cible en clair, donc aucun changement de repo n'a lieu en silence. Cet id,
+  comme un id nommé par `--repo` (`source: flag`), est une résolution
+  déterministe : il change bien l'arbre que la ligne `Repo` affiche, sans
+  aucune question — comme le `same-repo` à racines de chemin différentes
+  (ci-dessus). Le bandeau en est alors la seule trace, d'où l'interdiction de
+  sauter l'Étape 5.
+- Ticket trouvé dans la session **et** dans `$HOME/.claude` → même dépôt
+  (session dans un worktree de `claude-config`) : la session est retenue
+  (`source: session`), rien n'est ambigu. Deux dépôts git distincts : l'id est
+  **ambigu**, et `resolve` sort en non-zéro (SKILL-236) avec un message nommant
+  les deux copies et les deux relances `--repo`. Relayé comme un introuvable :
+  **relaie ce message et stoppe** ; l'utilisateur relance avec `--repo`.
 - Ticket nulle part → l'outil sort en non-zéro avec un message nommant les racines
   réellement scannées. **Relaie ce message et stoppe.**
 
@@ -218,12 +231,11 @@ Deux façons de viser explicitement, et **une seule des deux par étape** :
 
 | Manière | Où | Ce qui la rend sûre |
 |---|---|---|
-| `git -C "<racine_cible>"` / `git -C "<chemin_worktree>"` | Étapes 1 à 6.6.5 | le repo est nommé dans la commande, ton `cd` n'a aucune influence |
-| `cd "<chemin_worktree>" && git …` | Étape 6.7 **uniquement** — y compris les commandes que `/send` prescrit et que 6.7 exécute pour lui | `/send` ne prend aucun argument de repo : il lit le répertoire courant au moment de l'appel, le sien comme celui de chacune des commandes qu'il prescrit. Le `cd` **de la commande elle-même** est le ciblage — jamais un `cd` antérieur, même celui d'une commande précédente — et c'est vrai commande par commande, pas seulement à l'entrée de l'étape : il n'y a pas de vérification unique qui couvrirait les suivantes |
+| `git -C "<racine_cible>"` / `git -C "<chemin_worktree>"` | Étapes 1 à 6.6.5, et Étape 6.6.6 | le repo est nommé dans la commande, ton `cd` n'a aucune influence |
+| `cd "<chemin_worktree>" && git …` | Étape 6.7 **uniquement** — y compris le lancement de `send.mjs` | `send.mjs` ne prend aucun argument de repo : il lit le répertoire courant au moment de l'appel. Le `cd` **de la commande elle-même** est le ciblage — jamais un `cd` antérieur, même celui d'une commande précédente — et c'est vrai commande par commande, pas seulement à l'entrée de l'étape : il n'y a pas de vérification unique qui couvrirait les suivantes |
 
 ⛔ Ne « corrige » pas les commandes `cd "<chemin_worktree>" && git …` de l'Étape
-6.7 (ni celles, dérivées de `commands/send.md`, que 6.7 exécute pour lui) en
-remplaçant leur `cd &&` par un `-C` : les deux formes sont ici équivalentes en
+6.7 en remplaçant leur `cd &&` par un `-C` : les deux formes sont ici équivalentes en
 comportement, mais `cd &&` est la seule convention que 6.7 emploie — un `-C`
 mélangerait deux styles dans la même étape sans rien gagner en sûreté, et
 casserait le repérage visuel (audit, tests de forme) qui distingue les
@@ -271,7 +283,7 @@ Depuis le frontmatter (Étape 1) :
 |---|---|
 | `none` | Aucune gate — tu intègres dès que l'implémenteur a rendu son rapport |
 | `light` *(défaut)* | 1 relecteur vierge, les 4 axes |
-| `deep` | 3 relecteurs vierges en parallèle, les 4 axes chacun, lentille prioritaire différente |
+| `deep` | 3 relecteurs vierges en parallèle, les 4 axes chacun, le troisième sans lentille |
 
 Si `model` est vide alors que `status: todo` : le frontmatter est incohérent
 (l'invariant `exec` requis pour todo/wip/merged n'est pas tenu) → **stopper** et
@@ -321,36 +333,37 @@ Note : ce garde-fou compare à `main`, pas au working tree courant. C'est
 
 ## Étape 4 — Vérifier les dépendances
 
-Chercher dans le **corps** du fichier ticket les patterns de dépendance :
-- `**Dépend de** : TICKET-X` / `Dépend de : TICKET-X` / `Dépend de TICKET-X`
-- `⛔ **Bloqué** par TICKET-X`
-- un champ frontmatter `blockedBy: TICKET-X, TICKET-Y`
+Les motifs de dépendance (champ `blockedBy`, motifs de corps) et la recherche
+d'un bloqueur vivent dans le verbe `deps` de l'outil de l'Étape 1 — un seul
+lecteur, que `/sdd-run-lot` appelle aussi. Le shell ne garde pas les variables
+de l'Étape 1 :
 
-Pour chaque ticket cité, résoudre son `status` **avec le même résolveur qu'à
-l'Étape 1**, en commençant par `<racine_cible>`, et vérifier qu'il vaut `merged` ou
-`shipped`.
+```bash
+PREFLIGHT="$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','sdd','preflight.mjs'))")"
+SESSION_ROOT="$(git rev-parse --show-toplevel)"
+node "$PREFLIGHT" deps --ticket "<TICKET-ID>" --session-root "$SESSION_ROOT"
+```
 
-⚠️ **Une dépendance peut vivre dans un AUTRE repo que le ticket qui la cite** — ce
-skill en documente lui-même le cas (un ticket `SKILL-NN` renvoyant à une spec de
-whereismycard). Le résolveur, lui, ne scanne qu'une racine à la fois : il te rendra
-« introuvable », jamais « ailleurs ». Conduite prescrite, dans cet ordre :
+`--repo` s'ajoute tel quel s'il a été donné. Le statut d'un bloqueur se relit
+dans le checkout principal de **son** dépôt, cherché dans `<racine_cible>`, la
+racine de session, puis `$HOME/.claude`. Code non nul ou sortie vide → relaie
+et **stoppe**. Lis `soucis` ; vide → continuer. Un seul `--ticket` : l'id est
+contrôlé quel que soit son statut (un `wip` relancé aussi).
 
-1. non trouvée sur `<racine_cible>` → chercher aussi dans `$HOME/.claude` (le repo
-   harnais scanné d'office par l'outil de l'Étape 1.1) : même mécanique, même
-   absence de configuration ;
-2. toujours introuvable → **ne l'ignore pas en silence** et ne présume pas qu'elle
-   est livrée. Traite-la comme une dépendance **non résolue** et demande
-   confirmation, en disant où tu as cherché :
-   ```
-   ⚠️ TICKET-ID dépend de TICKET-X, introuvable dans les racines scannées
-      (<racine_cible> · $HOME/.claude) — statut inconnu, pas nécessairement non livré.
-      Lancer quand même ? (oui / non)
-   ```
+- Souci `introuvable` → **ne l'ignore pas en silence** et ne présume pas qu'elle
+  est livrée. Traite-la comme une dépendance **non résolue** et demande
+  confirmation, en disant où tu as cherché :
+  ```
+  ⚠️ TICKET-ID dépend de TICKET-X, introuvable dans les racines scannées
+     (<racine_cible> · $HOME/.claude) — statut inconnu, pas nécessairement non livré.
+     Lancer quand même ? (oui / non)
+  ```
+  La parenthèse énumère `racinesScannees`, jointes par ` · `.
 
 Une dépendance dont le statut est **inconnu** n'est pas une dépendance **livrée** :
 c'est le silence qui serait l'erreur, pas le fait de demander.
 
-- Si **une dépendance non livrée** : **demander confirmation** :
+- Si **une dépendance non livrée** (souci `non-livre`) : **demander confirmation** :
   ```
   ⚠️ TICKET-ID dépend de TICKET-X (status: <status>, pas encore livré).
      Lancer quand même ? (oui / non)
@@ -361,8 +374,11 @@ c'est le silence qui serait l'erreur, pas le fait de demander.
 
 ## Étape 4.5 — Chemin du worktree cible : lu du JSON (CROSS-REPO uniquement)
 
-**Pointeur — lecture conditionnelle.** ⛔ **Mode `same-repo` : saute cette étape**
-(le harnais attribue le worktree, et `worktreePath`/`branch` du JSON valent
+**Pointeur — lecture conditionnelle.** **Contrôle d'abord, avant tout saut** :
+`steps` (Étape 1) doit nommer `steps/cross-repo.md` **exactement** quand le mode
+est `cross-repo` ; un écart — fichier nommé sans la condition, ou condition sans
+le fichier — est une **anomalie** : STOP, en nommant le champ et la condition.
+Puis : ⛔ **Mode `same-repo` : saute cette étape** (le harnais attribue le worktree, et `worktreePath`/`branch` du JSON valent
 `null`). **En mode `cross-repo`**, le corps de cette étape — et celui de l'Étape
 5.7, et l'exemple de la Variante cross-repo — vit dans `steps/cross-repo.md`.
 Résous son chemin, puis lis-le EN ENTIER avec l'outil `Read` :
@@ -418,28 +434,12 @@ vient de recevoir.
 ⚠️ **La ligne `Repo` n'est pas cosmétique** : c'est le seul endroit où l'utilisateur
 voit, AVANT tout effet de bord, dans quel arbre le cycle va se dérouler — y compris
 le `same-repo` à racines de chemin différentes et le `⚠️ CROSS-REPO` d'un id trouvé
-seulement dans `$HOME/.claude`, qui n'arment aucune gate. **Ne saute jamais
+seulement dans `$HOME/.claude`, qui ne posent aucune question. **Ne saute jamais
 l'Étape 5** sous prétexte que le repo a été trouvé automatiquement.
 
-**La gate — rendue SEULEMENT sur signal, et alors bloquante.**
-
-Un **seul** signal arme cette gate à cette étape, et la liste est **fermée** — le
-champ `ambiguous` du JSON de l'Étape 1 :
-
-```
-⛔ Gate — n'affiche QUE les signaux réellement armés :
-  (i) dépôt ambigu — <TICKET-ID> existe aussi dans $HOME/.claude ; <racine_cible>,
-      le dépôt de la session, a été retenue (l'autre copie : --repo "$HOME/.claude")
-
-Procéder ? (oui / non)
-```
-
-Réponse `oui` → continuer. **Toute autre réponse, y compris l'absence de réponse
-→ arrêter.** Aucun défaut : un dépôt deviné, résolu par l'Étape 1.1, doit
-passer par cette confirmation, et « oui » autorise le cycle entier à se dérouler
-dans `<racine_cible>` — statut `wip` posé là (Étape 5.5), `/send` joué là (Étape
-6.7) ; la copie de `$HOME/.claude` n'est jamais touchée. L'autre copie se prend
-par une relance avec `--repo`.
+Cette étape n'a pas de gate : un dépôt qu'il aurait fallu deviner n'arrive
+jamais jusqu'ici — l'id ambigu a fait échouer `resolve` à l'Étape 1 (Étape 1.1),
+avant toute mutation.
 
 ---
 
@@ -448,47 +448,41 @@ par une relance avec `--repo`.
 Poser le statut `wip` sur le checkout `main` **avant** de spawner — pour que le
 sous-agent, dont le worktree est forké de `main`, voie déjà le ticket en `wip`, et
 pour que le `merge` du `/send` (qui ne promeut que les `wip`) ait de quoi
-travailler. Posé via l'**outil backlog global** (INFRA-14) ; gardé par sa présence
-→ no-op total si absent, et le bundle no-op lui-même dans un projet sans backlog.
-Le hook tourne **avec cwd = checkout `main` DU REPO CIBLE** (1ʳᵉ entrée de
-`git worktree list` **du repo cible**) :
+travailler. Posé via l'**outil backlog global** (INFRA-14), par
+`tools/flow/backlog-transition.mjs start` (SKILL-235) : il joue `hook start` puis
+le commit **dans le checkout `main` DU REPO CIBLE** — le checkout principal qu'il
+résout depuis `--repo` (1ʳᵉ entrée de `git worktree list`) —, sous le verrou de
+`main` (SKILL-230 ; motifs : `docs/sdd-run-ticket.md`), qu'il prend et relâche
+lui-même.
 
-⚠️ **Le `-C "<racine_cible>"` du calcul de `MAIN` est le point critique de cette
-étape** (D3, SKILL-09). Sans lui, `git worktree list` répond pour le repo de la
-session : le hook poserait `wip` — et **committerait** — dans le mauvais repo, où
-l'id n'existe pas. Le hook sortant toujours 0, tu ne verrais rien ; le ticket
-resterait `todo` côté cible et le `merge` du `/send`, qui ne promeut que les `wip`,
-ne le promouvrait jamais.
+⚠️ **Le `--repo "<racine_cible>"` est le point critique de cette étape** (D3,
+SKILL-09). Une autre racine, et le script répondrait pour un autre repo : il
+poserait `wip` — et **committerait** — là où l'id n'existe pas ; le ticket
+resterait `todo` côté cible et le `merge` du `/send`, qui ne promeut que les
+`wip`, ne le promouvrait jamais.
 
 ⚠️ **Commit SCOPÉ au seul ticket lancé.** Le checkout main est partagé (10-15
 worktrees/sessions en parallèle) : committer `specs/` en entier ramasserait le
-`specs/*.md` **en cours d'une autre session** (vécu le 17/07/2026). `start` ne vise
-qu'un id connu — on nomme donc exactement ses fichiers.
+`specs/*.md` **en cours d'une autre session** (vécu le 17/07/2026). Le script ne
+nomme que `backlog.json`, la spec (chemin lu dans `backlog.json`) et
+`specs/backlog.md`, par `commit --only`.
+
+Lance-le **seul**, par l'outil Bash avec `run_in_background: true` : il peut
+patienter sans borne au verrou, au-delà du plafond d'un appel au premier plan.
+**Attends sa notification de fin**, qui relance l'étape.
 
 ```bash
-# ⛔ Ne JAMAIS écrire un dollar suivi d'un chiffre dans ce fichier.
-# D'où `sed`, qui n'a besoin d'aucun placeholder positionnel — jamais `awk`.
-MAIN=$(git -C "<racine_cible>" worktree list --porcelain | sed -n 's/^worktree //p' | head -1)
-TOOL="$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','backlog','backlog.mjs'))")"
-if [ -f "$TOOL" ]; then
-  ( cd "$MAIN" && node "$TOOL" hook start "<TICKET-ID>" )
-  PATHS="backlog.json"
-  # Chemin RÉEL de la spec, lu dans backlog.json (jamais recalculé depuis l'id).
-  F="$( cd "$MAIN" && node -e "const t=require('./backlog.json').tickets.find((x)=>x.id===process.argv[1]);if(t)console.log(t.file)" "<TICKET-ID>" )"
-  if [ -n "$F" ]; then PATHS="$PATHS $F"; else echo "[backlog] ⚠️ <TICKET-ID> : aucune entrée dans backlog.json — spec non commitée"; fi
-  [ -f "$MAIN/specs/backlog.md" ] && PATHS="$PATHS specs/backlog.md"
-  git -C "$MAIN" add -- $PATHS
-  # `--only` : un `git commit` nu committe TOUT l'index — donc ce qu'une session
-  # voisine y aurait stagé. `--only` se limite aux chemins nommés.
-  git -C "$MAIN" diff --cached --quiet -- $PATHS \
-    || git -C "$MAIN" commit -q --only -m "chore(backlog): start <TICKET-ID>" -- $PATHS
-  SALE=$(git -C "$MAIN" --no-optional-locks status --porcelain -- $PATHS)
-  [ -z "$SALE" ] || printf 'START NON COMMITE — les transitions ne sont PAS commitées :\n%s\n' "$SALE"
-fi
+node "$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','flow','backlog-transition.mjs'))")" start --repo "<racine_cible>" --ticket "<TICKET-ID>"
 ```
 
-Le hook sort toujours 0 (tolérance INFRA-11) : il ne doit **jamais** bloquer le
-lancement. Aucun commit si le ticket n'est pas `todo` (déjà `wip`, ou legacy).
+Lis la **première ligne** de sa sortie :
+
+- `START OK` (`wip` posé et commité), `START SANS EFFET` (ticket hors `todo` :
+  déjà `wip`, ou legacy) ou `START SANS OUTIL` (bundle absent) → continue ;
+- `START ECHEC HOOK` (suivie de la sortie du hook) ou `START NON COMMITE`
+  (suivie des chemins sales) → **anomalie**, STOP avant l'Étape 5.7 ;
+- code non nul — `12` : verrou non obtenu, rien n'est posé ; `2` : usage ;
+  `1` : exception → **anomalie**, STOP avant l'Étape 5.7.
 
 ⚠️ **Le checkout `main` du repo cible peut être un checkout LIVE** — c'est le cas
 de `claude-config`, dont le `main` **est** la configuration active de l'utilisateur
@@ -511,8 +505,8 @@ conséquences, à tenir ensemble :
 
 ## Étape 5.7 — Monter le worktree cible (mode CROSS-REPO uniquement)
 
-**Pointeur — lecture conditionnelle.** ⛔ **En mode « même repo », saute
-entièrement cette étape** : `isolation: "worktree"` fait le travail. **En mode
+**Pointeur — lecture conditionnelle.** **Contrôle d'abord, avant tout saut** :
+celui de l'Étape 4.5 (`steps` ↔ mode), écart = **anomalie**, STOP. Puis : ⛔ **En mode « même repo », saute entièrement cette étape** : `isolation: "worktree"` fait le travail. **En mode
 `cross-repo`**, le corps de cette étape est dans `steps/cross-repo.md` — **le
 même fichier qu'à l'Étape 4.5** : si tu l'as déjà lu là-bas, tu l'as sous les
 yeux, ne le relis pas. Sinon, résous son chemin et lis-le EN ENTIER avec l'outil
@@ -579,77 +573,18 @@ spec — et, dans le pire des cas, coderait le ticket dans le mauvais dépôt. C
 précisément l'incident qui a rendu ce mode nécessaire. Le worktree de l'Étape 5.7
 est le seul endroit où il doit travailler, et il l'apprend par le prompt.
 
-<!-- REFUS-AGENT -->
-**Si l'outil `Agent` refuse l'appel** — l'un ou l'autre mode : un message du
+⛔ **Si l'outil `Agent` refuse l'appel** — l'un ou l'autre mode : un message du
 harnais, aucun agent lancé ; cas fondateur : « `Refusing to use <worktree> as an
 isolation worktree … could not be verified` » (specs/skill-159.md). Un agent
-lancé qui échoue ensuite n'est pas ce cas : l'Étape 6.1 le régit. Ici, l'Étape
-5.5 a déjà posé `wip` sur `main`, sans agent pour le porter. Tu défais ce
-qu'elle a posé, et seulement cela — **si le statut lu à l'Étape 1.5 était
-`todo`**, le seul cas où `hook start` a posé `wip`. Un ticket déjà `wip` à
-l'Étape 1.5, relancé sur confirmation, n'est pas touché : un agent d'une
-session voisine y travaille peut-être.
-
-```bash
-# Rollback de l'Étape 5.5 : même MAIN, même garde, mêmes PATHS, même --only.
-# ⛔ Ne JAMAIS écrire un dollar suivi d'un chiffre dans ce fichier (Étape 5.5).
-MAIN=$(git -C "<racine_cible>" worktree list --porcelain | sed -n 's/^worktree //p' | head -1)
-TOOL="$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','backlog','backlog.mjs'))")"
-if [ -f "$TOOL" ] && ( cd "$MAIN" && node "$TOOL" set "<TICKET-ID>" status=todo ); then
-  PATHS="backlog.json"
-  F="$( cd "$MAIN" && node -e "const t=require('./backlog.json').tickets.find((x)=>x.id===process.argv[1]);if(t)console.log(t.file)" "<TICKET-ID>" )"
-  if [ -n "$F" ]; then PATHS="$PATHS $F"; else echo "[backlog] ⚠️ <TICKET-ID> : aucune entrée dans backlog.json — spec non commitée"; fi
-  [ -f "$MAIN/specs/backlog.md" ] && PATHS="$PATHS specs/backlog.md"
-  git -C "$MAIN" add -- $PATHS
-  git -C "$MAIN" diff --cached --quiet -- $PATHS \
-    || { git -C "$MAIN" commit -q --only -m "chore(backlog): unstart <TICKET-ID>" -- $PATHS && echo "UNSTART OK"; }
-  # `set` a réécrit les fichiers AVANT le commit : un `add` ou `commit` en échec
-  # (index.lock d'une session voisine, hook) les laisse modifiés ici. Constaté.
-  SALE=$(git -C "$MAIN" --no-optional-locks status --porcelain -- $PATHS)
-  [ -z "$SALE" ] || printf 'UNSTART NON COMMITE\n%s\n' "$SALE"
-fi
-```
-
-La ligne `Backlog` du message ci-dessous suit ce qui s'est **réellement**
-passé, lu sur la sortie du bloc :
-
-- `UNSTART NON COMMITE` affiché, avec ou sans `UNSTART OK` → « `todo` écrit,
-  NON commité » avec les chemins listés : `main` porte `wip` commité sous un
-  `todo` non commité. C'est l'arbre sale de l'Étape 5.5 : signale-le, ne
-  « répare » rien là-dedans — il gênerait le fast-forward d'un `/send` ;
-- `UNSTART OK` seul (`set` sorti en 0, commit fait) → « revenu en `todo` » ;
-- aucun des deux — outil absent, `set` en échec (projet sans backlog, id
-  legacy), ou `set` sans effet — « rollback non fait », avec la sortie de `set` ;
-- ticket déjà `wip` à l'Étape 1.5 → bloc non joué, « rollback sans objet ».
-
-Le worktree que le harnais laisse `locked` est le chemin **cité par le message
-de refus** — jamais une entrée `locked` lue dans `git worktree list` : le
-harnais pose le même verrou sur ceux des agents vivants des sessions voisines.
-Le refus n'en cite aucun → dis-le, n'en devine pas. Tu ne le nettoies pas :
-`/worktree-clean` reste l'outil de l'utilisateur. En **cross-repo**, le
-worktree et la branche montés à l'Étape 5.7 survivent au rollback, et la
-relance les refuserait (`steps/cross-repo.md`, gardes `worktreePathFree` et
-`branchFree`) : nomme-les avec le geste qui les libère, sans le jouer.
-
-⛔ **Ne rejoue pas l'appel**, ni ici ni dans `/sdd-run-lot` : la cause du refus
-n'est pas établie, un rejeu serait un pari sur un transitoire. Puis **STOP**
-(item 4 de la liste fermée des fins de tour), sur ce message :
-
-```
-✗ <TICKET-ID> : l'outil Agent a refusé le lancement de l'implémenteur — aucun agent lancé.
-  Refus    : <message du harnais, verbatim>
-  Backlog  : revenu en `todo` (commit chore(backlog): unstart <TICKET-ID>)
-           | `todo` écrit, NON commité — main sale : <chemins listés par le bloc>
-           | rollback non fait — <sortie de set>
-           | rollback sans objet — déjà `wip` à l'Étape 1.5
-  Worktree du harnais (locked) : <chemin cité par le refus> → /worktree-clean
-           | aucun chemin cité par le refus
-  Cross-repo — worktree <chemin_worktree> et branche <branche_cible> (Étape 5.7),
-  à libérer avant toute relance :
-    git -C "<racine_cible>" worktree remove "<chemin_worktree>"
-    git -C "<racine_cible>" branch -D "<branche_cible>"
-```
-<!-- /REFUS-AGENT -->
+lancé qui échoue ensuite n'est pas ce cas : l'Étape 6.1 le régit. Dès ce signal,
+et **avant tout geste** (aucune pause, aucun rejeu, aucun rollback, aucun nouvel
+appel `Agent`), lis `steps/refus-agent.md` **en entier** avec `Read` — le rejeu
+borné, le rollback du `wip` de l'Étape 5.5 et le message de fin y sont ; son
+chemin se résout par
+`node -e "console.log(require('path').join(require('os').homedir(),'.claude','steps','refus-agent.md'))"`,
+jamais par un `~` littéral, que PowerShell n'expanse pas. Si tu ne peux pas lire ce
+fichier, **ARRÊTE-TOI et signale-le** : ne devine pas ce qu'il contient, et ne
+saute pas l'étape en silence.
 
 ⚠️ **Garde le nom du mode d'emploi que tu viens de lui envoyer** (`impl-same.md`
 ou `impl-cross.md`). Avec `<WORKTREE_IMPL>` (Étape 6.1), ce sont les deux valeurs
@@ -812,14 +747,24 @@ de la gate (Étapes 6.2 à 6.8).
 Si le dosage vaut `none` → **saute le reste de cette étape et les Étapes 6.3 à
 6.6**. ⚠️ **Sauf l'Étape 6.6.5** : si l'implémenteur a déclaré une escalade de
 spec dans son rapport de première passe (sa SECONDE source de déclenchement,
-§ Étape 6.6.5), passe par 6.6.5 quand même avant de continuer — c'est le SEUL
-cas où un dosage `none` lit encore une étape entre 6.2 et 6.7 : sans ce
-détour, le signal se perdrait précisément dans le dosage qui n'a aucune gate
-en aval pour le rattraper. Sinon, va directement à l'Étape 6.7 (intégration),
-**puis à l'Étape 6.8** (mesure) : un cycle `none` produit lui aussi son
+§ Étape 6.6.5), passe par 6.6.5 quand même avant de continuer, **puis par
+l'Étape 6.6.6** : le commit d'escalade de 6.6.5 déplace le HEAD, et le constat
+de la suite complète doit couvrir le SHA que `/send` va intégrer. Ce sont les
+SEULES étapes qu'un dosage `none` lit encore entre 6.2 et 6.7 : sans le détour
+par 6.6.5, le signal se perdrait précisément dans le dosage qui n'a aucune gate
+en aval pour le rattraper. **Second détour (SKILL-191).** Le cycle `none`
+passe **toujours** par le paragraphe « Vérification déclarée » de l'Étape 6.6.6
+avant l'Étape 6.7 — le `flow.json` est garanti par le constat de l'Étape 1
+(SKILL-233) : sans lui, `VERIFIED` n'existerait pas pour `--verified-sha`. Ce
+paragraphe relève `<checkout_principal>` (l'entrée `branch refs/heads/main` de
+`git -C "<racine_cible>" worktree list --porcelain`) et y joue
+`test -f "<checkout_principal>/.claude/flow.json"`, dont il porte la conduite
+d'échec. Une fois ces détours faits — le premier n'a lieu qu'avec une escalade
+de première passe —,
+va directement à l'Étape 6.7 (intégration), **puis à l'Étape 6.8** (mesure) : un cycle `none` produit lui aussi son
 enregistrement, avec `reviewed: false`. Sans ce renvoi, les cycles sans revue
 seraient les **seuls** à ne rien enregistrer — exactement la population qu'il
-faut pouvoir compter. ⛔ **Ce détour reste borné à cette SECONDE source** : la
+faut pouvoir compter. ⛔ **Le détour par 6.6.5 reste borné à cette SECONDE source** : la
 troisième — le constat d'Étape 6.6 (§ Étape 6.6.5) — n'y a **aucun objet**, un
 dosage `none` n'exécutant pas l'Étape 6.6, il n'existe aucun registre d'où un
 constat pourrait sortir.
@@ -892,8 +837,9 @@ Avec l'outil `Agent` :
   entier, ses propres placeholders déjà renseignés par tes soins.
 - `light` → **1** relecteur, qui reçoit les 4 axes.
 - `deep` → **3** relecteurs **en parallèle** (un seul message, 3 appels `Agent`).
-  Chacun reçoit lui aussi **les 4 axes** — jamais un sous-ensemble — avec une
-  **lentille prioritaire** différente (« commence par l'axe 1 », l'axe 2, l'axe 3).
+  Chacun reçoit lui aussi **les 4 axes** — jamais un sous-ensemble —, deux avec une
+  **lentille prioritaire** (axes 1 et 2), le troisième **sans lentille**, comme le
+  relecteur `light`.
   Les axes ne sont **pas** une partition : `deep` n'achète pas trois couvertures
   complémentaires, il achète **trois tirages décorrélés** sur le même diff, et
   c'est leur redondance qui rattrape les findings.
@@ -977,8 +923,8 @@ suite et ne relis rien de mémoire : tout ce que tu dois faire est écrit là.
 ````
 
 **Substitutions de ce bloc — liste FERMÉE** : les quatre du bloc précédent, plus
-`<AXE_PRIORITAIRE>` — le **numéro** de l'axe par lequel ce relecteur commence
-(`1` pour le premier, `2` pour le deuxième, `3` pour le troisième) — et
+`<AXE_PRIORITAIRE>` — le **numéro** de l'axe par lequel ce relecteur commence, ou `aucune`
+(`1` pour le premier, `2` pour le deuxième, `aucune` pour le troisième) — et
 `<CHEMIN_RAPPORT>`, **distinct pour chacun des trois appels** (un fichier par
 relecteur, jamais un fichier commun, cf. ci-dessus). `<AXE_PRIORITAIRE>` est la
 **seule** différence entre les trois appels qui portait déjà un sens avant ce
@@ -1054,8 +1000,11 @@ de ne lancer aucun correcteur, direction l'Étape 6.6. Sur **STOP**
 
 ## Étape 6.4.5 — Agrégation des findings (dosage `deep` uniquement)
 
-**Pointeur — lecture conditionnelle.** **En dosage `light`, saute cette étape
-entière** : un seul rapport, rien à fusionner — `R = U`, va directement à l'Étape
+**Pointeur — lecture conditionnelle.** **Contrôle d'abord, avant tout saut** :
+`steps` (Étape 1) doit nommer `steps/review-deep.md` **exactement** quand le
+dosage est `deep` ; un écart — fichier nommé sans la condition, ou condition
+sans le fichier — est une **anomalie** : STOP, en nommant le champ et la
+condition. Puis : **en dosage `light`, saute cette étape entière** : un seul rapport, rien à fusionner — `R = U`, va directement à l'Étape
 6.5 avec ce rapport comme `<FINDINGS_BRUTS>`. ⛔ Ce chemin-là ne lit pas le
 fichier ci-dessous : il n'y a rien à y prendre.
 
@@ -1067,7 +1016,8 @@ node -e "console.log(require('path').join(require('os').homedir(),'.claude','ste
 ```
 
 ⛔ Si tu ne peux pas lire ce fichier, **ARRÊTE-TOI et signale-le** — ne devine pas
-ce qu'il contient, et ne saute pas l'étape en silence. ⚠️ Le bloc d'appel
+ce qu'il contient, et ne saute pas l'étape en silence.
+⚠️ Le bloc d'appel
 `<!-- APPEL:aggregator -->` ci-dessous, lui, **reste ici** : le corps se lit
 là-bas, le bloc se recopie d'ici — l'aller-retour est voulu, et c'est cette phrase
 qui l'annonce.
@@ -1156,7 +1106,8 @@ Findings, verbatim :
 Ton mode d'emploi est un FICHIER, hors de ton worktree. Résous son chemin, lis-le
 EN ENTIER avec l'outil Read AVANT toute autre action, puis applique la section
 « Si tu es repris avec des findings » de ton mode d'emploi, régime « relancé à
-neuf » : trie, corrige, relance tests + typecheck, commite, rends ta
+neuf » : trie, corrige, commite, relance la suite complète (en mode
+`verifyCible`, la vérification ciblée de ton mode d'emploi), rends ta
 table de dispositions et ARRÊTE-TOI. ⛔ N'invoque ni /send ni /deploy.
 
 ```bash
@@ -1211,12 +1162,12 @@ le registre — c'est un **constat**, pas une déclaration recopiée :
 
 ```
 Revue : <n> relecteur(s) · R remontées · U findings uniques après fusion
-| # | Finding (titre court) | Relecteur | Disposition | Sévérité |
-|---|---|---|---|---|
-| 1 | …                     | A         | corrigé (<sha>) | mineur |
-| 2 | …                     | A, C      | escaladé — E1 : <justification> | bloquant |
-| 3 | …                     | B         | ticket créé — E2 : <id> | — |
-| 4 | …                     | C         | écarté — hors critère : <justification> | bloquant |
+| # | Finding (titre court) | Relecteur | Disposition | Sévérité | Axe |
+|---|---|---|---|---|---|
+| 1 | …                     | A         | corrigé (<sha>) | mineur | 2 |
+| 2 | …                     | A, C      | escaladé — E1 : <justification> | bloquant | 1 |
+| 3 | …                     | B         | ticket créé — E2 : <id> | — | 4 |
+| 4 | …                     | C         | écarté — hors critère : <justification> | bloquant | — |
 Contrôle : U uniques = U disposés ✓
 Escalade de spec (première passe) : aucune | <résumé — hors équation, Étape 6.6.5>
 Constat d'orchestrateur : aucun | <résumé — hors équation, Étape 6.6.5>
@@ -1234,33 +1185,31 @@ Régime de correction : correcteur neuf | aucun — U = 0 | aucun — arrêt à 
   - En dosage `light` (relecteur unique, pas d'agrégateur) : tu as passé l'appel
     toi-même, l'attribution est directe (`A` pour tout finding).
   - En dosage `deep` : l'agrégateur t'a rendu une liste agrégée **sans**
-    attribution (c'est l'objet de ce dispositif — l'implémenteur ne doit rien en
+    attribution (l'implémenteur ne doit rien en
     savoir), mais **la correspondance de l'Étape 6.4.5 la reconstruit pour toi** :
     chaque ligne `Rapport → unique` te dit quel relecteur (1, 2 ou 3, dans l'ordre
     des chemins `<CHEMIN_RAPPORT_1..3>` que tu as toi-même attribués à l'Étape
-    6.3) a remonté quel unique. Rapproche cette correspondance de la liste
+    6.3) a remonté quel unique (rang 1=`A`, 2=`B`, 3=`C`). Rapproche cette correspondance de la liste
     agrégée pour peupler la colonne « Relecteur » — ne la laisse jamais vide et
     ne l'improvise pas : elle est calculable, pas devinable.
 - La colonne **Sévérité** est **recopiée** — du rapport en dosage `light`, de la
   liste agrégée en dosage `deep` — au même titre que le titre court : tu ne la
   formes pas, et tu ne juges pas la gravité. Un rapport qui n'en porte pas laisse
   la cellule à `—` (§ Étape 6.8) ; ⛔ jamais `mineur` par défaut. Elle vient
-  **après « Disposition »**, et cette position n'est pas une préférence de
-  lecture : l'ordre des colonnes du registre épouse celui des champs de
-  `--finding` pour les champs communs (relecteur → disposition → sévérité), le
-  titre restant en tête pour la seule lisibilité du registre publié. Une
-  divergence d'ordre entre les deux artefacts que tu lis et écris est un décalage
-  silencieux — tu composerais ta ligne `--finding` en suivant un gabarit qui
-  n'est plus le sien.
+  **après « Disposition »**, dans l'ordre des champs communs d'un finding du
+  fichier de l'Étape 6.8 (relecteur → disposition → sévérité).
   ⚠️ **L'appariement des deux colonnes dans le gabarit ci-dessus est croisé
   exprès, et il n'énonce aucune règle** : un `corrigé` y porte `mineur`, un
   `écarté` et une escalade y portent `bloquant`, un `E2` n'a pas de sévérité du
   tout. La sévérité et la disposition **ne se rabattent pas l'une sur l'autre** —
   un finding `mineur` et vrai se corrige comme les autres, et un `bloquant` peut
-  être faux donc `écarté`. Un gabarit qui les alignerait (les correctives à
-  `bloquant`, les autres à `mineur`) enseignerait, par l'exemple qu'on recopie
-  ligne à ligne, exactement le rabattement que ces deux colonnes existent pour
-  séparer.
+  être faux donc `écarté`.
+- La colonne **Axe** se recopie de même, après **Sévérité** : la ligne `**Axe**`
+  du rapport en `light`, celle de l'occurrence retenue en `deep`. Elle porte un
+  chiffre de `1` à `4` ; une ligne `**Axe**` absente, ou qui ne porte pas
+  **exactement un** chiffre (« 2, 4 », « 1/3 », du texte), donne `—` ici et
+  `axis: null` au fichier de findings — ⛔ jamais un axe choisi par toi,
+  jamais le premier d'une liste.
 - La ligne **Contrôle** est obligatoire et ne porte **que sur `U`** : autant de
   findings uniques que de lignes disposées. Ne mets jamais `R` dans cette
   équation — `R > U` est le cas **nominal** en `deep`, pas une anomalie, et
@@ -1284,10 +1233,11 @@ Régime de correction : correcteur neuf | aucun — U = 0 | aucun — arrêt à 
   *a* une disposition, donc l'équation boucle `✓` et rien ne te retient
   mécaniquement. **N'intègre pas** — ne passe pas à l'Étape 6.7 — avant d'avoir
   obtenu la justification citant son constat, exactement comme pour une
-  disposition manquante. ⚠️ Les deux seules préconditions écrites de l'Étape 6.7
-  (un registre **bouclé** et un `git status` propre) sont toutes deux satisfaites
-  par un registre à `écarté` informe : c'est ici, et nulle part ailleurs, que ce
-  cas est retenu.
+  disposition manquante. ⚠️ Les préconditions de l'Étape 6.7 qui portent sur le
+  registre et l'arbre (un registre **bouclé** et un `git status` propre) sont
+  toutes deux satisfaites par un registre à `écarté` informe ; le constat de la
+  suite complète (Étape 6.6.6), lui, ne regarde pas le registre : c'est ici, et
+  nulle part ailleurs, que ce cas est retenu.
 - La ligne **`git status` pendant la revue** rapporte ton constat des Étapes 6.2
   et 6.4 — `propre` ; le détail de ce qui a bougé ; ou `constat impossible` quand
   `dirtyError` / `headError` disent que le constat n'a **pas pu** être fait. Dans
@@ -1305,9 +1255,6 @@ Régime de correction : correcteur neuf | aucun — U = 0 | aucun — arrêt à 
   pas dans l'équation `U uniques = U disposés`. Un second lancement du correcteur
   pour réclamer une disposition manquante (puce **Contrôle** ci-dessus) ne change
   pas cette valeur : le régime est le même, seul le nombre de lancements diffère.
-  Sans cette ligne, l'inversion de l'Étape 6.5 ne laisserait aucune trace dans
-  les artefacts du cycle — le défaut même qu'elle corrige, un dispositif qui
-  tourne sans que ses propres artefacts le disent.
 - ⛔ **Les DEUX lignes `Escalade de spec (première passe)` et
   `Constat d'orchestrateur` du gabarit ci-dessus, qui précèdent toutes deux
   `git status pendant la revue`, sont hors équation au même titre qu'elle** :
@@ -1319,8 +1266,6 @@ Régime de correction : correcteur neuf | aucun — U = 0 | aucun — arrêt à 
   déclencheur, jamais sous celui de l'autre : la première, **si le rapport de
   première passe de l'implémenteur en portait une** ; la seconde, **si TU as
   toi-même formé un constat** au sens des trois conditions du § Étape 6.6.5.
-  Le défaut explicite est le garde-fou : il oblige à répondre, donc à ne pas
-  inventer.
 - **Vérifie les `corrigé (<sha>)` avant de les recopier.** C'est la seule colonne
   qui reste déclarée par l'implémenteur. Un seul appel rend les trois constats du
   contrôle : l'arbre que tu interroges, l'ensemble légitime, et le contenu de
@@ -1375,19 +1320,12 @@ Régime de correction : correcteur neuf | aucun — U = 0 | aucun — arrêt à 
   où l'implémenteur AJOUTE son commit de correction plutôt que d'amender — il sort
   `inRange: true`. Il n'est jamais une correction : c'est le **commit relu**, celui
   dont les findings sont sortis. C'est pourquoi `isShaImpl` est **indépendant**
-  d'`inRange` : un implémenteur qui réannonce le commit relu n'a rien corrigé —
-  c'est la disposition mensongère la plus facile à produire, et la seule que
-  l'appartenance seule laisse passer.
+  d'`inRange` : un implémenteur qui réannonce le commit relu n'a rien corrigé.
 
   Le nombre de corrections que le
   commit annoncé contient se vérifie sur **son** `stat` et son `subject` — les
   deux champs que l'entrée `announced` rend pour le SHA **annoncé** —, jamais sur
-  un compte de commits. ⛔ Ne le vérifie **pas sur la pointe** : elle ne porte le
-  bon commit que par coïncidence — un `chore(backlog): new <id>` licite, commité
-  après un amend au titre d'un finding E2, l'occupe, et le contrôle conclurait
-  « zéro correction » sur un travail correct. Sans ce contrôle, le registre boucle
-  sur des dispositions fausses — le contrôle sur `U` ne détecte qu'une ligne
-  **manquante**, jamais une ligne **mensongère**.
+  un compte de commits. ⛔ Ne le vérifie **pas sur la pointe**.
 - Chaque ligne a exactement une disposition, jamais vide : `corrigé (<sha>)`,
   `escaladé — E1 : <justification>` (ou E3), `ticket créé — E2 : <id>`, ou
   `écarté — hors critère : <justification>`. Les escalades sont ce que
@@ -1419,9 +1357,7 @@ Régime de correction : correcteur neuf | aucun — U = 0 | aucun — arrêt à 
   décisions de *quoi*, ce qui est la définition même d'E1. ⛔ Pas `corrigé` :
   il n'y a rien à corriger, et un `corrigé` sans correction brouille la seule
   colonne que le registre existe pour porter. Le déclenchement de l'Étape
-  6.6.5 qui s'ensuit est **voulu**, pas un effet de bord — « ce geste est-il
-  vraiment conventionnel ? » est un arbitrage que l'utilisateur doit rendre
-  une fois. La source applicable est « **registre** », avec ses cinq éléments,
+  6.6.5 qui s'ensuit est **voulu**. La source applicable est « **registre** », avec ses cinq éléments,
   dont le troisième se lit ici « il n'y a rien à corriger : le dépôt prescrit
   ce geste sans latitude, et en décider autrement est une question de
   *quoi* ». Son cinquième — le diagnostic de méthode — est **omis**, sa
@@ -1440,7 +1376,7 @@ déclaré une escalade de spec dans son rapport de première passe (cas « spec
 contradictoire » de son mode d'emploi, § « Si tu te trouves bloqué »),
 ou si TU as toi-même formé un constat d'Étape 6.6 — la troisième source,
 bornée par trois conditions cumulatives que le fichier ci-dessous énonce.**
-Aucune escalade → aucune section, aucun commit, et rien à lire : va en 6.7 —
+Aucune escalade → aucune section, aucun commit, et rien à lire : va en 6.6.6 —
 une section vide dirait qu'un arbitrage a été demandé alors que rien ne l'a
 été (même défaut qu'un registre fabriqué en dosage `none`, § Étape 7).
 E2 n'est pas concernée : son ticket créé est déjà sa trace durable.
@@ -1494,6 +1430,78 @@ conversation : cette étape s'ajoute, elle ne les remplace pas.
 
 ---
 
+## Étape 6.6.6 — Constat de la suite complète (avant l'Étape 6.7)
+
+Le SHA que `/send` va intégrer doit avoir passé la suite **complète** du projet,
+et ce constat est le tien : aucune étape de `/send` ne la joue (ses garde-fous
+de cohérence ne sont pas la suite — `commands/send.md`, § Règles strictes).
+**Sauf en mode suite unique** (`verifyCible`, SKILL-278) : la suite complète est
+celle de `send.mjs` en 6.7, ton constat ici n'est qu'une vérification ciblée, et
+tu ne joues jamais toi-même la suite complète. Ce constat a
+lieu après l'Étape 6.6.5, escalades écrites : le HEAD du worktree ne bougera
+plus avant l'intégration. Relève-le :
+
+```bash
+git -C "<WORKTREE_IMPL>" rev-parse HEAD
+```
+
+**Vérification déclarée (SKILL-185).** Relève `<checkout_principal>` : l'entrée
+`branch refs/heads/main` de `git -C "<racine_cible>" worktree list --porcelain`,
+le critère de `mainWorktree` (`send.mjs`) — `verify.mjs` lit ainsi le même
+`flow.json` que `send.mjs` en 6.7 (D0 de SKILL-278). `test -f "<checkout_principal>/.claude/flow.json"`
+réussit d'ordinaire — le constat de l'Étape 1 l'a établi. S'il échoue, le fichier
+a quitté `main` depuis le constat de l'Étape 1 : **anomalie**, STOP, ticket
+`wip`. S'il réussit, lance **toujours**, quelle que soit la ligne `Suite complète` du
+correcteur, `node "<verify.mjs>" --config-root "<checkout_principal>" --cwd
+"<WORKTREE_IMPL>"` (chemin par `homedir()`, `tools/flow/verify.mjs`), dans son
+propre appel shell, en `run_in_background: true`. Il lit `verify` dans le
+checkout principal, jamais dans le worktree, et y joue la liste. Quand `verify` existe, la ligne `Suite complète`
+du correcteur n'est pas lue : tu décides sur le code de sortie. S'il porte aussi
+`verifyCible` (mode suite unique, SKILL-278), le script joue cette étape-là
+ciblée (`--changed` sur le merge-base) : `VERIFIED` atteste alors une
+vérification ciblée, et la suite complète est celle de `send.mjs` en 6.7.
+Attends sa notification, puis :
+
+- `0` avec `VERIFIED <sha>` égal au HEAD relevé ci-dessus → ce `<sha>` est le
+  SHA vérifié : va en 6.7 ;
+- `0` avec `VERIFIED` différent du HEAD → **anomalie**, STOP, ticket `wip` ;
+- `3` → **anomalie** : conduite de la branche « rouge » ci-dessous, le récap
+  nomme l'étape rouge et son log ;
+- `9` → STOP, motif « environnement du worktree » ;
+- `2`, `6`, `7`, ou tout code hors table → STOP, sortie relayée ;
+- `10` (pas de clé `verify`) → les trois branches ci-dessous.
+  En dosage `none` sans escalade de première passe, le code `10` mène
+  directement à l'Étape 6.7 : ce cycle n'a jamais eu de constat de suite
+  complète (SKILL-191). Avec une escalade de première passe (détour de
+  l'Étape 6.2 par 6.6.5), les trois branches ci-dessous s'appliquent : le commit
+  d'escalade a déplacé le HEAD.
+
+Le SHA **vérifié** est, avec un correcteur (Étape 6.5), le `<sha>` de la ligne
+`Suite complète : <commande(s)> → <compte vert> sur <sha>` de ses dispositions ;
+sans correcteur, `<SHA_IMPL>`, que l'implémenteur a vérifié (étape 4 de sa
+« Discipline SDD »). Les commandes de vérification sont celles que nomme le
+`CLAUDE.md` du worktree (typiquement `npm test` **puis** `npm run typecheck`) :
+si ce `CLAUDE.md` n'en nomme qu'une (cas de `claude-config` : `npm test`), cette
+seule commande est « toutes » — ne lance jamais un typecheck que le projet ne
+définit pas. Trois branches :
+
+- ligne présente avec **toutes** les commandes de vérification — quand le projet
+  en nomme deux, une seule des deux est **partielle** — et `<sha>` égal au HEAD
+  du worktree (sans correcteur :
+  `<SHA_IMPL>` égal au HEAD ; un SHA abrégé est égal s'il préfixe le HEAD)
+  → suite : va en 6.7 ;
+- ligne absente, partielle, ou `<sha>` différent du HEAD (un commit d'escalade
+  de 6.6.5 compris ; sans correcteur : `<SHA_IMPL>` différent du HEAD) → joue
+  **toi-même** les commandes de vérification dans le worktree de l'implémenteur,
+  chacune dans son propre appel shell, sans pipe (`commands/send.md`, § Règles
+  strictes) : `cd "<WORKTREE_IMPL>" && npm test`, puis le typecheck s'il existe, ou ce que
+  nomme le `CLAUDE.md` du projet. Toutes vertes → va en 6.7 ;
+- rouge → **anomalie** : STOP avant l'Étape 6.7. Le ticket reste `wip`, les
+  escalades déjà écrites en 6.6.5 restent, et le récap nomme la commande et les
+  tests rouges.
+
+---
+
 ## Étape 6.7 — Intégration
 
 L'implémenteur n'invoque jamais `/send` : c'est toi qui intègres, une fois le
@@ -1510,22 +1518,48 @@ cd "<WORKTREE_IMPL>" && git rev-parse --abbrev-ref HEAD
   ce n'est pas à toi de le commiter.
 - La branche doit être celle de l'implémenteur (`worktree-agent-*`), jamais `main`.
 
-Puis exécuter `/send` (rebase + fast-forward, et hooks de backlog `merge`/`ship`).
+Puis intègre par `tools/flow/send.mjs` — le seul pipeline de `/send` (SKILL-184,
+SKILL-233 ; `flow.json` constaté à l'Étape 1) : rebase, cohérence,
+fast-forward, hooks `merge`/`ship`, push en mode `push`. Lance
+`cd "<WORKTREE_IMPL>" && node "<send.mjs>"` (chemin par `homedir()`), dans son
+propre appel shell (`commands/send.md`, § Règles strictes), en
+`run_in_background: true` ; ses arguments de
+re-vérification, au premier cas qui s'applique :
 
-⚠️ **`/send` n'est pas un sous-processus isolé : c'est toi qui exécutes, une par
-une, les commandes qu'il prescrit** (`commands/send.md`) — dans le même régime
-de shell que celles du bloc ci-dessus, donc avec le même cwd qui ne persiste
-jamais d'une commande à l'autre. `/send` est hors-scope de ce ticket
-(§ Hors-scope) : son texte continue de montrer ses `git` nus (il suppose un
-`cd` d'état écrit une seule fois en Prérequis). Ça ne change rien à la règle
-que tu leur appliques ici : **chaque commande `git` que tu exécutes en son
-nom** — Prérequis, rebase, hooks — et l'appel `node` de `regen-generated.mjs`
-(Étape 3 de `/send`) porte le même `cd "<WORKTREE_IMPL>" && `
-que les commandes ci-dessus, même quand `send.md` la montre nue. Il n'y a
-**pas de point unique** où « vérifier avant d'invoquer » : un `cd
-"<WORKTREE_IMPL>"` isolé, exécuté juste avant, ne protégerait aucune des
-commandes qui suivent — la garantie est ligne par ligne, jusqu'à la dernière
-commande de `/send`.
+1. le `.claude/flow.json` du checkout principal porte `verify` (SKILL-185) → un
+   `--reverify` par entrée de `verify`, dans l'ordre, et `--verified-sha` la
+   valeur de `VERIFIED` (6.6.6) ;
+2. chaque commande de vérification de l'Étape 6.6.6 est un script npm
+   (`npm test` → `test`, `npm run <x>` → `<x>`) → un `--reverify` par
+   commande, `--verified-sha` = le SHA constaté vert en 6.6.6 ;
+3. ni `verify` ni tous scripts npm → lancé **sans** `--reverify` ni
+   `--verified-sha` : le cycle s'intègre, mais ces commandes ne sont **pas**
+   rejouées après le rebase — seule la cohérence du script l'est, quand le
+   worktree a un `package.json` ; sans `package.json` (cas nominal ici), le
+   script saute aussi la cohérence (D4, sa ligne « garde-fous de cohérence
+   sautés ») : **rien** n'est rejoué après le rebase. **Limite déclarée**
+   (SKILL-233, D5) : le récap de l'Étape 7 nomme les commandes non rejouées,
+   et la cohérence quand elle a été sautée.
+
+Quand aucun SHA vérifié n'existe — dosage `none` sans constat de 6.6.6
+(SKILL-191, Étape 6.2) —, le script est lancé **sans** `--reverify` ni
+`--verified-sha` (il refuse l'un sans l'autre) : sa cohérence après rebase est
+alors le seul rejeu — et sans `package.json`, **rien** n'est rejoué (D4), ce
+que le récap de l'Étape 7 nomme (« cohérence »).
+
+Sa re-vérification **est** le constat de la suite complète après le rebase : il
+la rejoue sur chaque SHA rebasé, avant chaque fast-forward, re-rebase compris.
+En mode suite unique (`verifyCible`, SKILL-278), elle est la **seule** suite
+complète du ticket : le script saute celle d'entrée et la joue sous verrou même
+quand le rebase ne change pas HEAD.
+`<sha_final>` est la valeur de sa ligne `SHA_FINAL`, écrite après le
+fast-forward réussi et seulement là — jamais un SHA relevé avant, que le rebase
+rend mort.
+Attends sa notification, puis : `0` → 6.8 avec `SHA_FINAL` ;
+`8` → 6.8 avec `SHA_FINAL` (ticket intégré), refus de push
+reporté à l'Étape 7 ; `7` → **anomalie**, STOP, ticket `wip`, comme un rejeu
+rouge ; tout autre code → arrêt, sortie relayée : pas de 6.8, ticket `wip`, et
+aucun `<sha_final>` à relever ni à inventer.
 
 - En cross-repo, le `main` dans lequel `/send` fast-forwarde est celui du repo
   cible — donc, quand la cible est `claude-config`, **le checkout live**. C'est
@@ -1540,40 +1574,11 @@ commande de `/send`.
 - ⛔ **Ne lance JAMAIS `/deploy`** : si le message de `/send` affiche
   « → Lance /deploy », c'est une suggestion pour l'utilisateur. Le deploy en prod
   est une décision humaine.
-- **Conflit de rebase sur les artefacts du backlog** : `/send` le résout lui-même
-  (son Étape 3). S'il échoue quand même sur un conflit, c'est un vrai
+- **Conflit de rebase sur les artefacts du backlog** : le script le résout
+  lui-même (`regen-generated.mjs`). Code `4` → un vrai
   conflit → **arrête et signale**, ne résous rien à la main.
 
-### Le `<sha_final>` se relève APRÈS le rebase de `/send`, jamais avant
-
-⚠️ **Ne relève PAS `<sha_final>` avant d'exécuter `/send`.** Sa propre Étape 3
-(le rebase sur main) **réécrit tous les commits de la branche** — un SHA relevé
-juste avant est donc mort au moment où il serait affiché ou enregistré (constaté
-à l'intégration de SKILL-28, le 2026-08-22 : `7c55bab` avant `/send` devenu
-`891f064` après rebase). Le fast-forward de l'Étape 4 de `/send`, lui, ne réécrit
-rien : c'est bien ce rebase qui compte.
-
-Donc, **immédiatement après avoir exécuté l'Étape 3 de `/send`** (avant de
-poursuivre à sa propre Étape 3.5), relève :
-
-```bash
-cd "<WORKTREE_IMPL>" && git rev-parse HEAD
-```
-
-Mais l'Étape 4 de `/send` peut rejouer cette Étape 3 (re-rebase) quand `main` a
-avancé : refais ce relevé après chaque re-rebase, seul le dernier vaut. Et
-n'enchaîne l'Étape 6.8 qu'après un fast-forward constaté réussi, dans un appel
-shell séparé — jamais chaîné au même appel que lui.
-
-⚠️ Ce relevé suppose que l'Étape 3 de `/send` a **réussi**. Si `/send` s'arrête
-avant de l'atteindre (son Étape 0, garde-fous, en échec) ou pendant elle
-(conflits de rebase non résolus), tu n'as **aucun** `<sha_final>` à relever —
-et tu n'as rien à inventer : `/send` prescrit déjà l'arrêt immédiat dans ces
-deux cas (`commands/send.md`, § Règles strictes : « Exit code non-zéro à
-n'importe quelle étape → stopper, expliquer, ne pas continuer »). Tu t'arrêtes
-donc là, **avant** ce relevé, l'Étape 6.8 et l'Étape 7 nominale.
-
-C'est **ce** SHA — et lui seul — que tu afficheras à l'Étape 7 et passeras à
+`<sha_final>` (la ligne `SHA_FINAL`) — et lui seul — est le SHA que tu afficheras à l'Étape 7 et passeras à
 l'écrivain de l'Étape 6.8. Il diffère de `<SHA_IMPL>` dans **deux** cas, pas un
 seul :
 1. l'implémenteur a corrigé (commit `fix(…)` ajouté, ou commit amendé) ;
@@ -1591,7 +1596,7 @@ Le registre de l'Étape 6.6 est **publié en conversation, puis meurt avec la
 session**. Cette étape en écrit la part durable : **un fichier JSON par cycle de
 ticket** dans le dépôt de données `~/sdd-metrics`, produit par
 l'écrivain `tools/review-log/write.mjs`. Tu ne rédiges rien — tu lui passes ce
-que **tu** as calculé (les compteurs `R`/`U`, l'attribution par lentille, la
+que **tu** as calculé (les compteurs `R`/`U`, l'attribution par rang, la
 disposition de chaque finding) ; les tokens et le rang du lancement, eux, sont
 **lus** dans le transcript, jamais déclarés.
 
@@ -1605,30 +1610,36 @@ node "$WRITER" \
   --ticket "<TICKET-ID>" --project "<project>" --repo "<racine_cible>" --mode "<mode>" \
   --sha "<sha_final>" --date "<date>" \
   --model "<model>" --effort "<effort>" --review "<review>" \
-  --dosage "<dosage>" --reviewers "<n_relecteurs>" --r "<R>" --u "<U>" \
-  --finding '<finding>'
+  --dosage "<dosage>" --reviewers "<n_relecteurs>" --lenses "<lentilles>" --r "<R>" --u "<U>" \
+  --findings-file "<chemin_findings>"
 ```
 
-`--finding` est **répétable** : une occurrence par finding unique du registre de
-l'Étape 6.6, champs séparés par une barre verticale, **le titre en dernier** pour
-qu'un titre contenant une barre ne décale rien —
-`<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre court>`, par exemple
-`2|A,C|corrigé|bloquant|9f2c1ab|le SHA annoncé n’existe pas`. Le numéro est celui
-du registre (**entier ≥ 1**, jamais vide) ; `disposition` est un énuméré fermé
-(`corrigé` · `E1` · `E2` · `E3` · `écarté`) ; `severite` est un énuméré fermé
-(`bloquant` · `mineur`) ; `ref` est le SHA (pour `corrigé`) ou
-l'identifiant du ticket (pour `E2`), vide sinon — et une `ref` non vide sur toute
-autre disposition fait **échouer** l'appel. **Zéro finding unique → aucun
-`--finding`**, ce qui est un constat parfaitement valide.
+**Le fichier de findings s'écrit AVANT la commande, par l'outil `Write`** —
+jamais assemblé en shell (ni heredoc, ni `echo`) : un titre de finding est du
+texte libre recopié d'un rapport, qui cite le code entre backquotes, et il ne
+traverse ainsi aucun shell. Écris-le dans ton répertoire temporaire, et passe à
+`node` le **chemin absolu natif** que `Write` a reçu (sous Windows `C:\…` ou
+`C:/…`, jamais `/c/…` ni `/tmp/…`, que `node.exe` ne résout pas) ; l'écrivain ne
+le supprime pas.
 
-⚠️ **Une sévérité absente laisse le champ vide.** Un rapport peut arriver sans
+C'est un tableau JSON, un objet par finding unique du registre de l'Étape 6.6,
+les clés dans cet ordre, par exemple
+`[{"i": 2, "reviewers": ["A", "C"], "disposition": "corrigé", "severity": "bloquant", "axis": 1, "ref": "9f2c1ab", "title": "le SHA annoncé n’existe pas"}]`.
+`i` est le numéro du registre (**entier ≥ 1**) ; `reviewers`, les lettres de sa
+colonne Relecteur ; `disposition` est un énuméré fermé
+(`corrigé` · `E1` · `E2` · `E3` · `écarté`) ; `severity` est `null` ou un énuméré fermé
+(`bloquant` · `mineur`) ; `axis` est l'entier de la colonne Axe, `null` pour
+son `—` ; `ref` est le SHA (pour `corrigé`) ou l'identifiant du
+ticket (pour `E2`), `null` sinon — et une `ref` non nulle sur toute autre
+disposition fait **échouer** l'appel ; `title` est le titre court du registre,
+recopié tel quel. **Zéro finding unique → `[]`**, ce qui est un constat
+parfaitement valide.
+
+⚠️ **Une sévérité absente ne se choisit pas.** Un rapport peut arriver sans
 ligne `**Sévérité**` — relecteur hors format, cas que `prompts/aggregator.md`
-prévoit explicitement. Comme pour `ref` (« vide sinon »), le **champ reste
-vide**, et la cellule du registre porte `—`. ⛔ Jamais `mineur` par défaut, ni
-aucune autre valeur choisie par toi : ce serait la coercition que tout ce
-dispositif refuse, déplacée du relecteur vers l'orchestrateur. L'écrivain
-enregistre `severity: null`, ce qui dit « ce rapport n'en portait pas », et c'est
-la seule chose vraie que tu saches.
+prévoit explicitement. Comme pour `ref` (« `null` sinon »), **`severity` vaut
+`null`**, et la cellule du registre porte `—`. ⛔ Jamais `mineur` par défaut, ni
+aucune autre valeur choisie par toi. L'écrivain enregistre `severity: null`.
 
 ⚠️ **Le `ref` d'un finding est relevé AVANT le rebase de `/send`.** Il vient du
 registre de l'Étape 6.6, donc d'avant l'intégration de l'Étape 6.7 — à la
@@ -1637,20 +1648,9 @@ désigner le commit réellement livré (réécrit par le rebase, ou emprunté à
 autre branche) : c'est l'écrivain lui-même qui le constate, via
 `shaReachableFromBranch` (SKILL-56, aux côtés de `refVerified`).
 
-⚠️ **Guillemets SIMPLES autour de `--finding`, jamais doubles.** Le titre court
-est du texte libre recopié d'un rapport de relecteur, et ces rapports citent le
-code entre backquotes : sur les titres réellement produits par ce dispositif,
-**près de la moitié en contiennent au moins une**, quelques-uns un guillemet
-double ou un `$`. Entre guillemets doubles, le shell substituerait la backquote
-et la parenthèse-dollar : le titre arriverait **amputé** — silencieusement, code
-0, fichier écrit — et, avec un titre citant une commande, c'est cette commande
-qui s'exécuterait dans ton shell. Entre guillemets simples, rien n'est
-interprété. **Seule exception à traiter** : une apostrophe droite ne peut pas
-figurer dans une chaîne entre guillemets simples — remplace-la, dans le titre
-seulement, par l'apostrophe typographique `’`, et ne retouche rien d'autre.
-
-En dosage `none`, les quatre derniers flags n'ont pas d'objet — personne n'a
-cherché, et `0` serait une preuve inventée. La commande devient :
+En dosage `none`, les cinq derniers flags n'ont pas d'objet — personne n'a
+cherché, et `0` serait une preuve inventée ; il n'y a pas de fichier de
+findings. La commande devient :
 
 ```bash
 WRITER="$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','review-log','write.mjs'))")"
@@ -1672,15 +1672,15 @@ pas) · `<model>` et `<effort>` (le bloc exec de l'Étape 2, recopiés tels quel
 porte pas**, cas des tickets historiques, **omets le flag** : l'enregistrement
 notera l'absence, il ne recopiera pas le défaut `light`) · `<dosage>` (le dosage
 réellement appliqué, Étape 6.2 — il diffère de `<review>` quand le frontmatter
-n'en portait pas) · `<n_relecteurs>` · `<R>` et `<U>` (les deux compteurs du
-registre de l'Étape 6.6) · `<finding>` (une spec de finding, répétable).
+n'en portait pas) · `<n_relecteurs>` · `<lentilles>` (les lentilles réellement
+données à l'Étape 6.3, une par relecteur dans l'ordre de lancement : `1,2,aucune`
+en `deep`, `aucune` en `light`) · `<R>` et `<U>` (les deux compteurs du
+registre de l'Étape 6.6) · `<chemin_findings>` (le chemin absolu natif du
+fichier de findings que tu viens d'écrire).
 
 ⚠️ **En vague de plusieurs tickets, chacune de ces valeurs vient du ticket que tu
 enregistres** — `<sha_final>`, `<R>`, `<U>`, `<n_relecteurs>` et chaque
-`<finding>` compris. C'est la seule étape qui **persiste** ces valeurs sur
-disque : un `<sha_final>` emprunté au ticket voisin passe tous les contrôles (les
-deux SHA existent dans le même dépôt) et reste faux pour toujours dans un fichier
-que plus personne ne relira.
+finding du fichier compris : un fichier par ticket.
 
 **L'écrivain est `no-op` si le dépôt de données est absent** : quand
 `~/sdd-metrics` n'existe pas, n'est pas un répertoire, ou ne porte pas
@@ -1690,20 +1690,14 @@ reporter à l'Étape 7. Il ne crée ni le dépôt ni son `.git`, et ⛔ **aucun
 `backlog init` n'y est lancé, jamais** : ce dépôt n'a ni specs ni tickets.
 
 Un transcript introuvable ou illisible **ne fait jamais échouer** l'écrivain : il
-enregistre des `null` **avec leurs motifs**. L'absence de mesure est une mesure ;
-l'absence de fichier n'en est pas une.
+enregistre des `null` **avec leurs motifs**.
 
-- ⛔ **Ne rédige jamais ce fichier à la main**, ni ne le corrige après coup : un
-  enregistrement écrit de tête est le registre inventé que tout ce dispositif
-  combat. Si la commande échoue (code 1), corrige **l'appel**, pas le fichier.
+- ⛔ **Ne rédige jamais ce fichier à la main**, ni ne le corrige après coup. Si la commande échoue (code 1), corrige **l'appel**, pas le fichier.
 - ⛔ **Ne commite jamais dans le dépôt `~/sdd-metrics`**, et n'y lance aucun `git`
-  mutant : 10 à 15 sessions tournent en parallèle, et des commits concurrents y
-  rouvriraient, sous forme d'`index.lock`, la panne que « un fichier par cycle »
-  ferme. Les enregistrements s'accumulent dans l'arbre de travail ; leur commit
+  mutant. Les enregistrements s'accumulent dans l'arbre de travail ; leur commit
   est un geste **groupé de l'utilisateur**.
 - ⛔ **Ne saute pas cette étape en dosage `none`** : c'est justement le cycle qui
-  doit produire un `reviewed: false`. L'y omettre biaiserait la population des
-  mesures vers les seuls tickets relus.
+  doit produire un `reviewed: false`.
 
 ---
 
@@ -1718,9 +1712,28 @@ Une fois le cycle terminé, afficher :
   Revue      : <review> (<n> relecteur(s) vierge(s), spawnés par l'orchestrateur)
   Repo       : <racine_cible>
   Commit     : <sha final, Étape 6.7>
-  /send      : ✓ intégré dans main | <erreur>
+  /send      : ✓ intégré dans main [— non rejouées après rebase : <commandes>[, cohérence]] | <erreur>
   Mesure     : <chemin du fichier écrit, Étape 6.8> | <motif de non-écriture>
+  Étapes lues : <les entrées de steps, ou « aucune »>
+  Implémenteur : <puce `Run rouge :`, verbatim> | ⚠️ run rouge non attesté
+  Correcteur   : <puce `Run rouge :`, verbatim> | ⚠️ run rouge non attesté
 ```
+
+La mention entre crochets de la ligne **/send** n'apparaît que dans le cas 3 de
+l'Étape 6.7 : elle nomme les commandes de 6.6.6 que le script n'a pas rejouées
+après le rebase (limite déclarée de SKILL-233).
+
+Les lignes **Implémenteur** et **Correcteur** reprennent **verbatim** la puce
+`Run rouge :` du rapport final de l'implémenteur (Étape 6) et, s'il y a eu
+correction, celle du correcteur (Étape 6.5) ; sans correction, la ligne
+**Correcteur** est omise. Puce absente du rapport concerné →
+`⚠️ run rouge non attesté` à sa place, sur la ligne de ce rapport. Aucun
+blocage : la constatation est rendue visible, la sanction reste la revue (axe 1
+de `prompts/reviewer.md`).
+
+La ligne **Étapes lues** énumère **tous** les fichiers de `steps` (Étape 1) : chacun
+lu pendant le cycle y figure tel quel, chacun non lu y figure marqué `non lu` —
+jamais omis. C'est ce compte qui rend visible une étape sautée.
 
 La ligne **Mesure** porte le chemin absolu rendu par l'écrivain, ou — quand rien
 n'a été écrit — le **motif** qu'il a affiché sur stderr (dépôt de données absent,
@@ -1777,14 +1790,15 @@ peuvent encore avoir besoin de l'arbre.
 - **Où ton tour se termine — liste fermée.**
   1. **Étape 1.5 ou Étape 4** — une confirmation demandée par le skill
      (ticket déjà `wip`, Étape 1.5 ; dépendance non livrée, Étape 4).
-  2. **Étape 5** — la gate, quand un signal l'arme.
-  3. **`run_in_background: true`** — l'attente de la notification d'un agent
-     lancé avec ce drapeau (Étape 6, implémenteur ; Étape 6.5, correcteur).
-  4. un **STOP** — étape en échec, garde défavorable, fichier illisible.
-  5. **Étape 7** — sa fin, quand la consigne reçue ne demande rien après ce
+  2. **`run_in_background: true`** — l'attente de la notification d'un agent
+     ou d'une commande lancés avec ce drapeau (Étapes 5.5 et 6,
+     `backlog-transition.mjs` ; Étape 6, implémenteur ; Étape 6, pause avant
+     un rejeu ; Étape 6.5, correcteur ; Étape 6.7, `send.mjs`).
+  3. un **STOP** — étape en échec, garde défavorable, fichier illisible.
+  4. **Étape 7** — sa fin, quand la consigne reçue ne demande rien après ce
      cycle.
 
-  Hors de ces cinq, l'étape suivante part dans le **même message** que la
+  Hors de ces quatre, l'étape suivante part dans le **même message** que la
   sortie de l'étape courante. Une phrase qui annonce une action
   (« je lance… ») sans l'appel correspondant dans le même message est le
   **symptôme** que cette liste ferme, jamais un critère.
@@ -1837,238 +1851,24 @@ peuvent encore avoir besoin de l'arbre.
   et le fast-forward du `/send`. Aucun `checkout`, `reset`, `stash`, `clean`,
   aucune édition de fichier, aucun `npm install`. Le sous-agent, lui, n'y écrit rien
   du tout — son mode d'emploi (`prompts/impl-cross.md`) le lui interdit explicitement.
-- **Exception au `--only` — le seul geste exempté est le dé-suivi d'un fichier.**
-  `git commit --only <chemin>` rejoue le WORKING TREE des chemins nommés, pas
-  l'INDEX : après un `git rm --cached <chemin>` — dont tout l'effet est dans
-  l'index — `--only` efface cet effet et ressuivrait le fichier
-  (specs/skill-66.md, § Problème). Le dé-suivi est le SEUL geste du régime live
-  où working tree et index divergent par construction ; `--only` ne peut donc
-  que l'effacer. La règle générale ci-dessus (`--only` du commit de backlog,
-  Étape 5.5) reste entière, sans réserve — ceci n'ouvre PAS de licence « commit
-  nu si prudent ». Le geste reste dans CE checkout live, jamais dans un
-  worktree : mesuré (specs/skill-70.md, § Cause racine), un `merge --ff-only`
-  de `/send` sur un live PROPRE **supprime le fichier du disque** — c'est ici,
-  et seulement ici, que `rm --cached` retire l'entrée d'index sans que rien ne
-  retire le fichier. Séquence prescrite, dans le checkout live, par **toi**
-  uniquement :
-  ```
-  git -C "$MAIN" diff --cached --name-status        # 0. DOIT rendre VIDE — sinon un voisin travaille : arrête-toi, rien n'a encore bougé
-  git -C "$MAIN" rm --cached <chemin>                # 1. la seule mutation d'index du geste
-  git -C "$MAIN" diff --cached --name-status        # 2. DOIT rendre EXACTEMENT une ligne : D<TAB><chemin>
-  git -C "$MAIN" commit -q -m "…"                    # 3. commit d'index, SANS pathspec, SANS --only
-  ```
-  Pourquoi la ligne 0 précède le `rm --cached` (specs/skill-66.md, § D3) :
-  sans elle, seule la ligne 2 — jouée APRÈS la seule écriture du geste —
-  détecterait un voisin, et l'opérateur qui s'arrête alors sur son échec a
-  déjà sa propre suppression stagée dans l'index PARTAGÉ, sans aucun geste de
-  réparation permis (interdits sans exception, bullet ci-dessus). La ligne 0,
-  jouée avant toute écriture, détecte le même voisin dans l'état où rien n'a
-  encore bougé : l'opérateur qui s'arrête sur elle n'a rien à défaire. La
-  ligne 0 est **bloquante** : si l'index n'est pas vide, une session voisine
-  travaille — **arrête-toi**, rien n'a encore bougé. La ligne 2 est **bloquante** : si
-  la sortie n'est pas exactement une ligne `D` suivie d'une tabulation puis
-  `<chemin>` (le format de `--name-status` — ne pas confondre avec les deux
-  espaces de `git status --short`), **arrête-toi** —
-  soit la suppression n'est pas stagée, soit une session voisine a stagé
-  autre chose dans l'index, qu'un commit nu embarquerait. Cette assertion est
-  un garde-fou PLUS fort que `--only`, pas plus faible : `--only` limite ce
-  qui part sans jamais dire ce qui part ; l'assertion prouve les deux — que
-  la suppression est bien là, et qu'il n'y a rien d'autre dans l'index.
-
-  ⚠️ **Deux fenêtres résiduelles distinctes, assumées et écrites, pas
-  fermées** (specs/skill-66.md, § D3) — aucune assertion ne peut les fermer
-  sans assouplir l'interdit du bullet ci-dessus, écarté sans réserve par
-  l'arbitrage du 2026-08-25 :
-  1. **Entre la ligne 0 et la ligne 1.** Un voisin peut encore staguer dans
-     cette fenêtre — elle passe de plusieurs secondes (l'ancienne séquence à
-     trois lignes) à quelques millisecondes, mais elle n'est pas nulle. Si
-     elle se réalise, c'est la ligne 2 qui l'attrape et l'opérateur
-     **arrête-toi** — mais SANS geste de réparation, cet arrêt reproduit
-     EXACTEMENT le symptôme d'origine (specs/skill-66.md, § Problème) : la
-     suppression reste stagée dans l'index PARTAGÉ, indéfiniment, tant que
-     personne ne la commite. **Ce ticket ne ferme pas ce cas — il en réduit
-     seulement la fréquence.** L'issue de secours nommément envisagée
-     (`git reset -- <chemin>` pour défaire le `rm --cached` d'une assertion
-     en échec) a été **examinée et écartée** à l'arbitrage : elle rouvrirait
-     une exception dans l'interdit posé par le bullet ci-dessus, et un
-     interdit avec une exception se négocie ensuite.
-  2. **Entre la ligne 2 et la ligne 3.** Une session voisine peut encore
-     staguer entre le constat qui prouve « rien d'autre que la suppression »
-     et le commit sans pathspec qui suit — aucune assertion ne rejoue après
-     elle-même. Ce cas-ci reste **visible** avant tout dégât irréversible : le
-     commit montrerait le fichier de trop, avant tout push, et se corrige par les
-     moyens ordinaires d'un commit pas encore poussé (ex. l'amender pour en
-     retirer ce fichier).
-- Si une étape échoue (résolution, validation, lancement Agent) : **stopper**,
+- **Exception au `--only` — le dé-suivi d'un fichier.** Le dé-suivi
+  (`git rm --cached`) dans un checkout live est le seul geste exempté du
+  `--only`. **Avant** tout `git rm --cached` dans un checkout live, lis
+  `steps/desuivi-checkout-live.md` **en entier** avec `Read` — la séquence
+  prescrite et ses deux fenêtres résiduelles y sont ; son chemin se résout par
+  `node -e "console.log(require('path').join(require('os').homedir(),'.claude','steps','desuivi-checkout-live.md'))"`,
+  jamais par un `~` littéral. Si tu ne peux pas lire ce fichier,
+  **ARRÊTE-TOI et signale-le** : ne devine pas la séquence.
+- Si une étape échoue (résolution, validation, lancement Agent — un refus du
+  lancement `Agent` suit le pointeur de l'Étape 6 : rejeu borné, rollback, puis
+  STOP) : **stopper**,
   expliquer ce qui a foiré, ne pas continuer.
 
 ---
 
-## Cas d'usage typique
+## Référence hors du skill
 
-```
-[utilisateur] /sdd-run-ticket ANALYTICS-02S
-[skill]      Lancement de ANALYTICS-02S en SDD :
-             Modèle    : sonnet
-             Effort    : high
-             Revue     : light (1 relecteur vierge)
-             Repo      : /c/dev/monprojet   ← même repo que la session
-             Spec      : specs/analytics-02s-batch-compute-if-null.md (relatif au repo ci-dessus)
-             Isolation : worktree
-             Mode      : background
-[skill]      ✓ Agent SDD lancé sur ANALYTICS-02S.
-             ...
-[notif]      Agent "SDD ANALYTICS-02S" completed. Commit d1f1ef7, 8 tests verts.
-[skill]      → worktree + SHA relus programmatiquement, git status propre
-             → 1 relecteur spawné (light), 2 remontées
-             → correcteur neuf lancé avec les 2 findings, dispositions rendues
-[skill]      ✓ ANALYTICS-02S livré.
-             Revue : 1 relecteur · 2 remontées · 2 findings uniques après fusion
-             | # | Finding                      | Relecteur | Disposition |
-             |---|------------------------------|-----------|-------------|
-             | 1 | batch vide non géré          | A         | escaladé — E1 : la spec ne dit pas quoi faire |
-             | 2 | compteur non réinitialisé    | A         | corrigé (a3c9b21) |
-             Contrôle : 2 uniques = 2 disposés ✓
-             Escalade de spec (première passe) : aucune
-             Constat d'orchestrateur : aucun
-             git status pendant la revue : propre
-             Régime de correction : correcteur neuf
-             /send: ✓ intégré dans main
-```
-
-### Variante cross-repo (ticket d'un autre repo)
-
-**Pointeur — lecture conditionnelle.** L'exemple de bout en bout d'un cycle
-`cross-repo` est dans `steps/cross-repo.md` — **le même fichier qu'aux Étapes 4.5
-et 5.7**, donc déjà lu si tu es passé par elles ; en mode `same-repo`, tu n'as
-rien à y lire. Si tu as besoin de l'exemple et ne l'as pas déjà lu, résous son
-chemin et lis-le EN ENTIER avec l'outil `Read` :
-
-```bash
-node -e "console.log(require('path').join(require('os').homedir(),'.claude','steps','cross-repo.md'))"
-```
-
-⛔ Si tu ne peux pas lire ce fichier, **ARRÊTE-TOI et signale-le** — ne devine pas
-ce qu'il contient.
-
----
-
-## Note sur les agents parallèles
-
-Tu peux invoquer ce skill plusieurs fois de suite avec des `TICKET-ID`
-différents. Chaque implémenteur vit dans son propre worktree isolé → aucun conflit
-sur les fichiers du repo principal. Comme aucun agent ne touche au backlog (le
-statut vient des hooks, scopés par le commit `feat/fix(<ID>)`), les lancements
-parallèles ne se marchent plus dessus sur `backlog.md`. Attention en revanche aux
-tickets qui **partagent des fichiers de données** (ex. traductions, fixtures)
-soumis à un test de cohérence : les lancer **par vagues** (le 2ᵉ après le merge du
-1ᵉʳ).
-
-En **cross-repo**, chaque ticket a son propre worktree monté (Étape 5.7) et son
-propre suffixe : deux tickets du même repo cible ne se marchent pas dessus. Mais
-tes `cd` successifs, eux, se marchent dessus — l'Étape 6.7 laisse ton shell dans le
-worktree qu'elle vient d'intégrer. Repose-le systématiquement avant de reprendre le
-ticket voisin, et n'utilise jamais l'implicite : `git -C` partout.
-
-⚠️ En parallèle, tu tiens **une boucle en trois temps par ticket** (Étapes 6 →
-6.1-6.4 → 6.5), pas un lancement qu'on oublie. Rattache chaque notification au bon
-ticket avant d'agir : les Étapes 6.1 à 6.8 s'exécutent **entièrement** avec le
-`<WORKTREE_IMPL>` et le `<SHA_IMPL>` du ticket concerné, jamais ceux du voisin —
-et l'Étape 6.8, qui **écrit sur disque**, avec ses compteurs (`<R>`, `<U>`,
-`<n_relecteurs>`, ses `<finding>`) et son `<sha_final>` à lui.
-
-### Doctrine de frontière de session
-
-Deux règles, pour une session qui enchaîne des tickets :
-
-- **Maturation continue.** Maturer au fil de l'eau, dans la session où la
-  question se pose, plutôt que d'accumuler des tickets à maturer pour une
-  session de lancement dédiée.
-- **Lancer par vagues de 3 à 5 tickets** — un groupe de tickets lancés dans la
-  même session —, puis ouvrir une session neuve. ⚠️ Ne pas confondre avec le
-  « par vagues » ci-dessus (un ticket à la fois, à cause des fixtures
-  partagées) : les deux règles répondent à des risques différents et se
-  cumulent, la seconde ne relâchant jamais la première.
-
-Le motif : ce n'est pas la taille d'un prompt recopié — ce prompt d'appel ne
-porte plus que des variables, il n'y a plus de masse à y perdre. C'est la
-boucle à trois temps par ticket ci-dessus, tenue sur une session qui
-s'allonge : à chaque ticket, le rattachement des notifications au bon ticket,
-le registre de l'Étape 6.6, et surtout l'Étape 6.8 — qui **écrit sur disque**
-et dont l'erreur (un `<sha_final>` emprunté au ticket voisin, par exemple) est
-irrattrapable et silencieuse. S'y ajoute le risque de conduite : la chaîne
-peut réécrire `commands/sdd-run-ticket.md` lui-même sous la session qui
-l'exécute (un `/send` en cours de session remplace ce fichier dans le checkout
-live), désynchronisant la copie en contexte de l'orchestrateur du disque.
-
-**Motif mesuré, en complément** : le coût d'un cycle tend à croître avec son
-rang dans la session — mécanique, chaque tour relit un contexte qui grossit à
-chaque ticket. Session `97cfdd24` du 2026-08-22, 5 cycles `deep`, en
-`cache_read` (le terme dominant, très loin devant l'output) :
-
-| rang | ticket | `cache_read` du cycle |
-|---|---|---|
-| 0 | SKILL-26 | 10,6 M |
-| 1 | SKILL-28 | 14,7 M |
-| 2 | SKILL-31 | 17,6 M — +66 % sur le premier |
-| 3 | SKILL-48 | 15,4 M |
-
-⚠️ Limites, à ne pas taire : la progression n'est **pas monotone** — le rang 3
-retombe sous le rang 2 — donc « croît » se lit comme une tendance, pas une loi
-vérifiée à chaque pas ; `tokens.scope` vaut `session-to-date`, ces chiffres
-sont des deltas calculés à la main ; le 5ᵉ cycle de cette session est faussé
-par un lancement parallèle ; un cycle d'une autre session porte un delta
-négatif (transcript probablement compacté). Les ordres de grandeur tiennent
-(+66 % entre le premier et le pire), pas une progression strictement
-croissante — et ce motif explique **pourquoi** découper, jamais **où**
-couper : le chiffre de 3 à 5 ci-dessous vient uniquement de la distribution
-d'usage, pas de ce tableau.
-
-⚠️ Ce chiffre de 3 à 5 est un ordre de grandeur assumé, pas un seuil mesuré : la
-médiane observée est de 2 lancements par session, 87 % des sessions tiennent
-déjà sous 5. La règle codifie une pratique déjà majoritaire et borne le cas
-rare qui va au-delà.
-
-**Prérequis de mesure — la condition de retrait n'est pas applicable** :
-aucun champ enregistré aujourd'hui par `~/sdd-metrics` ne peut
-distinguer un `<sha_final>` valide d'un `<sha_final>` emprunté au ticket
-voisin. `shaVerified` constate seulement que le SHA existe et est bien formé
-dans le dépôt (`true` sur la quasi-totalité des cycles, cf. plus bas) — jamais
-sa **provenance** : un SHA emprunté au voisin existe tout autant, et vaudrait
-`true` de la même façon. Sur les cycles minoritaires où il vaut `false`, son
-motif (`shaVerifiedReason`, depuis SKILL-103) ne discrimine que deux modes de
-défaillance disjoints — SHA mal formé (contrôle de format, git jamais
-interrogé) ou SHA absent du dépôt (`git rev-parse --verify` en échec) —, sans
-rapport avec le défaut de provenance visé ici. Et `controls` ne vérifie que la
-cohérence interne du registre (`R ≥ U`), jamais la provenance de ses valeurs ;
-pire, il confond structurellement un contrôle réussi et un contrôle jamais
-exécuté (`null`). Vérifié sur les cycles enregistrés à ce jour
-(`~/sdd-metrics/cycles`, pas de mémoire — ce compte grossit à chaque
-lancement) : les deux champs sont déjà au vert sur la quasi-totalité d'entre
-eux, ce qui achève de les rendre impropres à mesurer ce motif-là.
-
-Le champ nommé comme manquant, à l'époque, pour ce prérequis : que le
-`<sha_final>` persisté à l'Étape 6.8 soit **atteignable depuis la branche du
-ticket concerné** — pas seulement qu'il existe dans le dépôt. Un champ nommé
-`shaReachableFromBranch` existe désormais dans les fichiers de cycle
-(SKILL-46/SKILL-56), mais il répond à une **autre** question : pour chaque
-`ref` de finding en disposition `corrigé`, l'écrivain constate son
-atteignabilité depuis `main` du dépôt cible, aux côtés de `refVerified`. Il
-ne couvre pas `<sha_final>` lui-même, et ne le pourra jamais par ce moyen :
-une branche de ticket est coupée depuis le `main` vivant du dépôt, donc tout
-SHA déjà fusionné dans `main` avant cette naissance — y compris un
-`<sha_final>` emprunté à un ticket voisin — est trivialement atteignable
-depuis la branche née ensuite, tout comme depuis `main` lui-même
-(specs/skill-56.md § Hors-scope).
-**Ce n'est donc pas un instrument qui manque : c'est ce motif-là —
-discriminer un `<sha_final>` emprunté au voisin — qui n'est mesurable par
-atteignabilité, ni depuis `main`, ni depuis la branche du ticket.** La
-doctrine n'a, à ce jour, aucun horizon de retrait mesurable. Le déclencheur
-qui suit, écrit avant que cette limite soit connue, s'en trouve **non
-exécutable en l'état** — conservé pour mémoire, pas comme procédure à
-appliquer.
-
-Une fois ce champ disponible : retirer la doctrine si, sur une population de
-cycles à `spawnIndex` élevé, le `<sha_final>` reste atteignable depuis la
-branche du ticket concerné aussi souvent en fin de session qu'en début. Ce
-constat se fait sur les fichiers de cycle, pas de mémoire.
+Le texte de référence de ce skill vit dans `$HOME/.claude/docs/sdd-run-ticket.md` : l'exemple
+de bout en bout, la note sur les agents parallèles, la Doctrine de frontière de session et
+les motifs des règles des Étapes 6.6 et 6.8. Il n'est jamais nécessaire au déroulé d'un
+cycle ; lis-le si tu tiens plusieurs tickets dans la même session.

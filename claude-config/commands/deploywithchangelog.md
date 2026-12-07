@@ -103,6 +103,9 @@ Afficher un résumé de ce qui a été ajouté :
 
 ```bash
 git add $CHANGELOG_FILE
+```
+
+```bash
 git commit -m "chore: bump changelog to vA.B.C"
 ```
 
@@ -131,6 +134,17 @@ Après le push, afficher :
 ## Règles strictes
 
 - Exit code non-zéro à n'importe quelle étape → stopper, expliquer, ne pas continuer.
+- **Une étape décisive, un appel shell** (SKILL-177). Une commande dont le code de
+  sortie décide de la suite se lance dans son propre appel shell : jamais enchaînée
+  à la commande de l'étape suivante (`;`, `&&`, saut de ligne dans le même appel),
+  jamais suivie d'un pipe (`| tail`, `| grep`, `| head`…) qui remplace son code de
+  sortie par celui du filtre. Lire le code de sortie avant de lancer l'étape
+  suivante. Pour lire une sortie longue sans pipe : la rediriger vers un fichier
+  (`> <fichier> 2>&1`, `<fichier>` dans le dossier temporaire du système, jamais dans l'arbre de travail où un `git add -A` le commiterait), lire le code de sortie, puis lire le fichier.
+- **Ce qui n'est pas un enchaînement d'étapes** : un préfixe `cd "<dossier>" &&
+  <commande>` (il fixe le répertoire de la commande) ; l'affectation d'une variable
+  que la commande lit, dans le même appel (l'outil shell ne garde pas les variables
+  d'un appel à l'autre) ; un bloc que le skill écrit lui-même comme une seule unité, tant qu'aucune de ses lignes ne dépend du code de sortie d'une ligne précédente (un `|| …` ou un bloc de hook écrit tel quel dans l'étape).
 - Ne jamais demander de confirmation à l'utilisateur — tout est automatique.
 - Ne jamais supprimer d'entrées existantes dans le fichier changelog.
 - Ne jamais remplacer `git push origin HEAD:main` par `git push origin main`, même

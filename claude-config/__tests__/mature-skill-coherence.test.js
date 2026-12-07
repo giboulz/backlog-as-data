@@ -97,6 +97,31 @@ function sectionOuEchec(raw, titre, nomFichier = MATURE_FILE) {
   return s;
 }
 
+// SKILL-173 — les trois fichiers d'étape de /mature (steps/mature-*.md). Le corps
+// des sous-sections déplacées y vit ; le tronc (commands/mature.md) n'en garde
+// qu'un pointeur. Une assertion de PRÉSENCE sur un passage déplacé lit ces
+// fichiers, jamais le tronc — même fond, autre lieu.
+const STEP_CHALLENGE_FILE = 'steps/mature-challenge.md';
+const STEP_INVENTAIRE_FILE = 'steps/mature-inventaire.md';
+const STEP_OUVERTURE_FILE = 'steps/mature-ouverture.md';
+
+// Le tronc ET les trois fichiers d'étape : le périmètre d'une assertion d'ABSENCE
+// (aucun titre de contrôle recopié, aucun id littéral dans un bloc bash, aucun
+// `~/.claude`). Une assertion d'absence posée sur `commands/mature.md` seul reste
+// verte quand le texte part — sans plus rien garder : elle s'étend donc aux
+// fichiers qui l'ont reçu.
+const MATURE_ET_STEPS = [MATURE_FILE, STEP_CHALLENGE_FILE, STEP_INVENTAIRE_FILE, STEP_OUVERTURE_FILE];
+
+// Corps entier d'un fichier d'étape, ou échec NOMMANT le fichier manquant.
+function stepOuEchec(rel) {
+  const s = lire(rel);
+  expect(
+    s,
+    `${rel} est absent — le corps déplacé de commands/mature.md n'a plus de domicile.`
+  ).not.toBeNull();
+  return s;
+}
+
 // Extraction dédiée au format « liste de puces contiguës » de
 // `commands/backlog.md` § Étape 1 — même fonction que
 // `extractBulletContaining` de `__tests__/backlog-skill-msys-coherence.test.js`
@@ -246,10 +271,12 @@ describe('MAT4 (SKILL-98, D4) — la méthode est POINTÉE, jamais recopiée', (
       `${MATURE_FILE} ne cite pas ${REGLE_FILE} — la méthode n'a qu'un domicile, ` +
         `le skill y renvoie (D4).`
     ).toContain('rules/maturation.md');
-    const recopies = titresDeControle().filter((t) => raw.includes(t));
+    // SKILL-173 : l'absence couvre le tronc ET les trois steps/mature-*.md.
+    const tout = MATURE_ET_STEPS.map(lireOuVide).join('\n');
+    const recopies = titresDeControle().filter((t) => tout.includes(t));
     expect(
       recopies,
-      `${MATURE_FILE} recopie ${JSON.stringify(recopies)} — un titre de contrôle ` +
+      `${MATURE_ET_STEPS.join(' + ')} recopie ${JSON.stringify(recopies)} — un titre de contrôle ` +
         `de la méthode, LU dans ${REGLE_FILE} à l'instant. Une seconde copie diverge ` +
         `en silence : pointe, ne recopie pas.`
     ).toEqual([]);
@@ -265,7 +292,8 @@ describe('MAT5 (SKILL-98, D4) — aucun `~/` littéral pour résoudre la méthod
   // ⚠️ Mutation-témoin : écrire `~/.claude/rules/maturation.md` dans le skill → rouge.
   it(`${MATURE_FILE} résout par homedir() et ne porte aucun \`~/.claude\``, () => {
     const raw = lireOuVide(MATURE_FILE);
-    const tildes = raw.match(/~\/\.claude/g) ?? [];
+    // SKILL-173 : l'absence couvre le tronc ET les trois steps/mature-*.md.
+    const tildes = MATURE_ET_STEPS.map(lireOuVide).join('\n').match(/~\/\.claude/g) ?? [];
     expect(
       tildes,
       `${MATURE_FILE} porte ${tildes.length} occurrence(s) de \`~/.claude\` — ` +
@@ -437,13 +465,14 @@ describe('MAT10 (SKILL-98, D7 b/c/e) — les trois autres régimes sont couverts
 });
 
 describe('MAT11 (SKILL-98, D8) — l’id du SKILL-NN de (d) n’est pas figé', () => {
-  const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+  // SKILL-173 : le régime (d) vit dans steps/mature-ouverture.md.
+  const gate = () => stepOuEchec(STEP_OUVERTURE_FILE);
 
   // ⚠️ Mutation-témoin : remplacer la règle d'allocation par un id littéral → rouge.
   it('§ Étape 4 pose l’INTERDIT (aucun id inventé ni pré-écrit)', () => {
     expect(
       /n'invente aucun id|jamais pré-écrit|n'en pré-écris aucun/i.test(gate()),
-      `${MATURE_FILE} § Étape 4 n'interdit pas d'inventer l'id du SKILL-NN ` +
+      `${STEP_OUVERTURE_FILE} n'interdit pas d'inventer l'id du SKILL-NN ` +
         `ouvert en (d) — un id dérivé d'un \`list\` lu plus tôt est une course ` +
         `perdue face à une session parallèle (contrôle 6 de la méthode).`
     ).toBe(true);
@@ -453,12 +482,12 @@ describe('MAT11 (SKILL-98, D8) — l’id du SKILL-NN de (d) n’est pas figé',
     const s = gate();
     expect(
       /prochain libre/i.test(s),
-      `${MATURE_FILE} § Étape 4 ne dit pas de constater le prochain id libre AU ` +
+      `${STEP_OUVERTURE_FILE} ne dit pas de constater le prochain id libre AU ` +
         `MOMENT d'ouvrir le ticket (D8).`
     ).toBe(true);
     expect(
       /reprends l'id|reprendre l'id/i.test(s),
-      `${MATURE_FILE} § Étape 4 ne dit pas de REPRENDRE l'id que \`new\` propose ` +
+      `${STEP_OUVERTURE_FILE} ne dit pas de REPRENDRE l'id que \`new\` propose ` +
         `quand il refuse — incrémenter de soi-même rejoue la course (D8).`
     ).toBe(true);
   });
@@ -506,8 +535,9 @@ describe('MAT13 (SKILL-134, D1/D3) — le bandeau du récap ne pose aucune quest
     const s = sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord');
     // Le premier bloc clôturé de la section — le bandeau. Même borne que
     // `gabarit()` de MAT46 ci-dessous, pour la même raison (D6) : ne PAS
-    // passer par « Procéder ? », qui survit dans le bloc de GATE et
-    // élargirait la fenêtre jusqu'à lui.
+    // passer par « Procéder ? », qui survivait dans le bloc de GATE et
+    // élargissait la fenêtre jusqu'à lui — bloc retiré par SKILL-236 (D4),
+    // mais la borne au premier bloc reste la seule qui désigne le bandeau.
     const m = s.match(/```\n([\s\S]*?)\n```/);
     expect(
       m,
@@ -768,7 +798,9 @@ describe('MAT16 (gate) — aucun bloc exécutable ne porte d’id littéral', ()
   // ⚠️ Mutation-témoin : remettre `new "SKILL-NN"` dans le bloc bash → rouge.
   it(`${MATURE_FILE} : aucun identifiant SCOPE-NN littéral dans un bloc \`\`\`bash`, () => {
     const fautifs = [];
-    for (const bloc of blocsBash(lireOuVide(MATURE_FILE))) {
+    // SKILL-173 : le bloc `new "<NOUVEL_ID>"` vit dans steps/mature-ouverture.md —
+    // l'absence s'étend aux trois fichiers d'étape.
+    for (const bloc of MATURE_ET_STEPS.flatMap((rel) => blocsBash(lireOuVide(rel)))) {
       // Les placeholders `<…>` sont des trous DÉCLARÉS (F3 de
       // commands-shape-coherence.test.js les garde) : on les retire avant de
       // chercher un id nu, sinon `<TICKET-ID>` serait un faux positif.
@@ -814,15 +846,16 @@ describe('MAT16 (gate) — aucun bloc exécutable ne porte d’id littéral', ()
         `(ticket qui la TRAITE, « souvent le ticket suivant », donc hors lot) ` +
         `partagent le placeholder ${positionnel[1]}. Substitué littéralement, le ` +
         `marqueur « Traitée par … » désigne le porteur lui-même : la traçabilité ` +
-        `que ce marqueur existe pour porter est perdue, exit 0.`
+        `que ce marqueur existe pour porter est perdue — l'outil durci (BLG-19) refuse ` +
+        `désormais ce \`--by\` égal au positionnel, mais le texte ne doit pas y inviter.`
     ).not.toEqual(positionnel[1]);
   });
 });
 
 describe('MAT17 (gate) — l’Étape 2 branche sur la sortie RÉELLE de `escalations`', () => {
   // `escalations` n'a pas de sortie vide : sans escalade ouverte il imprime
-  // `aucune escalade ouverte.` (exit 0), et hors projet backlog il imprime le
-  // message « pas un projet backlog ». Brancher sur « sortie vide », c'est
+  // `aucune escalade ouverte.` (code 0), et hors projet backlog il sort en code 1
+  // avec le message « pas un projet backlog … — dossier courant : … » (BLG-18). Brancher sur « sortie vide », c'est
   // brancher sur un état que l'outil ne produit jamais — le cas NOMINAL tombe
   // alors dans la branche « intersecter avec le lot », et l'instruction « sauter
   // les Étapes 3 et 4 » est morte.
@@ -860,14 +893,15 @@ describe('MAT18 (gate) — les trois refus de `new` sont écrits, pas seulement 
   //
   // ⚠️ Mutation-témoin : retirer la mention du refus « sur le disque » → rouge.
   it('§ Étape 4 dit quoi faire des refus SANS id proposé', () => {
-    const s = sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
-    expect(s, `${MATURE_FILE} : le refus « existe déjà sur le disque » n'est pas ` +
+    // SKILL-173 : les trois refus de `new` vivent dans steps/mature-ouverture.md.
+    const s = stepOuEchec(STEP_OUVERTURE_FILE);
+    expect(s, `${STEP_OUVERTURE_FILE} : le refus « existe déjà sur le disque » n'est pas ` +
       `écrit.`).toContain('sur le disque');
-    expect(s, `${MATURE_FILE} : le refus « existe déjà sur main » — le SEUL qui ` +
+    expect(s, `${STEP_OUVERTURE_FILE} : le refus « existe déjà sur main » — le SEUL qui ` +
       `propose un id — n'est pas distingué des deux autres.`).toContain('sur main');
     expect(
       /re-?constate|recommence|rejoue/i.test(s),
-      `${MATURE_FILE} § Étape 4 : aucune issue écrite quand \`new\` refuse SANS ` +
+      `${STEP_OUVERTURE_FILE} : aucune issue écrite quand \`new\` refuse SANS ` +
         `proposer d'id. Le skill interdit d'incrémenter soi-même — sans issue, ` +
         `l'agent est bloqué ou désobéit.`
     ).toBe(true);
@@ -1260,31 +1294,31 @@ describe('MAT26 (SKILL-99/SKILL-101, cas 6) — les N challengers sont spawnés 
   // rouge ; retirer « dans un seul message » → rouge ; laisser « attendre les N
   // notifications » → rouge ; retirer le renvoi à SKILL-34 → rouge.
   it(`§ ${ETAPE_5_5} exige un spawn groupé, \`run_in_background: false\`, aucune attente, et renvoie à SKILL-34`, () => {
-    const s = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5);
+    const s = stepOuEchec(STEP_CHALLENGE_FILE);
     expect(
       /dans un seul message/i.test(s),
-      `${MATURE_FILE} § ${ETAPE_5_5} n'exige plus un spawn dans UN SEUL message ` +
+      `${STEP_CHALLENGE_FILE} n'exige plus un spawn dans UN SEUL message ` +
         `— le mot « parallèle » seul ne suffit pas (D2).`
     ).toBe(true);
     expect(
       s,
-      `${MATURE_FILE} § ${ETAPE_5_5} ne porte pas \`run_in_background: false\`.`
+      `${STEP_CHALLENGE_FILE} ne porte pas \`run_in_background: false\`.`
     ).toContain('run_in_background: false');
     expect(
       s.includes('run_in_background: true'),
-      `${MATURE_FILE} § ${ETAPE_5_5} porte encore \`run_in_background: true\` ` +
+      `${STEP_CHALLENGE_FILE} porte encore \`run_in_background: true\` ` +
         `quelque part dans la SECTION — la phrase et le bloc \`Agent({…})\` sont ` +
         `DEUX porteurs distincts, et le second est celui que l'orchestrateur ` +
         `recopie littéralement.`
     ).toBe(false);
     expect(
       /attendre les n notifications/i.test(s),
-      `${MATURE_FILE} § ${ETAPE_5_5} exige encore d'attendre les N notifications ` +
+      `${STEP_CHALLENGE_FILE} exige encore d'attendre les N notifications ` +
         `— le régime inversé (SKILL-101, D2) n'attend plus rien.`
     ).toBe(false);
     expect(
       /skill-34/i.test(s),
-      `${MATURE_FILE} § ${ETAPE_5_5} ne renvoie pas à SKILL-34, qui a déjà arbitré ` +
+      `${STEP_CHALLENGE_FILE} ne renvoie pas à SKILL-34, qui a déjà arbitré ` +
         `ce point pour la gate — une seconde justification autonome diverge de sa source.`
     ).toBe(true);
   });
@@ -1302,7 +1336,7 @@ describe('MAT27 (SKILL-99, cas 7) — le challenger est vierge et lit des FICHIE
   // inaperçu). Même aplatissement que MAT24/MAT29/MAT30, tous voisins du même
   // dur-wrap.
   function etape55() {
-    return sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5).replace(/\s+/g, ' ');
+    return stepOuEchec(STEP_CHALLENGE_FILE).replace(/\s+/g, ' ');
   }
 
   // ⚠️ Mutation-témoin : ajouter « voici le contexte de la conversation » au
@@ -1311,11 +1345,11 @@ describe('MAT27 (SKILL-99, cas 7) — le challenger est vierge et lit des FICHIE
     const s = etape55();
     expect(
       s,
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template ne nomme pas <CHEMINS_SPECS>.`
+      `${STEP_CHALLENGE_FILE} : le template ne nomme pas <CHEMINS_SPECS>.`
     ).toContain('<CHEMINS_SPECS>');
     expect(
       /jamais un transcript/i.test(s),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template n'interdit plus explicitement ` +
+      `${STEP_CHALLENGE_FILE} : le template n'interdit plus explicitement ` +
         `le transcript.`
     ).toBe(true);
     // ⚠️ Polarité, pas la seule présence de « contexte de la conversation » :
@@ -1327,7 +1361,7 @@ describe('MAT27 (SKILL-99, cas 7) — le challenger est vierge et lit des FICHIE
     // (specs/skill-99.md, § Tests cas 7).
     expect(
       /voici le contexte/i.test(s),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template fait fuir le contexte de la ` +
+      `${STEP_CHALLENGE_FILE} : le template fait fuir le contexte de la ` +
         `conversation vers le challenger — la barrière est rompue.`
     ).toBe(false);
   });
@@ -1340,7 +1374,7 @@ describe('MAT27 (SKILL-99, cas 7) — le challenger est vierge et lit des FICHIE
   it(`§ ${ETAPE_5_5} : le template exige que chaque spec se tienne SEULE`, () => {
     expect(
       /se tenir seule/i.test(etape55()),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template n'exige plus qu'une spec se ` +
+      `${STEP_CHALLENGE_FILE} : le template n'exige plus qu'une spec se ` +
         `tienne SEULE — le rendement opérationnel de la barrière (détecter une ` +
         `décision qui ne se comprend que par la conversation) a disparu.`
     ).toBe(true);
@@ -1356,7 +1390,7 @@ describe('MAT27 (SKILL-99, cas 7) — le challenger est vierge et lit des FICHIE
     for (const section of ['Symptôme', 'Cause racine', 'Correction attendue']) {
       expect(
         s,
-        `${MATURE_FILE} § ${ETAPE_5_5} : le template n'attaque pas § ${section} ` +
+        `${STEP_CHALLENGE_FILE} : le template n'attaque pas § ${section} ` +
           `d'un ticket \`bug\` — la passe adverse ne couvrirait qu'un ticket ` +
           `\`feature\`.`
       ).toContain(section);
@@ -1365,13 +1399,13 @@ describe('MAT27 (SKILL-99, cas 7) — le challenger est vierge et lit des FICHIE
 });
 
 describe('MAT28 (SKILL-99, cas 8) — l’arbitrage est gardé (révision OU défense, pour CHAQUE objection)', () => {
-  const etape55 = () => sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5);
+  const etape55 = () => stepOuEchec(STEP_CHALLENGE_FILE);
 
   // ⚠️ Mutation-témoin : retirer « chaque objection a une issue écrite » → rouge.
   it(`§ ${ETAPE_5_5} exige une issue écrite pour CHAQUE objection`, () => {
     expect(
       /chaque\s+objection\s+a\s+une\s+issue\s+écrite/i.test(etape55()),
-      `${MATURE_FILE} § ${ETAPE_5_5} n'exige plus une issue écrite pour CHAQUE objection.`
+      `${STEP_CHALLENGE_FILE} n'exige plus une issue écrite pour CHAQUE objection.`
     ).toBe(true);
   });
 
@@ -1380,7 +1414,7 @@ describe('MAT28 (SKILL-99, cas 8) — l’arbitrage est gardé (révision OU dé
   it(`§ ${ETAPE_5_5} garde la DÉFENSE d'une objection à côté, pas seulement la révision`, () => {
     expect(
       /d[ée]fendre|d[ée]fense/i.test(etape55()),
-      `${MATURE_FILE} § ${ETAPE_5_5} ne garde plus la défense d'une objection à ` +
+      `${STEP_CHALLENGE_FILE} ne garde plus la défense d'une objection à ` +
         `côté — seules les révisions survivraient.`
     ).toBe(true);
   });
@@ -1389,7 +1423,7 @@ describe('MAT28 (SKILL-99, cas 8) — l’arbitrage est gardé (révision OU dé
   it(`§ ${ETAPE_5_5} nomme la section \`## Challenge\` où l'arbitrage s'écrit`, () => {
     expect(
       etape55(),
-      `${MATURE_FILE} § ${ETAPE_5_5} ne nomme pas \`## Challenge\`.`
+      `${STEP_CHALLENGE_FILE} ne nomme pas \`## Challenge\`.`
     ).toContain('## Challenge');
   });
 });
@@ -1632,11 +1666,15 @@ describe('MAT34 (SKILL-102, D2) — <RACINE_PROJET> a disparu du skill', () => {
   // quelconque.
   it(`${MATURE_FILE} ne porte plus \`RACINE_PROJET\`, et porte \`RACINE_CIBLE\``, () => {
     const raw = lireOuVide(MATURE_FILE);
-    expect(
-      raw.includes('RACINE_PROJET'),
-      `${MATURE_FILE} contient encore \`RACINE_PROJET\` — le renommage de D2 n'est ` +
-        `pas complet.`
-    ).toBe(false);
+    // SKILL-173 (geste 6) : l'absence vaut aussi pour les fichiers d'étape — le
+    // template challenger, l'un des six sites, y vit désormais.
+    for (const f of [MATURE_FILE, STEP_OUVERTURE_FILE, STEP_INVENTAIRE_FILE, STEP_CHALLENGE_FILE]) {
+      expect(
+        lireOuVide(f).includes('RACINE_PROJET'),
+        `${f} contient encore \`RACINE_PROJET\` — le renommage de D2 n'est ` +
+          `pas complet.`
+      ).toBe(false);
+    }
     expect(
       raw.includes('RACINE_CIBLE'),
       `${MATURE_FILE} ne contient aucun \`RACINE_CIBLE\` — le nouveau placeholder ` +
@@ -1779,7 +1817,8 @@ describe('MAT38 (SKILL-101, § Tests 2) — le recouvrement du cas 3 est arbitr�
 
 describe('MAT39 (SKILL-101, § Tests 4) — l’ouverture a ses DEUX origines (D3)', () => {
   const recap = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord');
-  const etape4 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+  // SKILL-173 : le ticket traitant et le régime (d) vivent dans le fichier d'étape.
+  const etape4 = () => stepOuEchec(STEP_OUVERTURE_FILE);
 
   // ⚠️ Mutation-témoin : ramener la ligne `Ouverture` à la seule mention du
   // régime (d) → rouge. Le gabarit porte désormais DEUX lignes (une par
@@ -1799,7 +1838,7 @@ describe('MAT39 (SKILL-101, § Tests 4) — l’ouverture a ses DEUX origines (D
   it('§ Étape 4 prescrit l’ouverture du TICKET TRAITANT', () => {
     expect(
       /ticket traitant/i.test(etape4()),
-      `${MATURE_FILE} § Étape 4 ne prescrit nulle part l'ouverture du ticket ` +
+      `${STEP_OUVERTURE_FILE} § Étape 4 ne prescrit nulle part l'ouverture du ticket ` +
         `TRAITANT — le cas fréquent (celui qui fournit le --by) n'est prescrit ` +
         `par aucun paragraphe (D3).`
     ).toBe(true);
@@ -1818,12 +1857,12 @@ describe('MAT39 (SKILL-101, § Tests 4) — l’ouverture a ses DEUX origines (D
     const s = etape4();
     expect(
       /n'est pas.{0,40}SKILL-NN.{0,80}r[ée]gime \(d\)/is.test(s),
-      `${MATURE_FILE} § Étape 4 ne dit pas explicitement que le ticket traitant ` +
+      `${STEP_OUVERTURE_FILE} § Étape 4 ne dit pas explicitement que le ticket traitant ` +
         `n'est pas le SKILL-NN du régime (d) (D3).`
     ).toBe(true);
     expect(
       /n'est.{0,80}exig[ée].{0,40}\*{0,2}aucune\*{0,2} gate/is.test(s),
-      `${MATURE_FILE} § Étape 4 ne dit pas que le ticket traitant « n'est exigé ` +
+      `${STEP_OUVERTURE_FILE} § Étape 4 ne dit pas que le ticket traitant « n'est exigé ` +
         `par aucune gate » (D3, § Tests cas 4 — cité entre guillemets) — cette ` +
         `moitié de la distinction ne doit pas dépendre de la première pour ` +
         `rester vraie.`
@@ -1833,7 +1872,8 @@ describe('MAT39 (SKILL-101, § Tests 4) — l’ouverture a ses DEUX origines (D
 
 describe('MAT40 (SKILL-101, § Tests 5) — l’ouverture nomme son dépôt (D3)', () => {
   const recap = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord');
-  const etape4 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture');
+  // SKILL-173 : le régime (d) et son bloc de constat d'id vivent dans le fichier d'étape.
+  const etape4 = () => stepOuEchec(STEP_OUVERTURE_FILE);
 
   // ⚠️ Mutation-témoin : rétablir « dans $HOME/.claude » sur la ligne `Ouverture`
   // → rouge.
@@ -1890,13 +1930,13 @@ describe('MAT40 (SKILL-101, § Tests 5) — l’ouverture nomme son dépôt (D3)
     const s = etape4();
     expect(
       /seule mutation du r[ée]gime \(d\)/i.test(s),
-      `${MATURE_FILE} § Étape 4 : la phrase « seule mutation … à cible fixe » ` +
+      `${STEP_OUVERTURE_FILE} § Étape 4 : la phrase « seule mutation … à cible fixe » ` +
         `n'est plus bornée au régime (d) — elle contredirait le paragraphe du ` +
         `ticket traitant, qui n'écrit pas toujours dans \`$HOME/.claude\` (D3).`
     ).toBe(true);
     expect(
       /born[ée].{0,80}r[ée]gime \(d\)|r[ée]gime \(d\).{0,80}born[ée]/is.test(s),
-      `${MATURE_FILE} § Étape 4 : le bloc de constat d'id (\`ls specs/skill-*.md\`) ` +
+      `${STEP_OUVERTURE_FILE} § Étape 4 : le bloc de constat d'id (\`ls specs/skill-*.md\`) ` +
         `n'est pas explicitement borné au régime (d) — pour un ticket traitant ` +
         `d'un autre dépôt, le prochain id libre se constate DANS ce dépôt-là (D3).`
     ).toBe(true);
@@ -2202,9 +2242,11 @@ describe('MAT46 (SKILL-124, § Tests 3) — le gabarit de récap porte la propos
   // ⚠️ RÉ-ANCRÉ par SKILL-134 (D6), et c'est un FAUX VERT qu'il ferme, pas un
   // rouge. L'ancre d'origine était `/```\n([\s\S]*?Procéder \?[\s\S]*?)\n```/`
   // — le bloc « clôturé par Procéder ? ». D3 supprime `défaut oui`, PAS
-  // `Procéder ?`, qui SURVIT dans le bloc de gate de la même section : ce motif
-  // matcherait donc encore, mais sur une fenêtre élargie traversant la fence
+  // `Procéder ?`, qui SURVIVAIT dans le bloc de gate de la même section : ce
+  // motif matchait donc encore, mais sur une fenêtre élargie traversant la fence
   // fermante du bandeau, la prose intermédiaire et l'ouverture du bloc de gate.
+  // ⚠️ SKILL-236 (D4) retire ce bloc de gate : l'ancienne ancre ne matcherait
+  // plus rien du tout ; la nouvelle, au premier bloc, reste la bonne.
   //
   // MESURÉ le 2026-09-15 sur le fichier livré, les deux ancres jouées côte à
   // côte sur la même section :
@@ -2773,7 +2815,11 @@ describe('MAT55 (SKILL-133, ancre de vie) — le bundle accepte bien `--on-site`
 // Deux gardes contre les cascades d'escalade, armées sur la PROFONDEUR :
 //   - § Étape 1 gagne une SONDE (D1) qui calcule l'origine (ordinaire ou
 //     traitant) et la profondeur de chaque id du lot, depuis le marqueur ancré
-//     que `escalations close` grave ;
+//     que `escalations close` grave. ⚠️ SKILL-178 (D6) : la sonde est le SCRIPT
+//     livré `tools/sdd/sonde-porteurs.mjs` ; MAT56 à MAT58 ne gardent plus que
+//     le CONTRAT du skill (l'appel, les deux issues, l'échec qui stoppe le lot,
+//     les chemins de chaque saut, les angles morts) — la mécanique est gardée par
+//     `sonde-porteurs-coherence.test.js` ;
 //   - § Étape 5.5 gagne un PLANCHER de dosage (D2) et une ligne porteuse
 //     conditionnelle dans son template (D3) ;
 //   - § Étape 5 gagne le régime `## Inventaire` (D4) ;
@@ -2802,113 +2848,94 @@ const SOI_MATURE = '__tests__/mature-skill-coherence.test.js';
 // ces trois-là sont NEUFS (SKILL-140), donc le seuil de l'en-tête s'y applique.
 const etape1 = () => sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_1);
 const etape1Plat = () => platir(etape1());
-const etape5Plat = () => platir(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5));
+// (SKILL-173 : `etape5Plat` a disparu — le corps de `## Inventaire` qu'elle aplatissait
+// vit dans steps/mature-inventaire.md, cf. `inventairePlat` ci-dessous.)
 const etape55Plat = () => platir(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5));
+// SKILL-173 : le corps déplacé de l'Étape 5 et de l'Étape 5.5, aplati — il vit dans
+// les fichiers d'étape, plus dans le tronc.
+const inventairePlat = () => platir(stepOuEchec(STEP_INVENTAIRE_FILE));
+const challengePlat = () => platir(stepOuEchec(STEP_CHALLENGE_FILE));
 
-// Le BLOC de la sonde — celui des blocs ```bash de § Étape 1 qui porte le
-// motif de marqueur. ⛔ Ne PAS prendre « le dernier bloc » ni un index figé :
-// § Étape 1 en porte déjà deux (preflight resolve, `list`), et un troisième
-// intercalé déplacerait la cible sans faire rougir quoi que ce soit.
+// Le BLOC de la sonde — celui des blocs ```bash de § Étape 1 qui appelle le
+// script livré `sonde-porteurs.mjs` (SKILL-178). ⛔ Ne PAS prendre « le dernier
+// bloc » ni un index figé : § Étape 1 en porte déjà deux (preflight resolve,
+// `list`), et un troisième intercalé déplacerait la cible sans faire rougir
+// quoi que ce soit.
 function blocSonde() {
-  const blocs = blocsBash(etape1()).filter((b) => /Trait[ée]e par/.test(b));
+  const blocs = blocsBash(etape1()).filter((b) => /sonde-porteurs\.mjs/.test(b));
   expect(
     blocs.length,
-    `${MATURE_FILE} § ${ETAPE_1} : aucun bloc \`\`\`bash ne porte le motif du ` +
-      `marqueur de fermeture — la sonde de D1 n'existe pas, et les deux gardes ` +
-      `de SKILL-140 n'ont aucune donnée d'entrée.`
+    `${MATURE_FILE} § ${ETAPE_1} : ${blocs.length} bloc(s) \`\`\`bash appellent ` +
+      `\`sonde-porteurs.mjs\`, UN seul attendu — à zéro, la sonde de D1 n'est ` +
+      `plus appelée et les deux gardes de SKILL-140 n'ont aucune donnée d'entrée ; ` +
+      `à deux ou plus, rien ne dit lequel est la sonde.`
   ).toBe(1);
   return blocs[0];
 }
 
-describe('MAT56 (SKILL-140, § Tests 1 à 3) — § Étape 1 porte la sonde, en `node`, ancrée', () => {
-  // ⚠️ Mutation-témoin : remplacer le bloc de la sonde par un `grep` → rouge
-  // (sur les deux assertions : plus de `node -e`, et un `grep` apparaît).
-  it(`§ ${ETAPE_1} : la sonde est un \`node -e\`, et aucun bloc n'appelle \`grep\``, () => {
+describe('MAT56 (SKILL-140, § Tests 1 à 3 ; réécrit SKILL-178, D6) — § Étape 1 appelle le script livré, plus de sonde recomposée', () => {
+  // ⚠️ Mutation-témoin : remplacer l'appel du script par un `node -e` qui
+  // recompose le motif → rouge (un `new RegExp` apparaît, ou un `node -e` sans
+  // `homedir()`).
+  it(`§ ${ETAPE_1} : un SEUL bloc appelle \`sonde-porteurs.mjs\`, par un chemin résolu par \`homedir()\``, () => {
+    const bloc = blocSonde();
     expect(
-      /node -e/.test(blocSonde()),
-      `${MATURE_FILE} § ${ETAPE_1} : le bloc de la sonde n'appelle pas \`node -e\`.`
+      /require\('os'\)\.homedir\(\)/.test(bloc) &&
+        /'\.claude'\s*,\s*'tools'\s*,\s*'sdd'\s*,\s*'sonde-porteurs\.mjs'/.test(bloc),
+      `${MATURE_FILE} § ${ETAPE_1} : le bloc de la sonde ne résout pas le chemin ` +
+        `du script par \`homedir()\` (\`.claude/tools/sdd/sonde-porteurs.mjs\`). ` +
+        `Un chemin relatif donnerait MODULE_NOT_FOUND contre un dépôt cible ` +
+        `arbitraire.`
     ).toBe(true);
-    const avecGrep = blocsBash(etape1()).filter((b) => /(^|[\s|(])grep\b/m.test(b));
+    expect(
+      /node "\$SONDE" --root "<RACINE_CIBLE>" --ticket "<TICKET-ID>"/.test(bloc),
+      `${MATURE_FILE} § ${ETAPE_1} : le bloc de la sonde n'appelle pas le ` +
+        `script avec \`--root "<RACINE_CIBLE>" --ticket "<TICKET-ID>"\`.`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : remettre le bloc `node -e` de l'ancienne sonde → rouge.
+  it(`§ ${ETAPE_1} : plus aucun \`node -e\` de sonde, ni \`new RegExp\`, ni \`grep\``, () => {
+    // `corps()` : le TITRE de la section est retiré avant toute locution
+    // assertée (SKILL-145) — un titre n'a pas à satisfaire une assertion de prose.
+    const section = corps(etape1());
+    expect(
+      /new RegExp/.test(section),
+      `${MATURE_FILE} § ${ETAPE_1} : \`new RegExp\` est revenu dans la section — ` +
+        `la sonde recomposée par l'agent, dont SKILL-178 a livré le remplaçant, ` +
+        `perd ses antislashs à travers le shell.`
+    ).toBe(false);
+    const blocs = blocsBash(section);
+    expect(
+      blocs.filter((b) => /Trait[ée]e par|const re\b/.test(b)),
+      `${MATURE_FILE} § ${ETAPE_1} : un bloc \`\`\`bash porte de nouveau le motif ` +
+        `du marqueur — il vit dans le script, pas dans le skill.`
+    ).toEqual([]);
+    // Tout `node -e` de la section est une RÉSOLUTION DE CHEMIN par `homedir()`.
+    const intrus = blocs
+      .flatMap((b) => b.split('\n'))
+      .filter((l) => /node -e/.test(l) && !/homedir\(\)/.test(l));
+    expect(
+      intrus,
+      `${MATURE_FILE} § ${ETAPE_1} : un \`node -e\` autre qu'une résolution de ` +
+        `chemin par \`homedir()\` — c'est une sonde recomposée.`
+    ).toEqual([]);
+    const avecGrep = blocs.filter((b) => /(^|[\s|(])grep\b/m.test(b));
     expect(
       avecGrep,
       `${MATURE_FILE} § ${ETAPE_1} : un bloc \`\`\`bash appelle \`grep\` — le ` +
-        `shell par défaut est PowerShell, où il n'existe pas, et son code de ` +
-        `sortie ne distingue pas « rien trouvé » de « chemin absent ».`
+        `shell par défaut est PowerShell, où il n'existe pas.`
     ).toEqual([]);
-  });
-
-  // Une assertion PAR MOTIF — même raison que MAT9/MAT37 : une assertion unique
-  // les laisserait disparaître à moitié sans rougir.
-  // ⚠️ Mutation-témoin : retirer le motif CRLF de la justification → rouge.
-  for (const [motif, quoi] of [
-    [/PowerShell/, 'le shell par défaut est PowerShell, où `grep` n’existe pas'],
-    [/CRLF/, 'un motif ancré ne matche pas un fichier CRLF'],
-    [/code de sortie/i, '`grep` rend 1 quand il ne trouve rien et 2 quand le chemin n’existe pas'],
-  ]) {
-    it(`§ ${ETAPE_1} : l'instrument est justifié par « ${quoi} »`, () => {
-      expect(
-        motif.test(etape1Plat()),
-        `${MATURE_FILE} § ${ETAPE_1} : le motif ${motif} est absent de la ` +
-          `justification de l'instrument. Les trois motifs sont cumulés : ` +
-          `${quoi}. Sans lui, le prochain lecteur remplace \`node -e\` par un ` +
-          `\`grep\` « plus simple ».`
-      ).toBe(true);
-    });
-  }
-
-  // ⚠️ Mutation-témoin : désancrer le motif (retirer `^` ou `\.$`) → rouge.
-  it(`§ ${ETAPE_1} : le motif de la sonde est ANCRÉ sur la ligne entière, date comprise`, () => {
-    const bloc = blocSonde();
-    expect(
-      /\/\^→ Trait[ée]e par <TICKET-ID> /.test(bloc),
-      `${MATURE_FILE} § ${ETAPE_1} : le motif n'est pas ancré en DÉBUT de ligne ` +
-        `(\`/^→ Traitée par <TICKET-ID> …\`). Une spec qui cite un marqueur dans ` +
-        `sa prose deviendrait un faux porteur.`
-    ).toBe(true);
-    expect(
-      /\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}/.test(bloc),
-      `${MATURE_FILE} § ${ETAPE_1} : la DATE ne fait pas partie du motif — ` +
-        `« ancré sur la ligne entière, date comprise » n'est plus vrai.`
-    ).toBe(true);
-    expect(
-      /\\\.\$\//.test(bloc),
-      `${MATURE_FILE} § ${ETAPE_1} : le motif n'est pas ancré en FIN de ligne ` +
-        `(il ne se termine pas par \`\\.$/\`). Sans l'ancre de fin, toute ligne ` +
-        `qui COMMENCE par le marqueur et continue est acceptée.`
-    ).toBe(true);
   });
 });
 
-describe('MAT57 (SKILL-140, § Tests 4 à 6) — le retrait préalable, les DEUX issues, et l’échec', () => {
-  // ⚠️ Mutation-témoin : supprimer le retrait préalable (la prose ET la ligne
-  // du bloc qui écarte `<CHEMIN_SPEC>`) → rouge.
-  it(`§ ${ETAPE_1} : la sonde retire D'ABORD la spec du ticket lui-même, et nomme le cas MIXTE`, () => {
-    expect(
-      /retire \*{0,2}d['’]abord\*{0,2} la spec du ticket lui-même/i.test(etape1Plat()),
-      `${MATURE_FILE} § ${ETAPE_1} : le retrait préalable de la propre spec du ` +
-        `ticket n'est pas prescrit. Sans lui, un ticket dont la spec porte ` +
-        `elle-même un marqueur se compte comme son propre porteur.`
-    ).toBe(true);
-    expect(
-      /cas \*{0,2}mixte\*{0,2}/i.test(etape1Plat()),
-      `${MATURE_FILE} § ${ETAPE_1} : le cas MIXTE (la propre spec du ticket ET ` +
-        `d'autres) n'est pas nommé — c'est le cas COURANT, pas un cas limite, ` +
-        `et c'est le retrait préalable qui l'absorbe.`
-    ).toBe(true);
-    expect(
-      blocSonde(),
-      `${MATURE_FILE} § ${ETAPE_1} : le bloc de la sonde ne mentionne pas ` +
-        `\`<CHEMIN_SPEC>\` — la prose prescrit un retrait que la commande ` +
-        `recopiable n'applique pas.`
-    ).toContain('<CHEMIN_SPEC>');
-  });
-
+describe('MAT57 (SKILL-140, § Tests 4 à 6 ; réécrit SKILL-178, D6) — les DEUX issues, et l’échec', () => {
   // Une assertion PAR ISSUE : une assertion unique en laisserait disparaître
   // une sans rougir.
   // ⚠️ Mutation-témoin : retirer l'une des deux issues → rouge.
   for (const [motif, quoi] of [
-    [/ce qui reste est \*{0,2}vide\*{0,2} → origine \*{0,2}ordinaire\*{0,2}/i, 'vide → ordinaire'],
-    [/ce qui reste n['’]est \*{0,2}pas\*{0,2} vide → origine \*{0,2}traitant\*{0,2}/i, 'non vide → traitant'],
+    [/`saut1` est \*{0,2}vide\*{0,2} → origine \*{0,2}ordinaire\*{0,2}/i, 'vide → ordinaire'],
+    [/`saut1` n['’]est \*{0,2}pas\*{0,2} vide → origine \*{0,2}traitant\*{0,2}/i, 'non vide → traitant'],
   ]) {
     it(`§ ${ETAPE_1} : l'issue « ${quoi} » est écrite`, () => {
       expect(
@@ -2937,44 +2964,12 @@ describe('MAT57 (SKILL-140, § Tests 4 à 6) — le retrait préalable, les DEUX
   });
 });
 
-describe('MAT58 (SKILL-140, § Tests 7 à 10) — la marche de profondeur et ses angles morts', () => {
-  // ⚠️ Mutation-témoin : rendre la marche non bornée (« remonter tant qu'il y a
-  // un porteur ») → rouge.
-  it(`§ ${ETAPE_1} : la marche de profondeur est BORNÉE à deux sauts`, () => {
-    expect(
-      /au plus \*{0,2}deux\*{0,2} fois/i.test(etape1Plat()),
-      `${MATURE_FILE} § ${ETAPE_1} : la marche de profondeur n'est pas bornée à ` +
-        `deux sauts. Non bornée, elle boucle sur un cycle de marqueurs — et deux ` +
-        `sauts suffisent à répondre « la chaîne fait-elle trois maillons ou plus ? ».`
-    ).toBe(true);
-  });
-
-  // ⚠️ Mutation-témoin : prescrire de déduire l'id du nom de fichier → rouge.
-  it(`§ ${ETAPE_1} : l'id du porteur se lit dans le \`id:\` du FRONTMATTER`, () => {
-    const plat = etape1Plat();
-    expect(
-      /champ `id:` du \*{0,2}frontmatter\*{0,2}/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_1} : le passage d'un CHEMIN (ce que la sonde ` +
-        `rend) à un ID (ce qu'elle consomme) n'est pas prescrit par le champ ` +
-        `\`id:\` du frontmatter.`
-    ).toBe(true);
-    expect(
-      /jamais déduit du nom de fichier/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_1} : rien n'interdit de déduire l'id du nom de ` +
-        `fichier — or rien ne garantit que \`specs/skill-140.md\` porte \`id: ` +
-        `SKILL-140\`, et le parseur du CLI lit le frontmatter, pas le nom.`
-    ).toBe(true);
-  });
-
-  // ⚠️ Mutation-témoin : écrire « la première branche » → rouge.
-  it(`§ ${ETAPE_1} : avec plusieurs porteurs, la profondeur est le MAXIMUM sur les branches`, () => {
-    expect(
-      /\*{0,2}maximum\*{0,2} sur les\s*branches/i.test(etape1Plat()),
-      `${MATURE_FILE} § ${ETAPE_1} : le cas « plusieurs porteurs » n'est pas ` +
-        `arbitré par un \`max\`. Une branche courte choisie au hasard rend la ` +
-        `garde muette sur la chaîne longue qui la motive.`
-    ).toBe(true);
-  });
+describe('MAT58 (SKILL-140, § Tests 7 à 10 ; réécrit SKILL-178, D6) — les chemins de chaque saut et les angles morts', () => {
+  // ⛔ Retirés par SKILL-178 (D6) : la borne à deux sauts, la lecture de l'`id:`
+  // du porteur dans le frontmatter (jamais dans le nom de fichier) et le
+  // MAXIMUM sur les branches ne sont plus prescrits par le skill. Ils vivent
+  // dans `tools/sdd/sonde-porteurs.mjs` et sont gardés par SP3, SP8 et SP9 de
+  // `sonde-porteurs-coherence.test.js`.
 
   // La marche ne rend pas qu'un SCALAIRE : les porteurs du saut 2 ne sont
   // capturés par aucun autre résultat — `<CHEMINS_SPECS_PORTEUSES>` ne réunit
@@ -3061,7 +3056,12 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
   // la satisfaire.
   function plancher() {
     return platir(
-      sectionEntre(lireOuVide(MATURE_FILE), '**Plancher de profondeur', '### Spawn', MATURE_FILE)
+      sectionEntre(
+        lireOuVide(MATURE_FILE),
+        '**Plancher de profondeur',
+        '### Spawn, template figé du prompt challenger et arbitrage',
+        MATURE_FILE
+      )
     );
   }
 
@@ -3071,12 +3071,13 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
   // fence : c'est justement leur confusion qui autorise une condition
   // d'émission à se glisser dans ce que le challenger lit.
   function templateFige() {
-    const lignes = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5).split('\n');
+    // SKILL-173 : le template figé vit dans steps/mature-challenge.md.
+    const lignes = stepOuEchec(STEP_CHALLENGE_FILE).split('\n');
     const i = lignes.findIndex((l) => /^````\s*$/.test(l));
     const j = lignes.findIndex((l, k) => k > i && /^````\s*$/.test(l));
     expect(
       i > -1 && j > i,
-      `${MATURE_FILE} § ${ETAPE_5_5} : le bloc à QUATRE backticks du template ` +
+      `${STEP_CHALLENGE_FILE} : le bloc à QUATRE backticks du template ` +
         `figé est introuvable — l'ancre de ce cas est morte, et il ne vérifierait ` +
         `plus rien tout en restant vert.`
     ).toBe(true);
@@ -3210,17 +3211,17 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
 
   // ⚠️ Mutation-témoin : retirer la ligne porteuse du template → rouge.
   it(`§ ${ETAPE_5_5} : le template nomme \`<CHEMINS_SPECS_PORTEUSES>\` et son point de mission`, () => {
-    const plat = etape55Plat();
+    const plat = challengePlat();
     expect(
       plat,
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template ne nomme pas ` +
+      `${STEP_CHALLENGE_FILE} : le template ne nomme pas ` +
         `\`<CHEMINS_SPECS_PORTEUSES>\` — le challenger d'un traitant ne lit ` +
         `toujours que les specs du lot, et ne peut pas voir que le même ` +
         `invariant a déjà échoué chez le porteur (D3).`
     ).toContain('<CHEMINS_SPECS_PORTEUSES>');
     expect(
       /le même invariant a-t-il déjà échoué chez le porteur/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le point de mission qui accompagne la ` +
+      `${STEP_CHALLENGE_FILE} : le point de mission qui accompagne la ` +
         `ligne porteuse a disparu. Un chemin donné sans question à lui poser ` +
         `n'est qu'un fichier de plus à lire.`
     ).toBe(true);
@@ -3228,10 +3229,10 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
 
   // ⚠️ Mutation-témoin : rendre la ligne porteuse INCONDITIONNELLE → rouge.
   it(`§ ${ETAPE_5_5} : la ligne porteuse du template est CONDITIONNELLE`, () => {
-    const plat = etape55Plat();
+    const plat = challengePlat();
     expect(
       /quand le lot n['’]a \*{0,2}aucun\*{0,2} porteur.{0,120}ne sont \*{0,2}pas émis\*{0,2}/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5_5} : rien ne dit que la ligne porteuse et son ` +
+      `${STEP_CHALLENGE_FILE} : rien ne dit que la ligne porteuse et son ` +
         `point de mission ne sont PAS émis quand le lot n'a aucun porteur. Un ` +
         `template qui nomme un chemin vide dirait au challenger qu'un porteur a ` +
         `été lu (D3).`
@@ -3253,7 +3254,7 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
       .filter((l) => /émise?\b|seulement si|seulement avec/i.test(l));
     expect(
       fuites,
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template figé porte une condition ` +
+      `${STEP_CHALLENGE_FILE} : le template figé porte une condition ` +
         `d'émission (${JSON.stringify(fuites)}). Elle s'adresse à ` +
         `l'orchestrateur depuis un bloc recopié VERBATIM au challenger, et elle ` +
         `est la TROISIÈME formulation d'un prédicat que l'instruction au-dessus ` +
@@ -3266,16 +3267,16 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
   // ⚠️ Mutation-témoin : rétablir « ne reçoit que : les chemins des specs du
   // lot, la racine projet et sa lentille » (fermé sur trois éléments) → rouge.
   it(`§ ${ETAPE_5_5} : la clause « ne reçoit QUE … » nomme aussi les specs porteuses`, () => {
-    const plat = etape55Plat();
+    const plat = challengePlat();
     const clause = /ne reçoit que\s*:([^.]*)\./i.exec(plat);
     expect(
       clause,
-      `${MATURE_FILE} § ${ETAPE_5_5} : la clause « Chaque challenger ne reçoit ` +
+      `${STEP_CHALLENGE_FILE} : la clause « Chaque challenger ne reçoit ` +
         `que : … » est introuvable — l'ancre de ce cas est morte.`
     ).not.toBeNull();
     expect(
       /porteuses/i.test(clause?.[1] ?? ''),
-      `${MATURE_FILE} § ${ETAPE_5_5} : la clause « ne reçoit que … » est restée ` +
+      `${STEP_CHALLENGE_FILE} : la clause « ne reçoit que … » est restée ` +
         `fermée sur trois éléments (chemins du lot, racine, lentille) alors que ` +
         `D3 en ajoute un quatrième. Une clause exhaustive devenue fausse est pire ` +
         `qu'absente : elle autorise à retirer la ligne porteuse « pour être ` +
@@ -3286,10 +3287,10 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
   // ⚠️ Mutation-témoin : rétablir « verbatim, placeholders substitués — rien
   // d'autre. » sans son exception → rouge.
   it(`§ ${ETAPE_5_5} : la clause « verbatim … rien d'autre » porte son exception, et ELLE SEULE`, () => {
-    const plat = etape55Plat();
+    const plat = challengePlat();
     expect(
       /rien d['’]autre\*{0,2},? à une \*{0,2}seule\*{0,2} exception près/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5_5} : « verbatim … rien d'autre » ne porte pas ` +
+      `${STEP_CHALLENGE_FILE} : « verbatim … rien d'autre » ne porte pas ` +
         `son exception. Une ligne CONDITIONNELLE dans un template déclaré ` +
         `verbatim donne à l'orchestrateur deux conduites contradictoires pour le ` +
         `même geste (D3).`
@@ -3304,7 +3305,8 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
   // ⚠️ Mutation-témoin : supprimer ce cas → la régression de barrière
   // redevient invisible depuis SKILL-140.
   it(`§ ${ETAPE_5_5} : la BARRIÈRE est préservée par l'amendement (MAT24/MAT27 rejouées)`, () => {
-    const plat = etape55Plat();
+    // La barrière (tronc) et le template (fichier d'étape) : les deux, aplatis.
+    const plat = `${etape55Plat()} ${challengePlat()}`;
     expect(
       /rien de la conversation ne franchit la barri[èe]re/i.test(plat),
       `${MATURE_FILE} § ${ETAPE_5_5} : l'interdit de barrière a disparu avec ` +
@@ -3312,23 +3314,23 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
     ).toBe(true);
     expect(
       /jamais un transcript/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template n'interdit plus le transcript.`
+      `${STEP_CHALLENGE_FILE} § ${ETAPE_5_5} : le template n'interdit plus le transcript.`
     ).toBe(true);
     expect(
       /voici le contexte/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template fait fuir le contexte de la ` +
+      `${STEP_CHALLENGE_FILE} § ${ETAPE_5_5} : le template fait fuir le contexte de la ` +
         `conversation — une spec porteuse est un ARTEFACT VERSIONNÉ, pas un ` +
         `transcript : l'ajouter n'entame pas la barrière, la contourner si.`
     ).toBe(false);
     expect(
       /se tenir seule/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5_5} : le template n'exige plus qu'une spec se ` +
+      `${STEP_CHALLENGE_FILE} § ${ETAPE_5_5} : le template n'exige plus qu'une spec se ` +
         `tienne SEULE.`
     ).toBe(true);
     for (const s of ['Symptôme', 'Cause racine', 'Correction attendue']) {
       expect(
         plat,
-        `${MATURE_FILE} § ${ETAPE_5_5} : le template n'attaque plus § ${s} d'un ` +
+        `${STEP_CHALLENGE_FILE} § ${ETAPE_5_5} : le template n'attaque plus § ${s} d'un ` +
           `ticket \`bug\`.`
       ).toContain(s);
     }
@@ -3338,15 +3340,15 @@ describe('MAT59 (SKILL-140, § Tests 11 à 17) — le plancher de dosage et le t
 describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime `## Inventaire`', () => {
   // ⚠️ Mutation-témoin : réécrire le prédicat en « origine traitant » → rouge.
   it(`§ ${ETAPE_5} : le régime \`## Inventaire\` est armé sur la profondeur ≥ 2`, () => {
-    const plat = etape5Plat();
+    const plat = inventairePlat();
     expect(
       plat,
-      `${MATURE_FILE} § ${ETAPE_5} : la section \`## Inventaire\` n'est nommée ` +
+      `${STEP_INVENTAIRE_FILE} : la section \`## Inventaire\` n'est nommée ` +
         `nulle part — la garde 2 de SKILL-140 n'existe pas.`
     ).toContain('## Inventaire');
     expect(
       /profondeur ≥ 2/i.test(plat) || /`2\+`/.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5} : le régime \`## Inventaire\` n'est pas armé ` +
+      `${STEP_INVENTAIRE_FILE} : le régime \`## Inventaire\` n'est pas armé ` +
         `sur la profondeur. Un seul prédicat est partagé avec le plancher de ` +
         `l'Étape 5.5 — deux critères sur la même frontière sont vrais séparément ` +
         `et faux ensemble.`
@@ -3364,8 +3366,8 @@ describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime 
   ]) {
     it(`§ ${ETAPE_5} : \`## Inventaire\` porte « ${quoi} »`, () => {
       expect(
-        motif.test(etape5Plat()),
-        `${MATURE_FILE} § ${ETAPE_5} : \`## Inventaire\` n'énumère plus « ${quoi} ». ` +
+        motif.test(inventairePlat()),
+        `${STEP_INVENTAIRE_FILE} : \`## Inventaire\` n'énumère plus « ${quoi} ». ` +
           `Le constat C de specs/skill-140.md nomme ce trou : chaque maillon a ` +
           `fermé UN chemin d'un invariant, l'inventaire n'a jamais été écrit une ` +
           `fois — et c'est « ce qui ne l'est pas » qui porte tout le rendement.`
@@ -3376,16 +3378,16 @@ describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime 
   // ⚠️ Mutation-témoin : fusionner les deux en « insérée avant le § Portée »
   // → rouge.
   it(`§ ${ETAPE_5} : la POSITION (fin de corps) est distinguée de l'ORDRE (avant le § Portée)`, () => {
-    const plat = etape5Plat();
+    const plat = inventairePlat();
     expect(
       /appendue en fin de corps/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5} : la POSITION de \`## Inventaire\` n'est plus ` +
+      `${STEP_INVENTAIRE_FILE} : la POSITION de \`## Inventaire\` n'est plus ` +
         `« appendue en fin de corps » — la convention du dépôt (\`## Escalades ` +
         `(D10)\`, \`## Challenge\`) est perdue.`
     ).toBe(true);
     expect(
       /rédigée avant\*{0,2} que le § Portée/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5} : l'ORDRE D'ÉCRITURE (rédigée AVANT le ` +
+      `${STEP_INVENTAIRE_FILE} : l'ORDRE D'ÉCRITURE (rédigée AVANT le ` +
         `§ Portée) n'est plus prescrit. C'est lui qui est la garde : un ` +
         `inventaire écrit après coup ne fait que décrire ce que la portée a ` +
         `déjà décidé. Position et ordre ne sont pas la même chose.`
@@ -3395,15 +3397,15 @@ describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime 
   // ⚠️ Mutation-témoin : la supprimer → rouge : sans elle la garde punit le cas
   // nominal (16,4 % du dépôt est un maillon).
   it(`§ ${ETAPE_5} : la clause de RELÂCHEMENT est écrite (sujets étrangers → une ligne)`, () => {
-    const plat = etape5Plat();
+    const plat = inventairePlat();
     expect(
       /armer sur le calcul, relâcher par l['’]écrit/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5} : le régime « armer sur le calcul, relâcher ` +
+      `${STEP_INVENTAIRE_FILE} : le régime « armer sur le calcul, relâcher ` +
         `par l'écrit » n'est pas écrit.`
     ).toBe(true);
     expect(
       /sujets \*{0,2}étrangers\*{0,2}.{0,160}\*{0,2}en une ligne\*{0,2}/i.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5} : la clause de relâchement a disparu. Aucun ` +
+      `${STEP_INVENTAIRE_FILE} : la clause de relâchement a disparu. Aucun ` +
         `prédicat mécanique ne distingue trois maillons sur un même mécanisme de ` +
         `trois maillons sans rapport : sans issue écrite, la garde punit le cas ` +
         `nominal.`
@@ -3416,8 +3418,8 @@ describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime 
   // donc distinctes et toutes deux nécessaires.
   it(`§ ${ETAPE_5} : l'interdit de recopie d'un titre de contrôle est écrit, et MAT4 est REJOUÉE`, () => {
     expect(
-      /ne \*{0,2}recopie aucun titre de contrôle\*{0,2}/i.test(etape5Plat()),
-      `${MATURE_FILE} § ${ETAPE_5} : rien n'avertit que la rédaction de ` +
+      /ne \*{0,2}recopie aucun titre de contrôle\*{0,2}/i.test(inventairePlat()),
+      `${STEP_INVENTAIRE_FILE} : rien n'avertit que la rédaction de ` +
         `\`## Inventaire\` ne doit recopier aucun titre de contrôle de la ` +
         `méthode. Le geste prescrit en est VOISIN : c'est exactement la ` +
         `situation où la recopie arrive.`
@@ -3428,8 +3430,8 @@ describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime 
     // pire qu'aucun renvoi : l'orchestrateur recopie en comptant sur un rouge
     // qui ne viendra pas, et la seconde copie de la méthode part en production.
     expect(
-      /aucun test ne regarde la spec/i.test(etape5Plat()),
-      `${MATURE_FILE} § ${ETAPE_5} : l'interdit de recopie offre un constat ` +
+      /aucun test ne regarde la spec/i.test(inventairePlat()),
+      `${STEP_INVENTAIRE_FILE} : l'interdit de recopie offre un constat ` +
         `(MAT4) sans dire qu'il observe CE fichier-ci, jamais la spec produite. ` +
         `Aucun test ne lit la \`## Inventaire\` écrite dans \`specs/…\` : ` +
         `l'interdit s'exerce sur l'écrivain, et la clause doit le dire.`
@@ -3444,11 +3446,18 @@ describe('MAT60 (SKILL-140, § Tests 18 à 21) — § Étape 5 porte le régime 
       `${REGLE_FILE} : l'extracteur ne rend aucun titre de contrôle — ce cas ` +
         `ne vérifierait plus rien tout en restant vert.`
     ).toBeGreaterThan(0);
-    const section5 = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5);
+    // SKILL-173 : l'absence s'étend aux trois fichiers d'étape de /mature — le corps
+    // de `## Inventaire` n'est plus dans le tronc.
+    const section5 = [
+      corps(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5)),
+      stepOuEchec(STEP_CHALLENGE_FILE),
+      stepOuEchec(STEP_INVENTAIRE_FILE),
+      stepOuEchec(STEP_OUVERTURE_FILE),
+    ].join('\n');
     const recopies = titres.filter((t) => section5.includes(t));
     expect(
       recopies,
-      `${MATURE_FILE} § ${ETAPE_5} recopie ${JSON.stringify(recopies)} — un titre ` +
+      `${MATURE_FILE} § ${ETAPE_5} (ou un steps/mature-*.md) recopie ${JSON.stringify(recopies)} — un titre ` +
         `de contrôle de la méthode, LU dans ${REGLE_FILE} à l'instant. Le geste ` +
         `de \`## Inventaire\` est voisin du contrôle 3 ; il ne le cite pas.`
     ).toEqual([]);
@@ -3548,13 +3557,14 @@ describe('MAT62 (SKILL-151) — § Étape 5.5 cite challenges.mjs (spawn/outcome
     expect(s).toMatch(/--date/);
   });
 
-  // ⚠️ Mutation : retirer la phrase qui dit « au spawn » (donc pas sur la gate)
-  // -> rougit (SKILL-150 retire le signal (iv) ; l'ancre doit survivre à son
-  // retrait).
+  // ⚠️ Mutation : retirer la phrase qui dit « au spawn » (donc pas sur le
+  // § Récap) -> rougit (SKILL-150 retire le signal (iv), SKILL-236 la gate
+  // elle-même ; l'ancre doit survivre aux deux retraits).
   it('l’écriture est ancrée sur le SPAWN — la phrase le dit explicitement', () => {
     const s = corps(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5));
     expect(s).toMatch(/après le spawn/);
-    expect(s).toMatch(/n'est\s+\*\*pas\*\*\s+ancrée sur la gate/);
+    expect(s).toMatch(/n'est\s+\*\*pas\*\*\s+ancrée sur/);
+    expect(s).toMatch(/\*\*au spawn\*\*/);
   });
 
   it('dit l’écriture AUSSI en cas 0', () => {
@@ -3589,15 +3599,24 @@ describe('MAT63 (SKILL-151) — § Récap nomme la fiche de mesure dans son énu
 // par `sectionEntre` sur les deux ancres littérales des titres qui l'encadrent.
 describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente plus « une à une »', () => {
   const ARBITRAGE_DEBUT = '### Arbitrage — gardé, pas perdu avec la conversation';
-  const ARBITRAGE_FIN = '### Mesure';
-  const arbitrage = () =>
-    corps(sectionEntre(lireOuVide(MATURE_FILE), ARBITRAGE_DEBUT, ARBITRAGE_FIN, MATURE_FILE));
+  // SKILL-173 : l'arbitrage vit dans steps/mature-challenge.md, dont il est la
+  // dernière sous-section aujourd'hui. Borne de fin : le PROCHAIN titre (niveau
+  // ≤ 3) s'il en vient un — jamais « la fin du fichier » seule, qui laisserait un
+  // texte ajouté après l'Arbitrage satisfaire l'assertion.
+  const arbitrage = () => {
+    const raw = stepOuEchec(STEP_CHALLENGE_FILE);
+    const i = raw.indexOf(ARBITRAGE_DEBUT);
+    expect(i, `${STEP_CHALLENGE_FILE} : « ${ARBITRAGE_DEBUT} » introuvable.`).toBeGreaterThan(-1);
+    const apres = raw.slice(i);
+    const finRel = apres.slice(1).search(/\n#{1,3} /);
+    return corps(finRel === -1 ? apres : apres.slice(0, finRel + 1));
+  };
 
   // ⚠️ Mutation-témoin : rétablir « une à une » → rouge.
   it('ne présente plus les objections « une à une »', () => {
     expect(
       /une\s+à\s+une/i.test(arbitrage()),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « une à une » est encore là (D1).`
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « une à une » est encore là (D1).`
     ).toBe(false);
   });
 
@@ -3609,19 +3628,19 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
     const iReste = s.indexOf('Le reste');
     expect(
       iTrancher,
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « À trancher » absent (D4).`
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « À trancher » absent (D4).`
     ).toBeGreaterThan(-1);
     expect(
       iRegarder,
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « À regarder » absent (D4).`
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « À regarder » absent (D4).`
     ).toBeGreaterThan(-1);
     expect(
       iReste,
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « Le reste » absent (D4).`
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « Le reste » absent (D4).`
     ).toBeGreaterThan(-1);
     expect(
       iTrancher < iRegarder && iRegarder < iReste,
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : les trois niveaux ne sont pas dans ` +
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : les trois niveaux ne sont pas dans ` +
         `l'ordre « À trancher », « À regarder », « Le reste » (D5).`
     ).toBe(true);
   });
@@ -3631,7 +3650,7 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
     const flat = platir(arbitrage());
     expect(
       /À trancher.{0,200}choix produit/i.test(flat),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « À trancher » n'est plus associé à ` +
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « À trancher » n'est plus associé à ` +
         `« choix produit » (D4).`
     ).toBe(true);
   });
@@ -3641,7 +3660,7 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
     const flat = platir(arbitrage());
     expect(
       /doute.{0,80}plus haut.{0,20}l'emporte/i.test(flat),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : la règle « dans le doute, le niveau ` +
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : la règle « dans le doute, le niveau ` +
         `le plus haut l'emporte » a disparu (D4).`
     ).toBe(true);
   });
@@ -3650,7 +3669,7 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
   it('se clôt par une ligne « Donc : … » qui nomme la réponse attendue (D5)', () => {
     expect(
       /\*\*«?\s*Donc\s*:/i.test(arbitrage()),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : la ligne de clôture « Donc : … » a ` +
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : la ligne de clôture « Donc : … » a ` +
         `disparu (D5).`
     ).toBe(true);
   });
@@ -3660,11 +3679,11 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
     const s = arbitrage();
     expect(
       /aucune question/i.test(s),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « aucune question » a disparu (D2).`
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « aucune question » a disparu (D2).`
     ).toBe(true);
     expect(
       /même tour/i.test(s),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « même tour » a disparu (D2).`
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « même tour » a disparu (D2).`
     ).toBe(true);
   });
 
@@ -3673,7 +3692,7 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
     const flat = platir(arbitrage());
     expect(
       /aucun défaut/i.test(flat),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : « aucun défaut » a disparu — « À ` +
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : « aucun défaut » a disparu — « À ` +
         `trancher » ne doit reposer que sur ce seul item tant qu'il n'a pas de ` +
         `réponse (D6).`
     ).toBe(true);
@@ -3685,8 +3704,589 @@ describe('MAT64 (SKILL-161) — le rendu d’arbitrage classe, il ne présente p
     expect(
       /qui l'a décidée.{0,120}(tranch[ée]e par l'utilisateur|préco non contest[ée]e)/i.test(flat) ||
         /(tranch[ée]e par l'utilisateur).{0,40}(préco non contest[ée]e)/i.test(flat),
-      `${MATURE_FILE} § ${ARBITRAGE_DEBUT} : la trace de qui a décidé chaque ` +
+      `${STEP_CHALLENGE_FILE} § ${ARBITRAGE_DEBUT} : la trace de qui a décidé chaque ` +
         `issue (tranchée par l'utilisateur, ou préco non contestée) a disparu (D7).`
     ).toBe(true);
+  });
+});
+
+describe('M1 (SKILL-171) — la table des champs « pièges » de l’Étape 1 range `steps`', () => {
+  // Mutation-témoin : retirer la ligne `steps` de la table → rouge.
+  it(`${MATURE_FILE} § Étape 1 : une ligne dont la première cellule est \`steps\``, () => {
+    const raw = lireOuVide(MATURE_FILE);
+    const i = raw.indexOf('sont des **pièges**');
+    expect(i, `${MATURE_FILE} : l'intitulé de la table des pièges a disparu.`).toBeGreaterThan(-1);
+    expect(/^\| `steps` \|/m.test(raw.slice(i, i + 3000))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MS1 à MS8 (SKILL-173) — les fichiers d'étape de /mature : trois sous-sections
+// (spawn/template/arbitrage, inventaire, ouverture) ont quitté `commands/mature.md`
+// pour `steps/mature-*.md`. Le tronc n'en garde qu'un POINTEUR sous un titre `###`.
+//
+// Texte comparé APLATI (retours à la ligne et blancs réduits à une espace, `**`
+// retirés) — au modèle d'`etape5Plat()`, qu'une coupure d'enroulement ne doit pas
+// faire rougir à tort.
+// ---------------------------------------------------------------------------
+describe('MS (SKILL-173) — les fichiers d’étape de /mature', () => {
+  const platSansGras = (s) => platir(s).replace(/\*\*/g, '');
+
+  // Une table unique, trois entrées : D1 de specs/skill-173.md.
+  const FICHIERS_ETAPE = [
+    {
+      fichier: STEP_CHALLENGE_FILE,
+      titreRe: /^### Spawn, template figé du prompt challenger et arbitrage/,
+      conditionRes: [/cas\s*[123]|1, 2 ou 3/],
+      ancreCorps: 'Tu es un challenger VIERGE',
+    },
+    {
+      fichier: STEP_INVENTAIRE_FILE,
+      titreRe: /^### Profondeur ≥ 2 — une section `## Inventaire`/,
+      conditionRes: [/<PROFONDEUR>`?\s*vaut\s*`?2\+/],
+      ancreCorps: "armer sur le calcul, relâcher par l'écrit",
+    },
+    {
+      fichier: STEP_OUVERTURE_FILE,
+      titreRe: /^### Régime \(d\) et ticket traitant/,
+      conditionRes: [/régime \(d\)/, /ticket traitant/],
+      ancreCorps: 're-constater puis rejouer',
+    },
+  ];
+
+  // Le pointeur = la section sous son titre `###` du tronc : de ce titre au
+  // prochain titre (`#` à `###`), les lignes `---` de séparation exclues.
+  function pointeurDe(titreRe) {
+    const lignes = lireOuVide(MATURE_FILE).split('\n');
+    const debut = lignes.findIndex((l) => titreRe.test(l));
+    expect(
+      debut,
+      `${MATURE_FILE} : aucun titre \`###\` ne matche ${titreRe} — le pointeur n'a plus de ` +
+        `titre propre, donc plus de section délimitable (D2).`
+    ).toBeGreaterThan(-1);
+    let fin = lignes.length;
+    for (let i = debut + 1; i < lignes.length; i++) {
+      if (/^#{1,3}\s/.test(lignes[i])) {
+        fin = i;
+        break;
+      }
+    }
+    return lignes.slice(debut + 1, fin).filter((l) => l.trim() !== '' && l.trim() !== '---');
+  }
+
+  // ⚠️ Mutation-témoin : supprimer un des trois fichiers, le vider, ou lui ôter
+  // son titre `##` → rouge.
+  for (const { fichier } of FICHIERS_ETAPE) {
+    it(`MS1 — ${fichier} existe, n’est pas vide, et s’ouvre sur un titre \`##\``, () => {
+      const raw = stepOuEchec(fichier);
+      expect(raw.trim().length, `${fichier} est vide.`).toBeGreaterThan(0);
+      const premiere = raw.split('\n').find((l) => l.trim() !== '');
+      expect(
+        /^## \S/.test(premiere ?? ''),
+        `${fichier} ne s'ouvre pas sur un titre \`##\` (première ligne non vide : ` +
+          `${JSON.stringify(premiere)}) — D1 le prescrit, au modèle des steps/*.md existants.`
+      ).toBe(true);
+    });
+  }
+
+  // ⚠️ Mutations-témoins : retirer le pointeur de l'inventaire → rouge ; inverser la
+  // condition du pointeur de challenge en « cas 0 » → rouge.
+  for (const { fichier, titreRe, conditionRes } of FICHIERS_ETAPE) {
+    it(`MS2 — le pointeur de ${fichier} nomme le fichier et énonce sa condition`, () => {
+      const p = platSansGras(pointeurDe(titreRe).join('\n'));
+      expect(p, `${MATURE_FILE} : le pointeur de ${fichier} ne nomme pas son chemin.`).toContain(
+        fichier
+      );
+      for (const re of conditionRes) {
+        expect(
+          re.test(p),
+          `${MATURE_FILE} : le pointeur de ${fichier} n'énonce pas sa condition de ` +
+            `lecture (${re}). Sans elle, l'orchestrateur lit à tout hasard, ou jamais.`
+        ).toBe(true);
+      }
+    });
+  }
+
+  // ⚠️ Mutation-témoin : remettre le template dans le tronc → rouge.
+  for (const { fichier, ancreCorps } of FICHIERS_ETAPE) {
+    it(`MS3 — l’ancre « ${ancreCorps} » est absente du tronc et présente dans ${fichier}`, () => {
+      expect(
+        platSansGras(lireOuVide(MATURE_FILE)).includes(ancreCorps),
+        `${MATURE_FILE} porte encore l'ancre « ${ancreCorps} » : le corps déplacé est ` +
+          `revenu dans le tronc (ou n'en est jamais parti).`
+      ).toBe(false);
+      expect(
+        platSansGras(stepOuEchec(fichier)).includes(ancreCorps),
+        `${fichier} ne porte pas l'ancre « ${ancreCorps} » : le corps déplacé n'a pas ` +
+          `atterri ici.`
+      ).toBe(true);
+    });
+  }
+
+  // ⚠️ Mutations-témoins : écrire `$HOME/.claude/steps/mature-challenge.md` dans le
+  // pointeur → rouge ; retirer « ARRÊTE-TOI » → rouge.
+  for (const { fichier, titreRe } of FICHIERS_ETAPE) {
+    it(`MS4 — le pointeur de ${fichier} : ARRÊTE-TOI, homedir(), aucun chemin littéral, ≤ 20 lignes`, () => {
+      const lignes = pointeurDe(titreRe);
+      const p = lignes.join('\n');
+      expect(p, `${MATURE_FILE} : le pointeur de ${fichier} ne dit pas quoi faire si la ` +
+        `lecture échoue.`).toContain('ARRÊTE-TOI');
+      expect(p, `${MATURE_FILE} : le pointeur de ${fichier} ne résout pas le chemin par ` +
+        `homedir().`).toContain('homedir()');
+      const litteraux = p.match(/(?:\$HOME|~)\/[^\s'"`]*steps\//g) ?? [];
+      expect(
+        litteraux,
+        `${MATURE_FILE} : le pointeur de ${fichier} écrit un chemin littéral vers steps/ ` +
+          `(${JSON.stringify(litteraux)}) — \`Read\` n'expanse ni $HOME ni ~.`
+      ).toEqual([]);
+      expect(
+        lignes.length,
+        `${MATURE_FILE} : le pointeur de ${fichier} fait ${lignes.length} lignes non ` +
+          `vides — ce qui dépasse 20 appartient au fichier d'étape, pas au tronc.`
+      ).toBeLessThanOrEqual(20);
+    });
+  }
+
+  // ⚠️ Mutation-témoin : remettre « (SKILL-99) » dans le titre des conventions → rouge.
+  it('MS5 — D4 : l’historique caduc est sorti, les deux conventions restent dans l’Étape 5', () => {
+    const tronc = platSansGras(lireOuVide(MATURE_FILE));
+    for (const mort of ['désormais caduc', '(SKILL-99)', "Repris d'un skill d'orchestration", 'SKILL-57']) {
+      expect(
+        tronc.includes(mort),
+        `${MATURE_FILE} porte encore « ${mort} » — D4 sort cet historique du tronc.`
+      ).toBe(false);
+    }
+    // Corps de la section, TITRE EXCLU : le titre ne doit pas valoir, à lui seul, preuve.
+    const etape5 = platSansGras(corps(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5)));
+    expect(etape5, `${MATURE_FILE} § ${ETAPE_5} : la convention « spec livrée » a disparu.`)
+      .toContain('Spec livrée = compte rendu daté');
+    expect(etape5, `${MATURE_FILE} § ${ETAPE_5} : la convention « fichier de test neuf » a ` +
+      `disparu.`).toContain('Fichier de test neuf');
+    expect(
+      etape5,
+      `${MATURE_FILE} § ${ETAPE_5} : la phrase de remplacement de D4 (« leur domicile est ici ») ` +
+        `a disparu — le paragraphe « Rien de LA MÉTHODE » perd son objet.`
+    ).toContain('leur domicile est ici');
+  });
+
+  // ⚠️ Mutation-témoin : retirer le renvoi au Récap de l'un des deux fichiers → rouge.
+  for (const fichier of [STEP_CHALLENGE_FILE, STEP_INVENTAIRE_FILE]) {
+    it(`MS6 — ${fichier} : « Cette écriture est une mutation » renvoie au Récap avant effets de bord`, () => {
+      expect(
+        /Cette écriture est une mutation.{0,400}Récap avant effets de bord/i.test(
+          platSansGras(stepOuEchec(fichier))
+        ),
+        `${fichier} : la phrase « Cette écriture est une mutation » ne renvoie plus au ` +
+          `« Récap avant effets de bord » — ce que MAT15 gardait dans le tronc.`
+      ).toBe(true);
+    });
+  }
+
+  // ⚠️ Mutation-témoin : retirer la ligne `Étapes lues` du bandeau → rouge.
+  it('MS7 — D5 : le bandeau porte une ligne `Étapes lues :`, et la prose qui la règle dit `non lu`', () => {
+    const recap = sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord');
+    const blocs = [...recap.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]);
+    expect(blocs.length, `${MATURE_FILE} § Récap : aucun bloc de code.`).toBeGreaterThan(0);
+    expect(
+      /^\s*Étapes lues\s*:/m.test(blocs[0]),
+      `${MATURE_FILE} § Récap : le bandeau (premier bloc) ne porte pas de ligne ` +
+        `\`Étapes lues :\` (D5).`
+    ).toBe(true);
+    const prose = platSansGras(recap.replace(/```[^\n]*\n[\s\S]*?```/g, ''));
+    expect(
+      prose.includes('non lu'),
+      `${MATURE_FILE} § Récap : la prose qui règle la ligne \`Étapes lues\` ne dit pas ` +
+        `qu'un fichier dont la condition tient et qui n'a pas été lu y figure marqué ` +
+        `\`non lu\` (D5).`
+    ).toBe(true);
+  });
+
+  // ⚠️ Mutation-témoin : remettre la définition de `<CHEMINS_SPECS>` dans le § Substitutions
+  // du tronc, ou retirer le paragraphe « Substitutions » d'un fichier d'étape → rouge.
+  it('MS8 — D6 : `<CHEMINS_SPECS>` a déménagé, et chaque fichier d’étape porte un paragraphe « Substitutions »', () => {
+    const lignes = lireOuVide(MATURE_FILE).split('\n');
+    const debut = lignes.findIndex((l) => l.startsWith('**Substitutions**'));
+    const fin = lignes.findIndex((l) => l.startsWith('## Pré-requis'));
+    expect(debut, `${MATURE_FILE} : le paragraphe \`**Substitutions**\` est introuvable.`)
+      .toBeGreaterThan(-1);
+    expect(fin).toBeGreaterThan(debut);
+    expect(
+      lignes.slice(debut, fin).join('\n').includes('`<CHEMINS_SPECS>`'),
+      `${MATURE_FILE} § Substitutions définit encore \`<CHEMINS_SPECS>\` : D6 le fait ` +
+        `déménager vers ${STEP_CHALLENGE_FILE}, son seul domicile.`
+    ).toBe(false);
+    for (const { fichier } of FICHIERS_ETAPE) {
+      const paragraphes = stepOuEchec(fichier).split(/\r?\n\r?\n/);
+      expect(
+        paragraphes.some((p) => /substitutions/i.test(p) && /`<[^`>]+>`/.test(p)),
+        `${fichier} ne porte aucun paragraphe « Substitutions » qui déclare ses trous ` +
+          `(F3 de commands-shape-coherence les exige dans les deux sens).`
+      ).toBe(true);
+    }
+    expect(
+      stepOuEchec(STEP_CHALLENGE_FILE).split(/\r?\n\r?\n/).some(
+        (p) => /substitutions/i.test(p) && p.includes('`<CHEMINS_SPECS>`')
+      ),
+      `${STEP_CHALLENGE_FILE} ne définit pas \`<CHEMINS_SPECS>\` : il en est le domicile (D6).`
+    ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MAT65 (SKILL-179, § Tests 8 à 12) — § Étape 1 lit le champ `freshness` de
+// `preflight resolve` (D1) et en tire QUATRE régimes (D2) ; § Récap nomme la
+// remise à jour comme l'unique exception à la barrière (D3).
+// ---------------------------------------------------------------------------
+describe('MAT65 (SKILL-179, § Tests 8 à 12) — fraîcheur de la cible : constat, quatre régimes, exception nommée', () => {
+  const TITRE_FRAICHEUR = '### Fraîcheur de la cible';
+
+  // La sous-section `### Fraîcheur de la cible …` de § Étape 1, jusqu'au
+  // prochain titre `###`/`##`. Découpe par ancre littérale, sans regex dynamique.
+  function fraicheur() {
+    const l = etape1().split('\n');
+    const debut = l.findIndex((x) => x.startsWith(TITRE_FRAICHEUR));
+    expect(
+      debut,
+      `${MATURE_FILE} § ${ETAPE_1} : aucune sous-section \`${TITRE_FRAICHEUR} …\` — ` +
+        `D2 de specs/skill-179.md la prescrit.`
+    ).toBeGreaterThan(-1);
+    let fin = l.length;
+    for (let i = debut + 1; i < l.length; i++) {
+      if (/^#{2,3}\s/.test(l[i])) {
+        fin = i;
+        break;
+      }
+    }
+    return l.slice(debut, fin).join('\n');
+  }
+
+  // Les quatre régimes : les puces numérotées `1.`…`4.` de la sous-section, chacune
+  // avec ses lignes de continuation (indentées), jusqu'à la puce suivante.
+  function regimes() {
+    const l = fraicheur().split('\n');
+    const idx = l.map((x, i) => (/^\d+\.\s/.test(x) ? i : -1)).filter((i) => i >= 0);
+    return idx.map((d, k) => platir(l.slice(d, idx[k + 1] ?? l.length).join('\n')));
+  }
+
+  // MAT-F1. Mutation-témoin : déplacer la sous-section APRÈS le bloc de la sonde,
+  // ou après `list` → rouge.
+  it('MAT-F1 — § Étape 1 lit `freshness` AVANT la sonde, avant `list`, et avant l’Étape 2', () => {
+    const raw = lireOuVide(MATURE_FILE);
+    const iFresh = raw.indexOf(TITRE_FRAICHEUR);
+    const iMono = raw.indexOf('**Un lot est mono-dépôt.**');
+    const iSonde = raw.indexOf('node "$SONDE"');
+    const iList = raw.indexOf('backlog.mjs" list');
+    const iEtape2 = raw.indexOf('## Étape 2 — Escalades d');
+    for (const [nom, i] of [
+      ['la sous-section de fraîcheur', iFresh],
+      ['la phrase « Un lot est mono-dépôt »', iMono],
+      ['l’appel `node "$SONDE"`', iSonde],
+      ['l’appel `backlog.mjs list`', iList],
+      ['le titre de l’Étape 2', iEtape2],
+    ]) {
+      expect(i, `${MATURE_FILE} : ${nom} est introuvable — l'ancre de MAT-F1 est morte.`)
+        .toBeGreaterThan(-1);
+    }
+    expect(iFresh, 'la fraîcheur se lit APRÈS la résolution mono-dépôt').toBeGreaterThan(iMono);
+    expect(iFresh, 'la fraîcheur se lit AVANT la sonde').toBeLessThan(iSonde);
+    expect(iFresh, 'la fraîcheur se lit AVANT `list`').toBeLessThan(iList);
+    expect(iFresh, 'la fraîcheur se lit AVANT l’Étape 2').toBeLessThan(iEtape2);
+    expect(
+      fraicheur().includes('freshness') && fraicheur().includes('behindMain'),
+      `${MATURE_FILE} § ${ETAPE_1} : la sous-section ne nomme pas le champ \`freshness\` ` +
+        `et son sous-champ \`behindMain\`.`
+    ).toBe(true);
+  });
+
+  // MAT-F2. Mutation-témoin : retirer le prédicat d'un régime (l'égalité
+  // RACINE_CIBLE / RACINE_SESSION, le constat `git status --porcelain`, l'outil
+  // `Skill`, « une seule fois », le renvoi au régime 3) → rouge.
+  it('MAT-F2 — les quatre régimes de D2 sont écrits, chacun avec son prédicat', () => {
+    const r = regimes();
+    expect(
+      r.length,
+      `${MATURE_FILE} § ${ETAPE_1} (fraîcheur) : ${r.length} régime(s) numérotés, QUATRE ` +
+        `attendus — « et seulement quatre » (D2).`
+    ).toBe(4);
+    const [r1, r2, r3, r4] = r;
+    expect(/behindMain` vaut `0`/.test(r1) && /nominal/.test(r1), 'régime 1 : `behindMain` vaut `0` → nominal').toBe(true);
+    expect(r1.includes('`main`'), 'régime 1 : nomme `branch` = `main` comme cas du nominal').toBe(true);
+
+    expect(/behindMain` > 0/.test(r2), 'régime 2 : prédicat `behindMain` > 0').toBe(true);
+    expect(
+      /`<RACINE_CIBLE>` égale `<RACINE_SESSION>`/.test(r2),
+      'régime 2 : l’égalité `<RACINE_CIBLE>` égale `<RACINE_SESSION>`'
+    ).toBe(true);
+    expect(
+      r2.includes('git -C "<RACINE_SESSION>" status --porcelain'),
+      'régime 2 : constat d’arbre propre par `git status --porcelain`'
+    ).toBe(true);
+    expect(/non suivis/.test(r2), 'régime 2 : les fichiers non suivis comptent').toBe(true);
+    expect(
+      r2.includes('/sync') && /outil `Skill`/.test(r2),
+      'régime 2 : `/sync` est invoqué par l’outil `Skill`'
+    ).toBe(true);
+    expect(/une seule fois/.test(r2), 'régime 2 : `/sync` UNE SEULE fois').toBe(true);
+    expect(
+      /rejou\w+ `resolve`/.test(r2) && /chaque id du lot/.test(r2),
+      'régime 2 : `resolve` rejoué pour chaque id du lot'
+    ).toBe(true);
+    expect(
+      /behindMain` encore > 0/.test(r2) && /régime 3/.test(r2),
+      'régime 2 : retard persistant → régime 3'
+    ).toBe(true);
+    expect(
+      /\/sync` s'est arrêté/.test(r2) && /conflit/.test(r2) && /`pull`/.test(r2) && /réseau/.test(r2),
+      'régime 2 : `/sync` arrêté (conflit, `pull` refusé, réseau absent) → régime 3'
+    ).toBe(true);
+
+    expect(
+      /arbre sale/.test(r3) && /distincte de `<RACINE_SESSION>`/.test(r3),
+      'régime 3 : arbre sale OU racine cible distincte de la session'
+    ).toBe(true);
+    expect(
+      /anomalie/.test(r3) && /avant toute mutation/.test(r3),
+      'régime 3 : anomalie, avant toute mutation du lot'
+    ).toBe(true);
+    expect(
+      r3.includes('git -C "<RACINE_CIBLE>" rebase main') && /`\/sync`/.test(r3),
+      'régime 3 : nomme la commande qui remet à jour (`/sync` ou `git -C … rebase main`)'
+    ).toBe(true);
+    expect(
+      /nombre de commits de retard/.test(r3) && /motif/.test(r3),
+      'régime 3 : nomme le retard et le motif'
+    ).toBe(true);
+
+    expect(/behindMain` vaut `null`/.test(r4), 'régime 4 : `behindMain` vaut `null`').toBe(true);
+    expect(
+      r4.includes('fraîcheur non constatée (<motif>)'),
+      'régime 4 : la ligne `Repo` dit « fraîcheur non constatée (<motif>) »'
+    ).toBe(true);
+  });
+
+  // MAT-F3. Mutation-témoin : écrire « demande à l'utilisateur » dans le régime 2 → rouge.
+  it('MAT-F3 — le régime 2 ne pose aucune question', () => {
+    const r2 = regimes()[1] ?? '';
+    expect(/Aucune question/.test(r2), 'régime 2 : doit dire « Aucune question »').toBe(true);
+    expect(
+      /Procéder|demande (à|confirmation)|\(oui \/ non\)|confirmation/i.test(r2),
+      'régime 2 : porte une demande — la remise à jour est un geste déterminé, rien n’est à arbitrer'
+    ).toBe(false);
+  });
+
+  // MAT-F4. Garde de D5 : la table des champs ignorés garde `specOnMain` et
+  // `statusGate`, et `freshness` n'y entre PAS (champ distinct). Les tests
+  // existants MAT37 / M1 restent verts, NON modifiés.
+  // Mutation-témoin : verser `freshness` dans la table des pièges → rouge.
+  it('MAT-F4 — `freshness` n’est pas un piège : la table des champs ignorés garde ses lignes, sans lui', () => {
+    const raw = lireOuVide(MATURE_FILE);
+    const i = raw.indexOf('sont des **pièges**');
+    expect(i, `${MATURE_FILE} : l'intitulé de la table des pièges a disparu.`).toBeGreaterThan(-1);
+    const fin = raw.indexOf('\n\n###', i);
+    const table = raw.slice(i, fin === -1 ? raw.length : fin);
+    expect(/^\| `guards\.specOnMain` \|/m.test(table), 'la table garde la ligne `guards.specOnMain`').toBe(true);
+    expect(/^\| `guards\.statusGate` \|/m.test(table), 'la table garde la ligne `guards.statusGate`').toBe(true);
+    expect(
+      /^\| `freshness` \|/m.test(table),
+      'la table des pièges porte `freshness` : D5 en fait un champ DISTINCT, lu, jamais ignoré'
+    ).toBe(false);
+  });
+
+  // MAT-F5. Mutation-témoin : retirer l'exception, ou la ranger comme septième
+  // mutation de la liste → rouge.
+  it('MAT-F5 — § Récap nomme la remise à jour comme SEULE exception à la barrière, avec `pull` et rebase', () => {
+    const brut = corps(sectionOuEchec(lireOuVide(MATURE_FILE), RECAP));
+    const s = platir(brut);
+    const i = s.search(/seule exception/i);
+    expect(
+      i,
+      `${MATURE_FILE} § ${RECAP} : aucune « seule exception » à la barrière n'est nommée (D3).`
+    ).toBeGreaterThan(-1);
+    const exception = s.slice(i, i + 1200);
+    expect(/rien ne mute avant le bandeau/i.test(s),'la barrière est citée : « rien ne mute avant le bandeau »').toBe(true);
+    expect(/`\/sync`/.test(exception), 'l’exception nomme `/sync`').toBe(true);
+    expect(/rebase/.test(exception), 'l’exception dit que `/sync` rebase le worktree de session').toBe(true);
+    expect(/`pull origin main`/.test(exception), 'l’exception dit le `pull origin main` du checkout principal').toBe(true);
+    expect(/réseau/.test(exception), 'l’exception nomme le réseau').toBe(true);
+    expect(/aucun fichier du lot/.test(exception), 'l’exception dit qu’elle ne touche aucun fichier du lot').toBe(true);
+    const phraseIntro = brut
+      .split('\n')
+      .find((l) => /mutations?\*{0,2} que la suite produira/i.test(l));
+    expect(/six/i.test(phraseIntro ?? ''), 'la liste des mutations du lot reste à SIX').toBe(true);
+    expect(
+      brut.split('\n').filter((l) => /^\d+\.\s/.test(l)).length,
+      'la liste numérotée ne gagne pas de septième item'
+    ).toBe(6);
+  });
+
+  // MAT-F6 (reprise de revue, finding 1). Un conflit de `/sync` laisse le worktree
+  // de session EN REBASE EN COURS (fichiers `UU`) : ni `/sync` (arbre non propre)
+  // ni `git rebase main` (« already a rebase-merge directory ») ne s'y appliquent.
+  // Le régime 3 doit nommer cet état et le vrai geste ; et « aucun fichier du lot »
+  // ne peut pas être absolu quand un conflit y laisse des marqueurs.
+  // Mutation-témoin : retirer le cas « rebase en cours » du régime 3 → rouge.
+  it('MAT-F6 — le régime 3 nomme le worktree resté en rebase en cours après un conflit, et son geste', () => {
+    const r3 = regimes()[2] ?? '';
+    expect(/rebase en cours/.test(r3), 'régime 3 : nomme l’état « rebase en cours »').toBe(true);
+    expect(
+      /git rebase --continue/.test(r3) && /git rebase --abort/.test(r3),
+      'régime 3 : nomme le geste réel (`git rebase --continue` / `git rebase --abort`)'
+    ).toBe(true);
+    expect(
+      /already a rebase-merge directory/.test(r3),
+      'régime 3 : dit que `git rebase main` échoue dans cet état (« already a rebase-merge directory »)'
+    ).toBe(true);
+    const s = platir(corps(sectionOuEchec(lireOuVide(MATURE_FILE), RECAP)));
+    const i = s.search(/seule exception/i);
+    expect(i).toBeGreaterThan(-1);
+    const exception = s.slice(i, i + 1600);
+    expect(
+      /aucun fichier du lot/.test(exception) && /marqueurs/.test(exception) && /régime 3/.test(exception),
+      'l’exception D3 ne dit pas « aucun fichier du lot » en absolu : un conflit y laisse des marqueurs (régime 3)'
+    ).toBe(true);
+  });
+
+  // MAT-F7 (finding 2). `freshness` ne distingue pas « git muet » de « aucune
+  // branche main locale » : le motif du régime 4 est donc une formule FIXE qui dit
+  // les deux, que l'orchestrateur recopie sans deviner ni relancer git.
+  // Mutation-témoin : retirer l'une des deux causes de la formule → rouge.
+  it('MAT-F7 — le motif du régime 4 est une formule fixe qui couvre les deux causes sans les départager', () => {
+    const r4 = regimes()[3] ?? '';
+    expect(
+      /git n'a pas rendu de distance à `main`/.test(r4),
+      'régime 4 : la formule fixe du motif manque'
+    ).toBe(true);
+    expect(
+      /git muet/.test(r4) && /aucune branche `main` locale/.test(r4),
+      'régime 4 : la formule couvre « git muet » ET « aucune branche `main` locale »'
+    ).toBe(true);
+    expect(
+      /ne distingue pas/.test(r4) && /ne relance pas git/.test(r4),
+      'régime 4 : dit que `freshness` ne distingue pas les causes et que l’orchestrateur ne relance pas git'
+    ).toBe(true);
+  });
+
+  // MAT-F8 (finding 3). La barrière est énoncée à trois endroits ; l'exception D3
+  // doit être portée par les deux autres énoncés absolus (§ Arguments, ouverture du
+  // § Récap), sinon le skill se contredit.
+  // Mutation-témoin : retirer la mention d'exception de l'un des deux → rouge.
+  it('MAT-F8 — les énoncés absolus de la barrière (§ Arguments, ouverture du § Récap) portent l’exception D3', () => {
+    const args = platir(sectionOuEchec(lireOuVide(MATURE_FILE), 'Arguments'));
+    const iArgs = args.search(/ne mute rien avant le \*{0,2}rendu du bandeau/);
+    expect(iArgs, '§ Arguments : l’énoncé « ne mute rien avant le rendu du bandeau » a disparu').toBeGreaterThan(-1);
+    expect(
+      /remise à jour du régime 2/.test(args.slice(iArgs, iArgs + 400)),
+      '§ Arguments : l’énoncé absolu ne porte pas l’exception de la remise à jour du régime 2'
+    ).toBe(true);
+    const recap = platir(sectionOuEchec(lireOuVide(MATURE_FILE), RECAP));
+    const iRecap = recap.search(/avant la première mutation, quelle qu'elle soit/);
+    expect(iRecap, '§ Récap : l’énoncé « avant la première mutation, quelle qu’elle soit » a disparu').toBeGreaterThan(-1);
+    expect(
+      /remise à jour du régime 2/.test(recap.slice(iRecap, iRecap + 500)),
+      '§ Récap (ouverture) : l’énoncé absolu ne porte pas l’exception de la remise à jour du régime 2'
+    ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MAT66 (SKILL-237, specs/skill-237.md, § Tests 1 à 8) — les avertissements que le
+// durcissement du CLI (BLG-18, BLG-19, BLG-20) a rendus caducs sont retirés de
+// /mature et de /backlog, et les branchements passent sur le code de sortie.
+//
+// Chaque section est lue SANS sa ligne de titre (règle de
+// `assertion-fenetre-coherence.test.js`) : le titre ne satisfait aucune locution.
+// ---------------------------------------------------------------------------
+// `corps()` (défini plus haut, retrait de la ligne de titre) est le seul nom que le
+// détecteur de `assertion-fenetre-coherence.test.js` reconnaît comme tel.
+describe('MAT66 (SKILL-237) — le CLI durci dispense /mature de ses avertissements', () => {
+  const corpsDe = (titre) => corps(sectionOuEchec(lireOuVide(MATURE_FILE), titre));
+
+  // 1. Mutations-témoins : rétablir « toujours en exit 0 » → rouge ; retirer la
+  // puce « code non nul » → rouge.
+  it('§ Étape 2 branche sur le code de sortie, puis sur la sortie', () => {
+    const s = corpsDe("Étape 2 — Escalades d'abord");
+    const plat = platir(s);
+    expect(plat.includes('toujours en exit 0'), 'Étape 2 : « toujours en exit 0 » est faux depuis BLG-18').toBe(false);
+    expect(plat.includes("malgré l'exit 0"), "Étape 2 : « malgré l'exit 0 » est faux depuis BLG-18").toBe(false);
+    const puce = s.split('\n').some((l) => l.startsWith('- ') && l.includes('non nul') && l.includes('**stopper**'));
+    expect(puce, 'Étape 2 : aucune puce unique ne porte `non nul` ET `**stopper**`').toBe(true);
+    expect(s.includes('aucune escalade ouverte.'), 'Étape 2 : « aucune escalade ouverte. » a disparu').toBe(true);
+  });
+
+  // 2. Mutations-témoins : rétablir « sans rien valider » → rouge ; déplacer la
+  // prose `--by-repo` après la seconde commande → rouge.
+  it('§ Étape 4 ne dit plus que `--by` n’est pas validé, et nomme `--by-repo` entre les deux commandes', () => {
+    const s = corpsDe('Étape 4 — Gate de fermeture');
+    const plat = platir(s);
+    expect(plat.includes('sans rien valider'), 'Étape 4 : « sans rien valider » est faux depuis BLG-19').toBe(false);
+    expect(plat.includes('sans validation'), 'Étape 4 : « sans validation » est faux depuis BLG-19').toBe(false);
+    const re = /backlog\.mjs"?\s+escalations close/g;
+    const m1 = re.exec(s);
+    const m2 = re.exec(s);
+    expect(m1 && m2, 'Étape 4 : deux commandes `escalations close` attendues').toBeTruthy();
+    const fin1 = s.indexOf('```', m1.index) + 3;
+    const debut2 = s.lastIndexOf('```bash', m2.index);
+    expect(fin1 > 2 && debut2 > fin1, 'Étape 4 : blocs de commande introuvables').toBe(true);
+    expect(
+      s.slice(fin1, debut2).includes('--by-repo "<DEPOT_TRAITANT>"'),
+      'Étape 4 : la prose entre les deux commandes ne prescrit pas `--by-repo "<DEPOT_TRAITANT>"`'
+    ).toBe(true);
+  });
+
+  // 3. Mutation-témoin : ajouter une troisième commande avec `--by-repo` → rouge
+  // (assertion existante de MAT50, « la PREMIÈRE … la SECONDE porte `--on-site` »).
+
+  // 4. Mutations-témoins : retirer la déclaration → rouge ; rétablir la phrase → rouge.
+  it('§ Substitutions déclare `<DEPOT_TRAITANT>` et ne dit plus « n’en rejette aucun »', () => {
+    const raw = lireOuVide(MATURE_FILE);
+    const fin = raw.indexOf('\n## Pré-requis');
+    expect(fin, 'Pré-requis introuvable').toBeGreaterThan(-1);
+    const sub = platir(corps(raw.slice(0, fin)));
+    expect(sub.includes('<DEPOT_TRAITANT>'), '§ Substitutions ne déclare pas <DEPOT_TRAITANT>').toBe(true);
+    expect(sub.includes("n'en rejette aucun"), '§ Substitutions : « n\'en rejette aucun » est faux depuis BLG-19').toBe(false);
+  });
+
+  // 5. Mutations-témoins : rétablir la phrase → rouge ; retirer `anomalie` de la
+  // conduite → rouge.
+  it('§ Étape 5 ne dit plus « rien en aval » ; § Étape 6 traite le refus de placeholder en anomalie', () => {
+    expect(
+      platir(corpsDe('Étape 5 — Maturer')).includes('rien en aval ne le'),
+      'Étape 5 : « rien en aval ne le rattrape » est faux depuis BLG-20'
+    ).toBe(false);
+    const para = corpsDe('Étape 6 — Poser le triplet')
+      .split(/\n\s*\n/)
+      .some((p) => p.includes('placeholder') && p.includes('anomalie') && p.includes('/mature'));
+    expect(para, 'Étape 6 : aucun paragraphe ne porte `placeholder`, `anomalie` et `/mature`').toBe(true);
+  });
+
+  // 6. Mutation-témoin : chercher une ancre absente → rouge.
+  it(`${BUNDLE_FILE} porte les ancres de vie du durcissement (by-repo, placeholder, dossier courant)`, () => {
+    const b = bundle();
+    for (const ancre of ['by-repo', 'encore au placeholder','dossier courant']) {
+      expect(b.includes(ancre), `${BUNDLE_FILE} ne porte plus « ${ancre} » — MAT66 est morte`).toBe(true);
+    }
+  });
+
+  // 7. Mutation-témoin : rétablir le motif « … malgré l'exit 0 » → rouge.
+  it('le registre des points d’arrêt ne motive plus l’Étape 2 par `exit 0`', () => {
+    const reg = JSON.parse(lireOuVide('tools/sdd/points-d-arret.json'));
+    const entree = reg.points.find(
+      (e) => e.fichier === MATURE_FILE && e.section.includes('Étape 2 — Escalades d\'abord')
+    );
+    expect(entree, "registre : l'entrée § Étape 2 de commands/mature.md a disparu").toBeDefined();
+    expect(entree.motif.includes('exit 0'), 'registre : le motif de § Étape 2 cite encore `exit 0`').toBe(false);
+  });
+
+  // 8. Mutation-témoin : retirer la conduite → rouge.
+  it('commands/backlog.md nomme le code 1 d’`escalations` et la conduite sur le refus de placeholder', () => {
+    const raw = platir(lireOuVide(BACKLOG_FILE));
+    expect(
+      /escalations[^.]{0,200}code 1|code 1[^.]{0,200}escalations/.test(raw),
+      'backlog.md : le code 1 d’`escalations` hors projet n’est pas nommé'
+    ).toBe(true);
+    const para = lireOuVide(BACKLOG_FILE)
+      .split(/\n\s*\n|\n(?=- )/)
+      .some((p) => p.includes('placeholder') && p.includes('mature') && p.includes('/mature'));
+    expect(para, 'backlog.md : aucune conduite sur le refus de placeholder de `mature`').toBe(true);
   });
 });

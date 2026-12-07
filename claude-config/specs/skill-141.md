@@ -279,6 +279,10 @@ portée : le geste serait alors une décision de portée, pas un geste conventio
 > la nouvelle clé. Reste vivant : l'égalité d'ensembles, le mot de dénombrement
 > dérivé, et les autres cas.
 
+> ⚠️ **Supersédé par SKILL-236** : la gate disparaît avec `(i)`, son dernier
+> signal — plus d'égalité d'ensembles, de mot de dénombrement, de puce « oui »
+> ni de clause du dosage à garder (R140.1-2, R141.1, R141.3-4, R141.6 retirés).
+
 Tous dans `__tests__/recap-bandeau-gate-coherence.test.js`. Chaque cas nomme en
 commentaire la mutation-témoin qui doit le faire rougir, et cette mutation est
 **rejouée** (rouge constaté, puis révertie), pas seulement décrite.

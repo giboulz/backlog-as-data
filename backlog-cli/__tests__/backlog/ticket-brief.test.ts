@@ -5,9 +5,12 @@ import path from "node:path";
 import { runBacklogCommand } from "@/lib/backlog/cli";
 import { parseTicketFile } from "@/lib/backlog/ticket-frontmatter";
 import {
+  DEFAULT_PLACEHOLDER,
   TICKET_SPEC_SECTIONS,
+  findPlaceholderSections,
   resolveCoreSections,
 } from "@/lib/backlog/ticket-brief";
+import { scaffoldSections } from "@/lib/backlog/brief-sections";
 
 // INFRA-41 — verbe `ticket brief <ID>` : scaffolde le `*.core` du kind du ticket
 // (feature par défaut, bug si kind: bug, --kind en override ponctuel), avec
@@ -184,5 +187,79 @@ describe("backlog CLI — new --kind (INFRA-41)", () => {
     await runBacklogCommand(["new", "FOO-07"], { root });
     const fm = parseTicketFile(await bodyOf("FOO-07")).frontmatter;
     expect(fm.kind).toBeUndefined();
+  });
+});
+
+// BLG-20 — findPlaceholderSections : titres des sections restées au placeholder.
+describe("findPlaceholderSections (pur, BLG-20)", () => {
+  const PH = DEFAULT_PLACEHOLDER;
+  const scaffolded = (sections = resolveCoreSections("feature", null)) =>
+    scaffoldSections("\n# X\n", sections);
+
+  it("1 — corps scaffoldé → les six titres, dans l'ordre", () => {
+    expect(findPlaceholderSections(scaffolded())).toEqual(FEATURE_HEADINGS);
+  });
+
+  it("2 — toutes sections rédigées → []", () => {
+    expect(findPlaceholderSections(scaffolded().split(PH).join("Rédigé."))).toEqual([]);
+  });
+
+  it("3 — une seule section au placeholder → [ce titre]", () => {
+    const body = `## Problème\n\nTexte.\n\n## Tests\n\n${PH}\n\n## Vérification\n\nOK.\n`;
+    expect(findPlaceholderSections(body)).toEqual(["Tests"]);
+  });
+
+  it("4 — placeholder cité dans une phrase ou entre backticks → []", () => {
+    const body = `## Problème\n\nLe placeholder ${PH} est cité ici, et \`${PH}\` là.\n`;
+    expect(findPlaceholderSections(body)).toEqual([]);
+  });
+
+  it("5 — placeholder dans un bloc clôturé (backticks, tildes) → []", () => {
+    expect(
+      findPlaceholderSections(`## A\n\n\`\`\`\n## B\n\n${PH}\n\`\`\`\n`),
+    ).toEqual([]);
+    expect(findPlaceholderSections(`## A\n\n~~~md\n${PH}\n~~~\n`)).toEqual([]);
+  });
+
+  it("6 — espaces de tête/queue et CRLF → détecté", () => {
+    expect(findPlaceholderSections(`## A\n\n  ${PH}  \n`)).toEqual(["A"]);
+    expect(
+      findPlaceholderSections(`## A\r\n\r\n${PH}\r\n\r\n## B\r\n\r\nok\r\n`),
+    ).toEqual(["A"]);
+  });
+
+  it("7 — avant tout titre → (avant tout titre)", () => {
+    expect(findPlaceholderSections(`${PH}\n\n## A\n\nok\n`)).toEqual([
+      "(avant tout titre)",
+    ]);
+  });
+
+  it("8 — titres d'une surcharge projet scaffoldés → ces titres", () => {
+    const sections = resolveCoreSections("feature", { feature: ["Alpha", "Beta"] });
+    expect(findPlaceholderSections(scaffolded(sections))).toEqual(["Alpha", "Beta"]);
+  });
+
+  it("9 — Sans objet — motif. à la place → []", () => {
+    expect(findPlaceholderSections(`## A\n\nSans objet — rien à faire.\n`)).toEqual([]);
+  });
+
+  it("9 bis — clôture jamais refermée : les placeholders suivants comptent ; des tildes ne ferment pas des backticks", () => {
+    expect(
+      findPlaceholderSections(`## A\n\n\`\`\`\ncode\n\n## B\n\n${PH}\n`),
+    ).toEqual(["B"]);
+    expect(
+      findPlaceholderSections(`## A\n\n\`\`\`\ncode\n~~~\n\n## B\n\n${PH}\n`),
+    ).toEqual(["B"]);
+  });
+
+  it("9 ter — ## dans un bloc clôturé ne nomme pas la section", () => {
+    const body = `## Tests\n\n\`\`\`\n## Tests\n\`\`\`\n\n## Portée\n\n${PH}\n`;
+    expect(findPlaceholderSections(body)).toEqual(["Portée"]);
+  });
+
+  it("sans doublon, dans l'ordre du corps", () => {
+    expect(
+      findPlaceholderSections(`## A\n\n${PH}\n\n${PH}\n\n## B\n\n${PH}\n`),
+    ).toEqual(["A", "B"]);
   });
 });

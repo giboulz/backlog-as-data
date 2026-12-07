@@ -15,7 +15,8 @@ ci-dessous. Rien n'est à deviner, rien n'est à compléter de mémoire.
 - `<WORKTREE_IMPL>` — la ligne **Répertoire de travail**.
 - `<SHA_IMPL>` — la ligne **Commit relu**.
 - `<AXE_PRIORITAIRE>` — la ligne **Lentille prioritaire**, présente au seul dosage
-  `deep` ; son absence est un cas nominal, traité aux Axes de relecture ci-dessous.
+  `deep`, où elle vaut un numéro d'axe ou `aucune` ; son absence (`light`) est un
+  cas nominal, traité aux Axes de relecture ci-dessous, comme la valeur `aucune`.
 - `<CHEMIN_RAPPORT>` — la ligne **Chemin de dépôt du rapport**, présente au seul
   dosage `deep` (l'agrégateur de l'Étape 6.4.5 en a besoin) ; absente en `light`,
   où rien ne lit ce fichier. Son absence est un cas nominal (même statut que
@@ -98,6 +99,9 @@ tu as lu à l'Étape 1 (axe 4).
 
 1. **Conformité à la spec** — le code fait-il ce que la spec dit, ni plus ni moins ?
    Cas de la spec non couverts ? Comportement ajouté qu'elle ne demande pas ?
+   Un test **vrai par construction** est un finding de cet axe : il compare une
+   valeur à elle-même, n'appelle pas le code testé, ou ne peut échouer pour
+   aucune implémentation.
 2. **Contrats & données** — frontières (entrées, persistance, sérialisation, API,
    erreurs). Invariants cassables. Round-trip. Compatibilité avec les données
    existantes.
@@ -144,9 +148,10 @@ des trois autres axes.
 **Lentille prioritaire.** Ton prompt d'appel peut te donner un numéro d'axe en
 `<AXE_PRIORITAIRE>` : commence par cet axe, puis balaie les trois autres. Elle
 **ordonne** ton balayage, elle ne restreint jamais ton périmètre. ⛔ S'il ne t'en
-donne **aucune lentille**, c'est le cas nominal du dosage `light` (relecteur
-unique) : balaie les quatre axes dans l'ordre, à égalité, et ne t'en invente pas
-une.
+donne **aucune lentille** — la ligne absente (dosage `light`, relecteur unique) ou
+la valeur `aucune` (le troisième relecteur de `deep`) —, balaie les quatre axes
+dans l'ordre, à égalité, et ne t'en invente pas une : c'est la même conduite dans
+les deux cas.
 
 ## Format de sortie IMPOSÉ
 

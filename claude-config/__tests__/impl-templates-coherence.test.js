@@ -47,6 +47,8 @@ import {
   tokensOf,
   sectionEntre,
   extractSection,
+  extractBetween,
+  platir,
 } from './helpers/prompt-blocks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -996,5 +998,145 @@ describe('SKILL-84 — 4. Identité mot pour mot des QUATRE fichiers', () => {
           `sur le bullet "refus du harnais" — l'identité mot pour mot est rompue.`
       ).toEqual(reference);
     }
+  });
+});
+
+// SKILL-180 — l'étape 2 du SDD (« écrire les tests — ils doivent rater ») était
+// ni constatée ni attestée : l'implémenteur écrivait tests et code ensemble, ne
+// voyait jamais les tests rouges, et le cycle était intégré quand même
+// (specs/skill-180.md § Problème). Ces trois cas gardent, dans les DEUX modes
+// d'emploi, la prescription (D2/D3, IT-R1), la puce d'attestation du rapport
+// (D4, IT-R2) et son identité mot pour mot (IT-R3).
+//
+// ⚠️ D3 du dépôt : toutes les ancres sont déclarées ICI, jamais lues des
+// fichiers contrôlés.
+
+// « Discipline SDD », étape 2 : du `2. **Tests**` jusqu'au `3. **Code**`, bornes
+// cherchées DANS la section (jamais dans tout le fichier, où `3. **Code**` peut
+// reparaître ailleurs).
+function etape2Discipline(raw) {
+  const section = extractSection(raw, /^## Discipline SDD\b/);
+  expect(section, `"## Discipline SDD" introuvable.`).not.toBeNull();
+  const etape = extractBetween(section, '2. **Tests**', '3. **Code**');
+  expect(
+    etape,
+    `"2. **Tests**" → "3. **Code**" introuvable dans la section "Discipline SDD".`
+  ).not.toBeNull();
+  return platir(etape);
+}
+
+// La puce `Run rouge :` du « Rapport final attendu », jusqu'à la puce suivante
+// (les sous-puces sont indentées : `split(/\n(?=- )/)` ne les sépare pas).
+function puceRunRouge(raw) {
+  const section = extractSection(raw, /^## Rapport final attendu\s*$/);
+  expect(section, `"## Rapport final attendu" introuvable.`).not.toBeNull();
+  return section.split(/\n(?=- )/).find((b) => /^- .*Run rouge :/.test(b));
+}
+
+describe('SKILL-180 — IT-R1. « Discipline SDD » étape 2 prescrit de constater le rouge avant le code', () => {
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation, une par ancre : retirer de l'étape 2 d'UN SEUL fichier
+    // « avant tout code de production » / « échouer » / « raison attendue » /
+    // le module absent / « syntaxe » / « mal nommé » → rouge sur celui-là.
+    for (const [libelle, motif] of [
+      ['lancer les tests neufs AVANT le code de production', /lance-les[^.]{0,80}avant\W{0,4}\s*tout code de production|avant\W{0,4}\s*tout code de production[^.]{0,80}lance-les/i],
+      ['« échouer »', /échouer/],
+      ['« la raison attendue »', /raison attendue/],
+      ["le module absent (import d'un fichier qui n'existe pas encore)", /n['’]existe pas encore/],
+      ['ce qui ne compte PAS : une erreur de syntaxe', /syntaxe/],
+      ["ce qui ne compte PAS : l'import mal nommé", /mal nommé/],
+    ]) {
+      it(`${rel} : l'étape 2 énonce ${libelle}`, () => {
+        expect(
+          motif.test(etape2Discipline(readFile(rel))),
+          `${rel} : l'étape 2 de « Discipline SDD » n'énonce plus ${libelle} — ` +
+            `l'implémenteur écrit de nouveau tests et code ensemble, sans voir le rouge.`
+        ).toBe(true);
+      });
+    }
+
+    // ⚠️ Mutation : retirer la clause des gardes vertes (D3) → rouge. Sans elle,
+    // une garde négative verte d'avance obligerait à la réécrire, ou à mentir.
+    it(`${rel} : l'étape 2 prévoit les gardes vertes par construction, listées à part`, () => {
+      const etape = etape2Discipline(readFile(rel));
+      expect(/garde négative/.test(etape) && /identité/.test(etape)).toBe(true);
+      expect(/à part/.test(etape)).toBe(true);
+    });
+  }
+});
+
+describe('SKILL-180 — IT-R2. « Rapport final attendu » porte la puce `Run rouge :`', () => {
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation-témoin (§ Tests) : retirer `Run rouge :` de `impl-cross.md` →
+    // rouge ici ET en IT-R3.
+    it(`${rel} : la puce existe`, () => {
+      expect(
+        puceRunRouge(readFile(rel)),
+        `${rel} : aucune puce « Run rouge : » sous « ## Rapport final attendu ».`
+      ).not.toBeUndefined();
+    });
+
+    // ⚠️ Mutation : déplacer la puce AVANT « Tests ajoutés et leur compte » →
+    // rouge. Elle atteste ces tests-là : sa place est juste après.
+    it(`${rel} : la puce vient APRÈS « Tests ajoutés et leur compte »`, () => {
+      const section = extractSection(readFile(rel), /^## Rapport final attendu\s*$/);
+      const iTests = section.indexOf('Tests ajoutés et leur compte');
+      const iPuce = section.indexOf('Run rouge :');
+      expect(iTests, `${rel} : « Tests ajoutés et leur compte » introuvable.`).toBeGreaterThan(-1);
+      expect(iPuce, `${rel} : « Run rouge : » introuvable.`).toBeGreaterThan(-1);
+      expect(iPuce).toBeGreaterThan(iTests);
+      // Juste après : aucune autre puce de premier niveau entre les deux.
+      const entre = section.slice(iTests, iPuce);
+      expect(
+        (entre.match(/\n- /g) ?? []).length,
+        `${rel} : une autre puce s'intercale entre « Tests ajoutés » et « Run rouge : ».`
+      ).toBe(1);
+    });
+
+    // ⚠️ Mutation, une par forme : retirer « non applicable » / « verts par
+    // construction » / la forme `<commande> → <n> en échec avant le code` → rouge.
+    it(`${rel} : la puce porte ses DEUX formes et la mention « verts par construction »`, () => {
+      const puce = platir(puceRunRouge(readFile(rel)) ?? '');
+      expect(/→ <n> en échec avant le code/.test(puce)).toBe(true);
+      expect(/verts par construction/.test(puce)).toBe(true);
+      expect(/\(garde\)/.test(puce)).toBe(true);
+      expect(/non applicable : <motif>/.test(puce)).toBe(true);
+      expect(/aucun test neuf/.test(puce)).toBe(true);
+      expect(/non-régression/.test(puce)).toBe(true);
+    });
+
+    // ⚠️ Mutation : retirer la phrase d'exclusion → rouge. C'est elle qui fait
+    // de la puce un constat : sans elle, « écrit en même temps » se rédige en
+    // motif admis.
+    it(`${rel} : la puce exclut « écrit en même temps que le code » comme motif`, () => {
+      const puce = platir(puceRunRouge(readFile(rel)) ?? '');
+      expect(
+        /« Écrit en même temps que le code » n['’]est pas un motif/.test(puce),
+        `${rel} : la puce n'exclut plus « écrit en même temps que le code » des motifs.`
+      ).toBe(true);
+    });
+  }
+});
+
+describe('SKILL-180 — IT-R3. La puce `Run rouge :` est identique dans les deux modes d’emploi', () => {
+  // ⚠️ Précédent obligatoire (finding 3 de SKILL-90) : non vide ET au-dessus
+  // d'un plancher AVANT de comparer — sinon deux extractions vides se
+  // « ressemblent ».
+  it('chaque extrait est non vide et dépasse un plancher de longueur', () => {
+    for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+      const puce = puceRunRouge(readFile(rel));
+      expect(puce, `${rel} : puce « Run rouge : » introuvable.`).not.toBeUndefined();
+      expect(puce.length, `${rel} : extrait trop court — extraction cassée ?`).toBeGreaterThan(200);
+    }
+  });
+
+  // ⚠️ Mutation-témoin : modifier UN mot de la puce dans un seul fichier, ou
+  // retirer `Run rouge :` de `impl-cross.md` → rouge.
+  it('la puce est mot pour mot la même', () => {
+    const same = puceRunRouge(readFile(IMPL_SAME));
+    const cross = puceRunRouge(readFile(IMPL_CROSS));
+    expect(same, `${IMPL_SAME} : puce « Run rouge : » introuvable.`).not.toBeUndefined();
+    expect(cross, `${IMPL_CROSS} : puce « Run rouge : » introuvable.`).not.toBeUndefined();
+    expect(same).toEqual(cross);
   });
 });

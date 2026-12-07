@@ -91,8 +91,8 @@ git -C "<chemin_worktree>" log --oneline -1
 [utilisateur] /sdd-run-ticket SKILL-09
 [skill]      → introuvable dans le repo de la session (Étape 1)
              → trouvé dans $HOME/.claude seulement (Étape 1.1) — bascule en
-               cross-repo ; rien n'a été deviné, aucune gate : le bandeau part,
-               le cycle enchaîne dans le même tour
+               cross-repo ; le bandeau part, le cycle enchaîne dans le même
+               tour (l'Étape 5 n'a pas de gate)
              Lancement de SKILL-09 en SDD :
              Repo      : /c/Users/moi/.claude   ⚠️ CROSS-REPO
              Spec      : specs/skill-09.md (relatif au repo ci-dessus)

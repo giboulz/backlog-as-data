@@ -28,6 +28,50 @@ import type { SnapshotSource } from "./snapshot";
 /** Placeholder posé sous chaque section scaffoldée (aligné sur `epic brief`). */
 export const DEFAULT_PLACEHOLDER = "_(à remplir)_";
 
+/**
+ * BLG-20 — titres des sections dont une ligne est EXACTEMENT le placeholder
+ * (espaces de tête/queue retirés), dans l'ordre du corps, sans doublon. Une
+ * citation dans une phrase ou entre backticks ne compte pas ; ni une ligne dans
+ * un bloc clôturé (≥ 3 backticks ou tildes, refermé par une ligne du MÊME
+ * caractère, au moins aussi longue). Une clôture jamais refermée n'est pas un
+ * bloc : ses lignes comptent comme du texte. Les titres `## ` d'un bloc clôturé
+ * sont ignorés de même. Robuste au CRLF. Sans titre précédent : « (avant tout
+ * titre) ».
+ */
+export function findPlaceholderSections(body: string): string[] {
+  const lines = body.split(/\r?\n/);
+  const found: string[] = [];
+  let current = "(avant tout titre)";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const open = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (open) {
+      const fence = open[1]!;
+      let close = -1;
+      for (let j = i + 1; j < lines.length; j++) {
+        const m = /^\s*(`+|~+)\s*$/.exec(lines[j]!);
+        if (m && m[1]![0] === fence[0] && m[1]!.length >= fence.length) {
+          close = j;
+          break;
+        }
+      }
+      if (close !== -1) {
+        i = close;
+        continue;
+      }
+    }
+    const heading = /^## +(.+?)\s*$/.exec(line);
+    if (heading) {
+      current = heading[1]!;
+      continue;
+    }
+    if (line.trim() === DEFAULT_PLACEHOLDER && !found.includes(current)) {
+      found.push(current);
+    }
+  }
+  return found;
+}
+
 const section = (heading: string): BriefSection => ({
   heading,
   placeholder: DEFAULT_PLACEHOLDER,

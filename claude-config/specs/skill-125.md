@@ -56,6 +56,11 @@ champs et honore `--worktree` en same-repo, et `preflight.mjs` exporte
 entrées (`id: 'SKILL-166'`). Voir `specs/skill-166.md` § Portée 1, 2 et 6. Le
 corps ci-dessus n'est pas réécrit.
 
+⚠️ **Amendée par [[SKILL-234]]** — `preflight.mjs` n'a plus deux verbes CLI mais
+cinq (`lot`, `deps`, `escalations-diff` s'ajoutent), exporte cinq fonctions de plus,
+et un drapeau inconnu y fait désormais échouer en `2`. Voir `specs/skill-234.md`
+§ Décision (D1, D5) et § Portée 1 et 6. Le corps ci-dessus n'est pas réécrit.
+
 ⚠️ **Une exception, et une seule, au « fichier non touché »** : l'en-tête de
 `locateImplementer` (`tools/sdd/preflight.mjs`, l. 403-407) affirme
 « Étape 6.1 de commands/sdd-run-ticket.md » — vrai aujourd'hui, faux demain, puisque
@@ -401,6 +406,11 @@ restent verts : leur ancre est `puceDispositions` / `puceControleU` / `etape66`,
   `locateImplementer` étendue (`ref`), champs `candidates` et `refError` ajoutés
   au JSON de `locate`, export `branchRange`. Voir `specs/skill-166.md` § Portée 2.
   La puce ci-dessus n'est pas réécrite.
+
+  ⚠️ **Amendée par [[SKILL-234]]** — trois verbes ajoutés (`lot`, `deps`,
+  `escalations-diff`), cinq exports, un champ `blockedBy` au retour de
+  `resolveTicket`, et le refus d'un drapeau inconnu. Voir `specs/skill-234.md`
+  § Portée 1 et 6. La puce ci-dessus n'est pas réécrite.
 - **Le découpage de `commands/sdd-run-ticket.md`** — SKILL-122 a déjà sorti l'Étape
   6.6.5 vers `steps/escalades.md`. Ce ticket ne sort rien de plus vers `steps/` : il
   rehausse le plafond (§ Portée), il ne déménage pas.

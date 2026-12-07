@@ -7,6 +7,13 @@
 // d'après le ticket qui le crée — SKILL-140, specs/skill-140.md, § Tests 31 à
 // 35. Le prochain ticket qui touchera ce format écrira ici.
 //
+// SKILL-178 (specs/skill-178.md, § Tests) : la sonde n'est plus une prose du
+// skill dont on relit un littéral de regex, mais le script livré
+// `tools/sdd/sonde-porteurs.mjs`. Ce fichier reste le DOMICILE UNIQUE du test de
+// bout en bout : la ligne que grave le bundle (`spawnSync` de `escalations
+// close`) est opposée à `sonderSaut` — le vrai lecteur. Le fichier de la sonde,
+// `sonde-porteurs-coherence.test.js`, ne duplique pas ce cas.
+//
 // ⛔ Pourquoi un verrou EXÉCUTABLE et non textuel (D6 de specs/skill-140.md).
 // Le bundle porte DEUX littéraux distincts pour ce format :
 //   - le LECTEUR, `CLOSURE_RE`, écrit en clair dans le bundle ;
@@ -20,8 +27,8 @@
 //
 // ⛔ Ce fichier ne s'auto-valide pas : la ligne attendue n'est écrite en dur
 // NULLE PART ici (§ Tests 35, et son assertion dédiée plus bas). Elle est
-// toujours celle que le bundle vient de produire, et le motif qu'on lui oppose
-// est toujours celui qu'on vient de lire dans `commands/mature.md`.
+// toujours celle que le bundle vient de produire, et le lecteur qu'on lui
+// oppose est toujours le script livré, exécuté sur la fixture.
 //
 // Chaque `it()` nomme sa mutation-témoin en commentaire.
 
@@ -31,13 +38,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
+import { sonderSaut } from '../tools/sdd/sonde-porteurs.mjs';
+import { toPosixPath } from '../tools/sdd/preflight.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.join(__dirname, '..');
 
-const MATURE_FILE = 'commands/mature.md';
 const BUNDLE_FILE = 'tools/backlog/backlog.mjs';
+const SONDE_FILE = 'tools/sdd/sonde-porteurs.mjs';
 
 // Ids de FIXTURE, jamais des ids réels du dépôt : le porteur de l'escalade et
 // le ticket qui la traite. Ils ne vivent que dans le dossier temporaire.
@@ -45,62 +54,19 @@ const PORTEUR = 'FIXT-01';
 const TRAITANT = 'FIXT-02';
 const DATE_FIXTURE = '2026-01-02';
 
-function lire(rel) {
-  const abs = path.join(REPO_ROOT, rel);
-  if (!fs.existsSync(abs)) return null;
-  return fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
-}
-
-// --- Le motif, LU dans le skill (jamais recopié ici) ------------------------
-//
-// La sonde du § Étape 1 déclare son motif sous la forme d'un LITTÉRAL de
-// regex (`const re = /…/;`) — délibérément, et pas d'une chaîne passée à
-// `new RegExp` : la commande est recopiée à travers un shell, qui mange les
-// antislashs d'une chaîne doublement échappée. On relit donc ce littéral, on y
-// substitue le placeholder `<TICKET-ID>`, et on recompose le motif RÉEL.
-const TOKEN_TICKET = '<TICKET-ID>';
-
-function ligneDuMotif() {
-  const raw = lire(MATURE_FILE);
-  expect(raw, `${MATURE_FILE} est absent — ce fichier n'a RIEN vérifié.`).not.toBeNull();
-  // ⛔ Toutes les lignes, puis UNICITÉ — jamais `find()`, qui prendrait la
-  // première en silence. Un bloc `node -e` ajouté plus haut dans le skill (§
-  // Arguments, § Pré-requis…) et déclarant son propre `const re = /…/`
-  // déplacerait la cible sans faire rougir quoi que ce soit : MF2, MF3 et MF4
-  // compareraient la ligne réelle du bundle à un motif étranger, et la garde D6
-  // — dont ce fichier est l'unique porteur — deviendrait inopérante en
-  // continuant d'annoncer qu'elle oppose « le motif de la sonde ». Même garde
-  // que `blocSonde()` de `mature-skill-coherence.test.js`.
-  const lignes = raw.split('\n').filter((l) => /^\s*const re\s*=\s*\//.test(l));
-  expect(
-    lignes.length,
-    `${MATURE_FILE} : ${lignes.length} ligne(s) \`const re = /…/\`, UNE attendue ` +
-      `(trouvé : ${JSON.stringify(lignes)}). À zéro, la sonde du § Étape 1 ne ` +
-      `déclare plus son motif sous forme de littéral de regex et ce fichier n'a ` +
-      `plus rien à opposer à la ligne que le bundle produit. À deux ou plus, ` +
-      `rien ne dit laquelle est la sonde (D6).`
-  ).toBe(1);
-  return lignes[0];
-}
-
-function motifDeLaSonde(idTraitant) {
-  const m = /^\s*const re\s*=\s*\/(.+)\/;?\s*$/.exec(ligneDuMotif());
-  expect(
-    m,
-    `${MATURE_FILE} : la ligne du motif de la sonde n'est pas un littéral de ` +
-      `regex exploitable — trouvé : ${JSON.stringify(ligneDuMotif())}.`
-  ).not.toBeNull();
-  const source = m[1].split(TOKEN_TICKET).join(idTraitant);
-  expect(
-    source.includes(idTraitant),
-    `${MATURE_FILE} : le motif de la sonde ne porte pas le placeholder ` +
-      `${TOKEN_TICKET} — il ne se paramètre donc pas par l'id du ticket, et ce ` +
-      `test opposerait un motif figé à la ligne réelle.`
-  ).toBe(true);
-  return new RegExp(source);
-}
-
 // --- La fixture : un projet backlog minimal, monté puis détruit -------------
+
+// Bloc `exec:` valide, de la forme que pose le verbe `mature` : le bundle
+// (BLG-19) écarte comme invalide un ticket todo/wip/merged qui n'en a pas.
+function blocExec() {
+  return [
+    'exec:',
+    '  model: sonnet',
+    '  effort: medium',
+    '  review: light',
+    `  matured: ${DATE_FIXTURE}`,
+  ];
+}
 
 function specFixture() {
   return [
@@ -110,6 +76,7 @@ function specFixture() {
     'type: ticket',
     'status: merged',
     'priority: should',
+    ...blocExec(),
     '---',
     '',
     `# ${PORTEUR}`,
@@ -123,11 +90,31 @@ function specFixture() {
   ].join('\n');
 }
 
+// La spec du ticket TRAITANT : la sonde retrouve le ticket sondé par son `id:`
+// (`type: ticket`) avant de chercher ses porteurs — sans elle, `sonderSaut`
+// répondrait « introuvable » (code 2) et non « aucun porteur ».
+function specTraitant() {
+  return [
+    '---',
+    `id: ${TRAITANT}`,
+    'title: fixture de ticket traitant',
+    'type: ticket',
+    'status: wip',
+    'priority: should',
+    ...blocExec(),
+    '---',
+    '',
+    `# ${TRAITANT}`,
+    '',
+  ].join('\n');
+}
+
 function monterFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'marqueur-fermeture-'));
   fs.mkdirSync(path.join(dir, 'specs'));
   fs.writeFileSync(path.join(dir, 'backlog.json'), '{"tickets":[]}\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'specs', 'fixt-01.md'), specFixture(), 'utf8');
+  fs.writeFileSync(path.join(dir, 'specs', 'fixt-02.md'), specTraitant(), 'utf8');
   return dir;
 }
 
@@ -146,8 +133,12 @@ let dernierDirFixture = null;
  * Lance RÉELLEMENT le bundle commité sur la fixture et rend la ligne qu'il a
  * insérée sous le titre de l'escalade. `regime` vaut `'par'` (nominal, `--by`)
  * ou `'sur-place'` (`--on-site`).
+ *
+ * `apres(dir, ligne)`, optionnel, s'exécute AVANT la destruction de la fixture et
+ * rend la valeur de l'appel : c'est ainsi que la sonde LIVRÉE est opposée à la
+ * ligne réelle, sur la fixture même où le bundle vient d'écrire.
  */
-function ligneProduite(regime) {
+function ligneProduite(regime, apres) {
   const dir = monterFixture();
   dernierDirFixture = dir;
   try {
@@ -183,7 +174,7 @@ function ligneProduite(regime) {
       `Aucune ligne n'a été insérée sous le titre de l'escalade : le verbe a ` +
         `rendu 0 sans écrire son marqueur.`
     ).toBeTruthy();
-    return inseree;
+    return apres ? apres(dir, inseree) : inseree;
   } finally {
     detruireFixture(dir);
   }
@@ -211,59 +202,68 @@ describe('MF1 (SKILL-140, § Tests 31) — le marqueur est obtenu en EXÉCUTANT 
   });
 });
 
-describe('MF2 (SKILL-140, § Tests 32) — le motif de commands/mature.md ACCEPTE cette ligne réelle', () => {
-  // ⚠️ Mutation-témoin : changer « Traitée » en « Traité » dans le motif du
-  // skill → rouge.
-  it(`le motif de la sonde du § Étape 1 accepte la ligne que le bundle vient d'écrire`, () => {
-    const ligne = ligneProduite('par');
-    const motif = motifDeLaSonde(TRAITANT);
+describe('MF2 (SKILL-140, § Tests 32 ; SKILL-178) — la sonde livrée ACCEPTE cette ligne réelle', () => {
+  // ⚠️ Mutation-témoin : changer « Traitée » en « Traité » dans le motif de
+  // `tools/sdd/sonde-porteurs.mjs` → rouge.
+  it(`la sonde livrée trouve le porteur dont le bundle vient d'écrire la ligne`, () => {
+    const { ligne, porteurs, attendu } = ligneProduite('par', (dir, l) => ({
+      ligne: l,
+      porteurs: sonderSaut(dir, TRAITANT),
+      attendu: [`${toPosixPath(dir)}/specs/fixt-01.md`],
+    }));
     expect(
-      motif.test(ligne),
-      `${MATURE_FILE} § Étape 1 : le motif de la sonde (${motif}) REJETTE la ` +
-        `ligne que \`escalations close\` vient réellement d'écrire ` +
-        `(${JSON.stringify(ligne)}). Les deux gardes de SKILL-140 sont éteintes : ` +
-        `la sonde ne trouverait plus aucun porteur, et l'origine de tout ticket ` +
-        `serait « ordinaire ».`
-    ).toBe(true);
+      porteurs,
+      `${SONDE_FILE} : \`sonderSaut\` REJETTE la ligne que \`escalations close\` ` +
+        `vient réellement d'écrire (${JSON.stringify(ligne)}). Les deux gardes de ` +
+        `SKILL-140 sont éteintes : la sonde ne trouverait plus aucun porteur, et ` +
+        `l'origine de tout ticket serait « ordinaire ».`
+    ).toEqual(attendu);
   });
 });
 
-describe('MF3 (SKILL-140, § Tests 33) — le motif REJETTE une occurrence en PROSE', () => {
+describe('MF3 (SKILL-140, § Tests 33 ; SKILL-178) — la sonde REJETTE une occurrence en PROSE', () => {
   // C'est la seule assertion qui prouve l'ANCRAGE : la même chaîne, précédée
   // de texte sur la ligne, ne doit pas compter pour un marqueur.
   //
-  // ⚠️ Mutation-témoin : désancrer le motif du skill (retirer `^`) → rouge.
+  // ⚠️ Mutation-témoin : désancrer le motif de `tools/sdd/sonde-porteurs.mjs`
+  // (retirer `^`) → rouge.
   it(`la même chaîne précédée de texte sur la ligne n'est PAS acceptée`, () => {
-    const ligne = ligneProduite('par');
-    const motif = motifDeLaSonde(TRAITANT);
-    const enProse = `Exemple cité dans la prose : ${ligne}`;
+    const { enProse, porteurs } = ligneProduite('par', (dir, ligne) => {
+      const spec = path.join(dir, 'specs', 'fixt-01.md');
+      const enProse = `Exemple cité dans la prose : ${ligne}`;
+      fs.writeFileSync(spec, fs.readFileSync(spec, 'utf8').replace(ligne, () => enProse), 'utf8');
+      return { enProse, porteurs: sonderSaut(dir, TRAITANT) };
+    });
     expect(
-      motif.test(enProse),
-      `${MATURE_FILE} § Étape 1 : le motif de la sonde ACCEPTE une citation en ` +
-        `prose (${JSON.stringify(enProse)}). Toute spec qui cite un marqueur — ` +
+      porteurs,
+      `${SONDE_FILE} : la sonde ACCEPTE une citation en prose ` +
+        `(${JSON.stringify(enProse)}). Toute spec qui cite un marqueur — ` +
         `celle de SKILL-140 en cite un — deviendrait un faux porteur, et la ` +
         `profondeur mesurée serait fausse pour tout le dépôt.`
-    ).toBe(false);
+    ).toEqual([]);
   });
 });
 
-describe('MF4 (SKILL-140, § Tests 34) — le régime `--on-site` ne produit PAS de traitant', () => {
-  // ⚠️ Mutation-témoin : élargir le motif du skill au régime sur place → rouge.
-  it(`la ligne produite par \`--on-site\` n'est pas acceptée par le motif de la sonde`, () => {
-    const ligne = ligneProduite('sur-place');
+describe('MF4 (SKILL-140, § Tests 34 ; SKILL-178) — le régime `--on-site` ne produit PAS de traitant', () => {
+  // ⚠️ Mutation-témoin : élargir le motif de `tools/sdd/sonde-porteurs.mjs` au
+  // régime sur place → rouge.
+  it(`la ligne produite par \`--on-site\` n'est pas acceptée par la sonde livrée`, () => {
+    const { ligne, porteurs } = ligneProduite('sur-place', (dir, l) => ({
+      ligne: l,
+      porteurs: sonderSaut(dir, TRAITANT),
+    }));
     expect(
       ligne.includes(DATE_FIXTURE),
       `Le régime sur place n'a rien écrit d'exploitable (trouvé : ` +
         `${JSON.stringify(ligne)}) — ce cas ne prouverait rien.`
     ).toBe(true);
-    const motif = motifDeLaSonde(TRAITANT);
     expect(
-      motif.test(ligne),
-      `${MATURE_FILE} § Étape 1 : le motif de la sonde accepte la ligne du ` +
-        `régime SUR PLACE (${JSON.stringify(ligne)}). Une escalade traitée sur ` +
-        `place n'ouvre AUCUN ticket traitant (§ Étape 4) : la compter ` +
-        `fabriquerait un maillon de cascade qui n'existe pas.`
-    ).toBe(false);
+      porteurs,
+      `${SONDE_FILE} : la sonde accepte la ligne du régime SUR PLACE ` +
+        `(${JSON.stringify(ligne)}). Une escalade traitée sur place n'ouvre AUCUN ` +
+        `ticket traitant (§ Étape 4) : la compter fabriquerait un maillon de ` +
+        `cascade qui n'existe pas.`
+    ).toEqual([]);
   });
 });
 
@@ -284,7 +284,7 @@ describe('MF5 (SKILL-140, § Tests 35) — ce fichier ne s’auto-valide pas', (
       source.includes(forme),
       `Ce fichier écrit la forme attendue du marqueur EN DUR. Elle doit ` +
         `toujours venir de deux sources vivantes : le bundle qu'on exécute, et ` +
-        `le motif qu'on lit dans ${MATURE_FILE}. Écrite ici, elle rendrait ce ` +
+        `le lecteur qu'on exécute (${SONDE_FILE}). Écrite ici, elle rendrait ce ` +
         `fichier vert alors même que le bundle et le skill auraient divergé.`
     ).toBe(false);
   });

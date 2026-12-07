@@ -24,6 +24,8 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
 2. Utiliser les commandes (ou le skill `/backlog`) :
    ```
    node "$HOME/.claude/tools/backlog/backlog.mjs" new SCOPE-01 --epic mon-epic --priority should
+   # rédiger les sections de specs/scope-01.md : `mature` refuse tant qu'une
+   # section porte encore le placeholder (une section sans objet : « Sans objet — <motif>. »)
    node "$HOME/.claude/tools/backlog/backlog.mjs" mature SCOPE-01 --model opus --effort high --date 2026-06-12 --review light
    node "$HOME/.claude/tools/backlog/backlog.mjs" set SCOPE-01 status=parked
    node "$HOME/.claude/tools/backlog/backlog.mjs" set SCOPE-01 title="Titre corrigé"
@@ -34,9 +36,8 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
    est convertie en chemin Windows AVANT d'atteindre le CLI, échec silencieux
    (exit 0, valeur fausse).
    La donnée (`specs/*.md` + `backlog.json`) vit dans le git **de ce projet**.
-   `mature` refuse un triplet incohérent (`--effort high|xhigh|max` sans
-   `--model opus`) ; `--override-coherence` fait passer le geste sans exiger de
-   justification écrite.
+   `mature` accepte tout couple model × effort ; `--override-coherence` est
+   obsolète, sans effet, gardé pour compatibilité.
 
 3. `/send` et `/deploy` posent le cycle (`merged`/`shipped`) automatiquement via
    `hook merge` / `hook ship` (sortie toujours 0 : jamais bloquant, no-op dans un

@@ -295,11 +295,13 @@ describe('F4bis (SKILL-145, § Tests 4) — les formes de maison que le premier 
   // REJOUÉE, rouge ici. ⛔ Le BALAYAGE reste à 77 sites et F5 reste VERT :
   // aucun site du corpus ne tient à cette seule forme aujourd'hui, parce que
   // le seul qui l'employait — R140.2 de `recap-bandeau-gate-coherence.test.js`
-  // — a été mis en conformité.
-  // Ce qui redevient faux sans cette branche, c'est le TÉMOIN de F7 : retirer
-  // le `corps(…)` de R140.2 rend alors `[]`, et F7 reste vert sur une
-  // mutation qui devait le faire rougir. C'est précisément pourquoi ce cas-ci
-  // est tenu sur un fixture et non délégué au balayage.
+  // — a été mis en conformité, puis RETIRÉ par SKILL-236 avec la gate qu'il
+  // gardait.
+  // Ce qui redevenait faux sans cette branche, c'était le TÉMOIN de F7 :
+  // retirer le `corps(…)` de R140.2 rendait alors `[]`, et F7 restait vert sur
+  // une mutation qui devait le faire rougir. Le site parti, ce fixture est le
+  // SEUL à tenir la forme `.match(…)` — raison de plus pour ne pas la déléguer
+  // au balayage.
   it('`tranche.match(<motif de prose>)` compte comme assertion de locution', () => {
     expect(
       detecter(FIXTURE_MATCH_LOCUTION).map((s) => s.ligne),
@@ -405,7 +407,7 @@ const MOTIF_DETTE =
 const motifDe = (entree) => entree.motif ?? MOTIF_DETTE;
 
 const SITES_CONNUS = [
-  { fichier: "__tests__/desuivi-only-exception-coherence.test.js", occurrences: 1, extrait: "const reglesStrictes = (raw) => sectionEntre(raw, '## Règles strictes', \"## Cas d'usage typique\", SDD_FILE)" },
+  { fichier: "__tests__/desuivi-only-exception-coherence.test.js", occurrences: 1, extrait: "const reglesStrictes = (raw) => sectionEntre(raw, '## Règles strictes', '## Référence hors du skill', SDD_FILE)" },
   { fichier: "__tests__/dispositions-control-coherence.test.js", occurrences: 1, extrait: "const etape66 = (raw) => sectionEntre(raw, '## Étape 6.6 — Registre de revue', '## Étape 6.6.5', SDD_FILE)" },
   { fichier: "__tests__/escalation-tag-position-coherence.test.js", occurrences: 1, extrait: "const corps665 = (raw) => sectionEntre(raw, '## Étape 6.6.5', '## Substitutions déjà résolues', STEPS_ESCALADES)" },
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const etape665 = (raw) => sectionEntre(raw, '## Étape 6.6.5', '## Étape 6.7', SDD_FILE)" },
@@ -413,7 +415,7 @@ const SITES_CONNUS = [
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const section = extractBetween(raw, '## Étape 6.7', '## Étape 6.8')" },
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const section66 = extractBetween(raw, '## Étape 6.6 ', '## Étape 6.6.5')" },
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const section66 = (raw) => sectionEntre(raw, '## Étape 6.6 ', '## Étape 6.6.5', SDD_FILE)" },
-  { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const casUsage = (raw) => sectionEntre(raw, \"## Cas d'usage typique\", '### Variante cross-repo', SDD_FILE)" },
+  { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const casUsage = (raw) => sectionEntre(raw, \"## Cas d'usage typique\", '## Note sur les agents parallèles', DOC_FILE)" },
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const s = sectionEntre(readSkill(), '## Étape 6.2', '## Étape 6.3', SDD_FILE)" },
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const regimeCross = (raw) => sectionEntre(corps665(raw), ANCRE_CROSS, ANCRE_SAME, STEPS_ESCALADES)" },
   { fichier: "__tests__/escalation-wiring-coherence.test.js", occurrences: 1, extrait: "const regimeSame = (raw) => sectionEntre(corps665(raw), ANCRE_SAME, ANCRE_VERIF, STEPS_ESCALADES)" },
@@ -426,39 +428,32 @@ const SITES_CONNUS = [
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 2, extrait: "const args = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Arguments')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), ESCALADES)" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const arb = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 3 — Arbitrage')" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 5, extrait: "const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture')" },
+  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 4, extrait: "const gate = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 3, extrait: "const etape6 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 6 — Poser le triplet')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 4, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), titre)" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), \"Étape 2 — Escalades d'abord\")" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 5 — Maturer')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 2, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5).replace(/\\s+/g, ' ')" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 2, extrait: "const etape55 = () => sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5)" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 2, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5)" },
+  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const etape55 = () => sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5)" },
+  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const s = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5)" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const flat = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5).replace(/\\s+/g, ' ')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 5, extrait: "const etape1 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 1 — Constituer le lot')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 3, extrait: "const recap = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Récap avant effets de bord')" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 2, extrait: "const etape4 = () => sectionOuEchec(lireOuVide(MATURE_FILE), 'Étape 4 — Gate de fermeture')" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const etape1 = () => sectionOuEchec(lireOuVide(BACKLOG_FILE), 'Étape 1', BACKLOG_FILE)" },
   { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const puce = () => extractBulletContaining( sectionOuEchec(lireOuVide(BACKLOG_FILE), 'Étape 1', BACKLOG_FILE), 'Quand choisir `none`' )" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const etape5Plat = () => platir(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5))" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const etape55Plat = () => platir(sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5_5))" },
-  { fichier: "__tests__/mature-skill-coherence.test.js", occurrences: 1, extrait: "const section5 = sectionOuEchec(lireOuVide(MATURE_FILE), ETAPE_5)" },
   { fichier: "__tests__/preflight-contract-bandeau-coherence.test.js", occurrences: 1, extrait: "const tranche = sectionEntre(contenu13, POINT_85.startAnchor, POINT_85.endAnchor, POINT_85.fichier)" },
   { fichier: "__tests__/reviewer-spawn-shape-coherence.test.js", occurrences: 1, extrait: "const extractEtape63 = (raw) => sectionEntre(raw, '## Étape 6.3', '## Étape 6.4', SDD_FILE)" },
   { fichier: "__tests__/sdd-gate-coherence.test.js", occurrences: 1, extrait: "const etape61 = (raw) => sectionEntre(raw, '## Étape 6.1 —', '## Étape 6.2 —', SDD_FILE)" },
   { fichier: "__tests__/sdd-gate-coherence.test.js", occurrences: 1, extrait: "const etape62 = (raw) => sectionEntre(raw, '## Étape 6.2 —', '## Étape 6.3 —', SDD_FILE)" },
   { fichier: "__tests__/sdd-gate-coherence.test.js", occurrences: 1, extrait: "const etape64 = (raw) => sectionEntre(raw, '## Étape 6.4 —', '## Étape 6.4.5 —', SDD_FILE)" },
   { fichier: "__tests__/sdd-gate-coherence.test.js", occurrences: 1, extrait: "const etape66 = (raw) => sectionEntre(raw, '## Étape 6.6 —', '## Étape 6.6.5 —', SDD_FILE)" },
-  { fichier: "__tests__/sdd-push-wiring-coherence.test.js", occurrences: 2, extrait: "const section = sectionEntre(raw, '### Étape 4.6', '## Étape 5', SEND_FILE)" },
   { fichier: "__tests__/sdd-reviewer-wiring-coherence.test.js", occurrences: 1, extrait: "const extractEtape63 = (raw) => sectionEntre(raw, '## Étape 6.3', '## Étape 6.4', SDD_FILE)" },
   { fichier: "__tests__/severite-finding-coherence.test.js", occurrences: 1, extrait: "const formatReviewer = (raw) => sectionEntre(raw, '## Format de sortie IMPOSÉ', '## Dépôt du rapport', REVIEWER)" },
   { fichier: "__tests__/severite-finding-coherence.test.js", occurrences: 1, extrait: "const tranche = platir( sectionEntre(read(AGGREGATOR), endroit.debut, endroit.fin, AGGREGATOR) )" },
   { fichier: "__tests__/severite-finding-coherence.test.js", occurrences: 1, extrait: "const divergence = platir( sectionEntre( read(AGGREGATOR), '### Étape 2 — Dédupliquer', '### Étape 3 — La correspondance', AGGREGATOR ) )" },
   { fichier: "__tests__/severite-finding-coherence.test.js", occurrences: 1, extrait: "const etape66 = (raw) => sectionEntre(raw, '## Étape 6.6 — Registre de revue', '## Étape 6.6.5', SDD_FILE)" },
   { fichier: "__tests__/severite-finding-coherence.test.js", occurrences: 1, extrait: "const etape68 = (raw) => sectionEntre(raw, '## Étape 6.8', '## Étape 7', SDD_FILE)" },
-  { fichier: "__tests__/sha-final-timing-coherence.test.js", occurrences: 2, extrait: "const sousSection = sectionEntre( raw, \"### Le `<sha_final>` se relève APRÈS le rebase de `/send`, jamais avant\", '---', FILE )" },
 ];
 
 function agreger(sites) {
@@ -600,7 +595,8 @@ describe('F7 (SKILL-145, § Tests 7) — `recap-bandeau-gate-coherence.test.js` 
   // (retrait du `corps(…)` du site § Étape 3), rouge constaté puis révertie.
   // Rougissent F7 ET F5, ce dernier en nommant le fichier et la ligne.
   //
-  // ⚠️ REJOUÉE AUSSI sur le site R140.2 — `platir(corps(sectionOuEchec(…)))`
+  // ⚠️ REJOUÉE AUSSI, du temps de SKILL-145, sur le site R140.2 (RETIRÉ depuis
+  // par SKILL-236, avec la gate qu'il gardait) — `platir(corps(sectionOuEchec(…)))`
   // suivi d'un `plat.match(/(\S+) signaux l['’]arment/i)`. Ce témoin-là était
   // FAUX tant que `locutionAssertee` ne connaissait que `.test(…)` et
   // `.includes(…)` : retirer le `corps(…)` laissait F7 VERT. Il est désormais

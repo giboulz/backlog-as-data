@@ -35,6 +35,19 @@ git worktree list
 
 Extraire tous les worktrees **sauf main**. Si aucun worktree lié n'existe : afficher `Aucun worktree actif.` et stopper.
 
+Exclure aussi tout worktree dont le chemin finit par un dossier `flow-deploy-*` :
+ce sont des snapshots éphémères de `/deploy` (mode snapshot, SKILL-196),
+détachés sur le SHA qu'il valide et retirés par lui en fin de run. Les rebaser
+changerait le contenu validé sous ses vérifications. Les nommer au rapport
+final comme ignorés (snapshot de `/deploy`), sans y toucher.
+
+Même exclusion pour tout worktree dont le chemin finit par un dossier
+`flow-a-blanc-*` : le snapshot d'un `/deploy --a-blanc` (SKILL-286), détaché
+sur le SHA qu'il joue et retiré par lui en fin de run. Ce run ne tient aucun
+verrou : rien d'autre ne protège son snapshot, et le rebaser ferait jouer à
+ses étapes restantes un autre contenu que celui que son bilan nomme. Le nommer
+au rapport final comme ignoré (snapshot de `/deploy --a-blanc`), sans y toucher.
+
 ---
 
 ## Étape 3 — Rebase de chaque worktree

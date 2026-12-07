@@ -1,21 +1,34 @@
 <!doctype html>
 <!--
-  Gabarit FIXE de la page de /suivi — SKILL-143 (specs/skill-143.md, D3),
-  réécrit par SKILL-163 (specs/skill-163.md, D3) sur la maquette
-  specs/maquettes/skill-163-suivi.html : page organisée par VAGUES, commande
-  /sdd-run-lot copiable par voie, alertes rattachées par donnée, bandeau du
-  geste d'écriture annulable.
+  Gabarit FIXE de la page d'un plan /suivi — SKILL-143 (specs/skill-143.md, D3),
+  réécrit par SKILL-163 (specs/skill-163.md, D3), puis par SKILL-211
+  (specs/skill-211.md) sur la maquette docs/maquettes/page-plan-suivi/page-plan-suivi.html :
+  en-tête explicite, bandeau d'anomalies, bloc « Maintenant » (À toi · À lancer
+  · En cours), bandeau de modification, deux colonnes au-delà de ~1500 px ; puis
+  par SKILL-212 (specs/skill-212.md) : frise des vagues, vagues faites en une
+  ligne, cartes de voie compactes, puces liées au fichier du ticket, alertes
+  actives / historique, index des alertes, règles du plan, ordre du bas ; puis
+  par SKILL-214 (specs/skill-214.md) : état d'un geste humain (section « Gestes
+  faits »), nature et gravité d'une alerte (trierParGravite).
+  Règles de l'écran : rules/suivi.md (famille) et rules/page-plan-suivi.md.
   Ne change pas d'un appel à l'autre : tools/suivi/render.mjs y injecte un
   unique bloc de données (script type="application/json", id="donnees-suivi")
-  et renseigne data-genere / data-sha sur le header ; le script ci-dessous
+  et renseigne data-genere / data-sha sur l'en-tête ; le script ci-dessous
   construit le DOM, sans innerHTML. Aucune ressource externe : la page est
   ouverte en file://.
   Les titres de section passent TOUS par la fonction titreSection, appelée avec
   un libellé littéral :
   __tests__/suivi-render-coherence.test.js (A19 bis) en extrait les libellés
   et les confronte au § Gabarit du rendu de commands/suivi.md, dans les deux
-  sens. Le bouton Copier n'est créé que par boutonCopier(), appelé une seule
-  fois, dans la branche d'une commande active (A34).
+  sens. Le bouton Copier n'est créé que par la fonction boutonCopier, appelée à
+  deux endroits seulement, dans blocMaintenant (A34). Les fonctions nommées que
+  les groupes A63 à A73 et A80, A81 délimitent (modele, blocMaintenant, ligneEtatPage,
+  compteurLivres, ligneDepuisPage, bandeauAnomalies, bandeauModification,
+  cleStockage, comptesEntete ; frise, segmentsFrise, etiquetteFrise, vagueFaite,
+  carteVague, corpsVague, carteVoie, lienTicket, alertesDe, indexAlertes,
+  libelleIndex, marqueARevoir, sectionsDuBas, ouvrirVers, memoriser,
+  restaurerDepliage, compteurs, trierParGravite) sont un contrat de test : ne
+  pas les renommer.
 -->
 <html lang="fr">
 <head>
@@ -27,278 +40,462 @@
   :root{
     --ink-deep:oklch(0.17 0.035 250); --ink:oklch(0.215 0.04 250); --ink-2:oklch(0.25 0.042 250);
     --ink-line:oklch(0.33 0.04 250);
-    --paper:oklch(0.96 0.008 80); --paper-muted:oklch(0.80 0.012 80); --paper-faint:oklch(0.64 0.014 80);
-    --copper:oklch(0.80 0.10 60); --verdigris:oklch(0.74 0.08 180);
-    --ok:oklch(0.74 0.13 150); --ok-bg:oklch(0.30 0.06 150);
+    --paper:oklch(0.96 0.008 80); --paper-muted:oklch(0.80 0.012 80); --paper-faint:oklch(0.66 0.014 80);
+    --verdigris:oklch(0.74 0.08 180);
+    /* une couleur, un sens (P4) : vert désaturé = fait, ambre = décision à prendre
+       (bloquée, alerte, page à régénérer), cyan = une voie tourne, bleu = à lancer,
+       violet = à toi, rouge = cassé, gris = attend / neutre */
+    --ok:oklch(0.72 0.08 150); --ok-bg:oklch(0.28 0.04 150);
     --run:oklch(0.82 0.13 80); --run-bg:oklch(0.32 0.06 80);
-    --danger:oklch(0.70 0.18 25);
-    --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
-    --ui:"Inter Tight",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+    --human:oklch(0.76 0.11 295); --human-bg:oklch(0.30 0.06 295);
+    --danger:oklch(0.70 0.18 25); --danger-bg:oklch(0.30 0.08 25);
+    --act:oklch(0.78 0.10 240); --flow:oklch(0.78 0.09 195);
+    /* polices système seulement (D2, A19) ; chasse fixe aux identifiants, commandes, SHA */
+    --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+    --ui:system-ui,"Segoe UI",ui-sans-serif,sans-serif;
+    /* cinq tailles (D2) */
+    --t-s:12px; --t-m:13px; --t-l:15px; --t-xl:20px; --t-xxl:32px;
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:var(--ink-deep);color:var(--paper);font:14px/1.5 var(--ui);padding:28px 16px 80px}
-  .frame{max-width:1040px;margin:0 auto}
-  a{color:var(--verdigris)}
+  html,body{background:var(--ink-deep);color:var(--paper);font:var(--t-m)/1.5 var(--ui)}
+  a{color:var(--verdigris);text-decoration:none}
+  a:hover{text-decoration:underline}
   code{font-family:var(--mono)}
+  button{font:inherit;color:inherit}
+  summary{cursor:pointer;list-style:none}
+  summary::-webkit-details-marker{display:none}
 
-  /* ---------- en-tête ---------- */
-  header{display:grid;grid-template-columns:1fr auto;gap:6px 24px;align-items:end;margin-bottom:18px}
-  .kicker{font:600 11px var(--mono);letter-spacing:.16em;color:var(--copper);text-transform:uppercase}
-  h1{font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.2}
-  .meta{grid-column:1;font:11.5px var(--mono);color:var(--paper-faint)}
-  .score{grid-row:1/4;grid-column:2;text-align:right}
-  .score b{font:600 34px var(--mono);letter-spacing:-.02em}
-  .score small{font:600 18px var(--mono)}
-  .score span{font:12px var(--mono);color:var(--paper-faint);display:block}
-  .frais{color:var(--ok)} .tiede{color:var(--run)} .perime{color:var(--danger);font-weight:600}
+  /* fond jusqu'en bas de l'écran, même sur un plan court (P8) */
+  .page{container-type:inline-size;min-height:100vh;padding:0 16px 64px;background:var(--ink-deep)}
+  .colonne{max-width:1240px;margin:0 auto}
 
-  /* barre segmentée : un segment par vague, largeur ∝ tickets */
-  .segbar{display:flex;gap:3px;height:10px;margin:14px 0 6px}
-  .seg{position:relative;border-radius:2px;background:var(--ink-line);overflow:hidden;min-width:8px}
-  .seg i{position:absolute;inset:0 auto 0 0;background:var(--ok)}
-  .seg.ouverte{outline:1px solid var(--run);outline-offset:1px}
-  .seglbl{display:flex;gap:3px;font:10px var(--mono);color:var(--paper-faint)}
-  .seglbl span{min-width:8px;overflow:hidden;white-space:nowrap}
+  /* barre compacte collante quand l'en-tête sort (P8) */
+  #barre-collante{position:sticky;top:0;z-index:20;height:36px;margin:0 -16px -36px;padding:0 16px;display:flex;gap:14px;align-items:center;overflow:hidden;
+    background:color-mix(in oklch,var(--ink-deep) 92%,transparent);border-bottom:1px solid var(--ink-line);
+    opacity:0;pointer-events:none;transition:opacity .15s}
+  #barre-collante.visible{opacity:1;pointer-events:auto}
+  #barre-collante .nom{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+  #barre-collante .compte{font-weight:600;white-space:nowrap}
+  #barre-collante .compteurs{margin:0;flex-wrap:nowrap;white-space:nowrap}
+  #barre-collante .segbar{flex:1;min-width:40px;height:8px;margin:0}
 
-  .delta{font:11.5px var(--mono);color:var(--paper-muted);margin:14px 0 0;padding:8px 12px;background:var(--ink);border-radius:4px}
+  /* en-tête */
+  header.entete{display:grid;grid-template-columns:1fr auto;gap:4px 24px;align-items:start;padding:22px 0 14px}
+  header.entete>*{grid-column:1;min-width:0}
+  .ariane{font-size:var(--t-s)}
+  h1{font-size:var(--t-xl);font-weight:600;letter-spacing:-.01em;line-height:1.25;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+  .mot-etat{font:600 var(--t-s) var(--ui);padding:1px 8px;border-radius:99px;border:1px solid var(--paper-muted);color:var(--paper-muted)}
+  .mot-etat.termine{border-color:var(--ok);color:var(--ok)}
+  .tag-brouillon{font:600 var(--t-s) var(--ui);color:var(--run);border:1px solid var(--run);border-radius:4px;padding:0 6px}
+  .etat{font-size:var(--t-s);color:var(--paper-faint);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+  .etat code{color:var(--paper-muted)}
+  .etat .ok{color:var(--ok)} .etat .ko{color:var(--danger);font-weight:600} .vieux{color:var(--run)}
+  .compteurs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--t-s);margin-top:2px}
+  .compteurs a{color:var(--paper-muted)}
+  .compteurs a.zero{color:var(--paper-faint);opacity:.6}
+  .compteurs a.c-toi:not(.zero){color:var(--human)} .compteurs a.c-lancer:not(.zero){color:var(--act)}
+  .compteurs a.c-cours:not(.zero){color:var(--flow)} .compteurs a.c-bloquee:not(.zero){color:var(--run);font-weight:600}
+  .compteurs a.c-alertes:not(.zero){color:var(--run)}
+  header.entete>.score{grid-row:2/7;grid-column:2;text-align:right}
+  .score b{font:600 var(--t-xxl) var(--ui);letter-spacing:-.02em;line-height:1}
+  .score small{font:600 var(--t-xl) var(--ui);color:var(--paper-muted)}
+  .score span{font-size:var(--t-s);color:var(--paper-faint);display:block}
+  .delta{font-size:var(--t-s);color:var(--paper-muted)}
+  .delta b{color:var(--paper);font-weight:600}
+  .delta details{display:inline}
+  .delta details>summary{display:inline;color:var(--verdigris)}
+  .delta details>summary::after{content:" ▸"}
+  .delta details[open]>summary::after{content:" ▾"}
+  .delta details[open] .ids{display:block;margin-top:2px;color:var(--paper-faint);font-family:var(--mono);overflow-wrap:anywhere}
+  .delta .devenu{color:var(--act)}
 
-  /* bandeaux */
-  .bandeau{border:1px solid var(--run);color:var(--run);border-radius:4px;padding:10px 14px;margin-top:14px;font:12px var(--mono);text-transform:uppercase;letter-spacing:.08em}
-  .bandeau.brouillon{border-color:var(--copper);color:var(--copper)}
-  .fini{border:1px solid var(--ok);border-radius:4px;padding:12px 16px;margin-top:14px;color:var(--ok);font:12px var(--mono);text-transform:uppercase;letter-spacing:.12em}
-  .applique{margin:14px 0 0;border:1px solid var(--copper);border-radius:6px;padding:12px 14px;background:color-mix(in oklch,var(--copper) 8%,transparent)}
-  .applique h3{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin-bottom:6px}
-  .applique ul{list-style:none;font-size:13px;color:var(--paper-muted)}
-  .applique li::before{content:"↻ ";color:var(--copper)}
-  .applique .undo{margin-top:8px;font-size:12px;color:var(--paper-faint)}
-  .applique .undo code{user-select:all;color:var(--paper);background:var(--ink-deep);padding:2px 6px;border-radius:3px}
+  /* corps : une colonne ; deux au-delà de ~1500 px (P8) ; une seule sur un plan terminé */
+  .corps{display:grid;gap:22px;margin-top:8px}
+  .aside{display:grid;gap:14px;align-content:start;min-width:0}
+  /* la colonne de droite est le conteneur de la grille des voies : ses paliers
+     se lisent sur la largeur de contenu, pas sur celle de l'écran */
+  .main{min-width:0;container-type:inline-size}
+  .grand-seul{display:none}
+  @container (min-width:1500px){
+    .colonne{max-width:none}
+    .corps:not(.une-colonne){grid-template-columns:minmax(500px,560px) 1fr;align-items:start}
+    /* collante seulement si elle tient dans l'écran : la classe vient du script */
+    .corps:not(.une-colonne) .aside.collante{position:sticky;top:48px}
+    /* index des alertes : en clair en grand écran, compact et replié en deçà (P10) */
+    .grand-seul{display:block}
+    .petit-seul{display:none}
+  }
+  @container (max-width:640px){
+    header.entete{grid-template-columns:1fr}
+    header.entete>.score{grid-row:auto;grid-column:1;text-align:left}
+  }
 
-  /* titres de section */
-  .sect{display:flex;align-items:baseline;gap:12px;margin:34px 0 12px;font:600 11px var(--mono);letter-spacing:.15em;text-transform:uppercase;color:var(--paper-faint)}
-  .sect::after{content:"";flex:1;height:1px;background:var(--ink-line)}
-  .sect small{font-weight:400;letter-spacing:0;text-transform:none;color:var(--paper-muted)}
+  h2{display:flex;align-items:baseline;gap:10px;font:600 var(--t-s) var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--paper-faint);margin:0 0 10px}
+  h2::after{content:"";flex:1;height:1px;background:var(--ink-line)}
+  h2 small{font:var(--t-s) var(--ui);letter-spacing:0;text-transform:none;color:var(--paper-muted)}
 
-  /* à lancer */
-  .launch{display:grid;gap:10px}
-  .lcard{background:var(--ink);border:1px solid var(--ink-line);border-left:3px solid var(--ok);border-radius:6px;padding:12px 14px}
-  .lcard.encours{border-left-color:var(--run)}
-  .lcard.humain{border-left-color:var(--danger)}
-  .lhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
-  .lhead .vid{font:600 13px var(--mono);color:var(--copper)}
-  .lhead .t{font-weight:500}
-  .lhead .note{font:11.5px var(--mono);color:var(--run);margin-left:auto}
-  .lhead .note.humain{color:var(--danger)}
+  /* anomalies (P1, P4, P5) : pull en échec, sans états, dérives — rouge = cassé */
+  #anomalies{display:grid;gap:10px}
+  .anomalie{border:1px solid var(--danger);background:var(--danger-bg);border-radius:6px;padding:10px 14px;display:grid;gap:6px;min-width:0}
+  .anomalie p{font-size:var(--t-m);overflow-wrap:anywhere}
+  .anomalie strong{color:var(--danger)}
+  .anomalie .bloque{font-size:var(--t-s);color:var(--paper)}
+  .anomalie code{font-size:var(--t-s);user-select:all}
 
-  .cmd{display:flex;align-items:stretch;border:1px solid var(--ink-line);border-radius:5px;overflow:hidden;background:var(--ink-deep)}
-  .cmd code{flex:1;padding:8px 12px;font-size:13px;color:var(--paper);user-select:all;white-space:nowrap;overflow-x:auto}
-  .cmd button{border:0;border-left:1px solid var(--ink-line);background:var(--ink-2);color:var(--paper-muted);font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:0 14px;cursor:pointer;min-width:84px}
+  /* bloc Maintenant (P1) */
+  #maintenant{background:var(--ink);border:1px solid var(--ink-line);border-radius:8px;padding:12px 14px 14px;display:grid;gap:12px;scroll-margin-top:48px;min-width:0}
+  #maintenant>h2{margin:0}
+  .groupe{display:grid;gap:6px;scroll-margin-top:48px;min-width:0}
+  .groupe>h3{font:600 var(--t-s) var(--ui);letter-spacing:.1em;text-transform:uppercase;display:flex;gap:8px;align-items:baseline}
+  .groupe>h3 small{font:var(--t-s) var(--ui);letter-spacing:0;text-transform:none;color:var(--paper-faint)}
+  .g-toi>h3{color:var(--human)} .g-lancer>h3{color:var(--act)} .g-cours>h3{color:var(--flow)}
+  .vide{font-size:var(--t-m);color:var(--paper-faint)}
+  .fini{font-size:var(--t-m);color:var(--ok)}
+  .ligne{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;padding:6px 10px;border-radius:6px;background:var(--ink-deep);border:1px solid var(--ink-line);scroll-margin-top:48px;min-width:0}
+  .ligne .vid{font:600 var(--t-m) var(--mono);color:var(--paper)}
+  .ligne .t{font-weight:500;min-width:0;overflow-wrap:anywhere}
+  .ligne .tags{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 10px;font-size:var(--t-s);color:var(--paper-faint);align-items:baseline;min-width:0}
+  .ligne .tags .debloque{color:var(--act);font-weight:600}
+  .ligne .tags .doute{color:var(--run)}
+  .ligne.toi{border-left:3px solid var(--human)}
+  .ligne.lancer{border-left:3px solid var(--act)}
+  .ligne.cours{border-left:3px solid var(--flow)}
+  .ligne.copiee,.cmd.copiee{opacity:.55}
+  .ligne .consigne{grid-column:1/-1;font-size:var(--t-m);color:var(--paper);overflow-wrap:anywhere}
+  .ligne .de-plan{font-size:var(--t-s);color:var(--human)}
+  .ligne .cmd{grid-column:1/-1}
+  .copie-trace{grid-column:1/-1;font-size:var(--t-s);color:var(--verdigris)}
+  .copie-trace:empty{display:none}
+  .marque{font-size:var(--t-s);color:var(--paper-faint)}
+
+  .cmd{display:flex;align-items:stretch;border:1px solid var(--ink-line);border-radius:5px;overflow:hidden;background:var(--ink-deep);min-width:0}
+  .cmd code{flex:1;min-width:0;padding:6px 10px;font-size:var(--t-m);color:var(--paper);user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
+  .cmd button{border:0;border-left:1px solid var(--ink-line);background:var(--ink-2);color:var(--paper-muted);font:600 var(--t-s) var(--ui);letter-spacing:.06em;text-transform:uppercase;padding:0 12px;cursor:pointer;min-width:78px}
   .cmd button:hover{background:var(--ink-line);color:var(--paper)}
   .cmd button.done{color:var(--ok)}
-  .cmd.muted{opacity:.55}
-  .raison{font:11.5px var(--mono);color:var(--run)}
+  .ligne.lancer .cmd{border:0;background:none}
+  .ligne.lancer .cmd code{padding:2px 0;font-size:var(--t-s);color:var(--paper-muted)}
+  .ligne.lancer .cmd button{border:1px solid var(--ink-line);border-radius:4px;padding:2px 10px;min-width:70px}
 
-  /* vagues */
-  .toggle{font:11.5px var(--mono);color:var(--verdigris);background:none;border:0;cursor:pointer;margin:-4px 0 10px 26px}
-  .waves{position:relative;padding-left:26px}
-  .waves::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--ink-line)}
-  .wave{position:relative;margin-bottom:14px;border:1px solid var(--ink-line);border-radius:8px;background:var(--ink)}
-  .wave::before{content:"";position:absolute;left:-24px;top:16px;width:12px;height:12px;border-radius:50%;background:var(--ink-deep);border:2px solid var(--paper-faint)}
-  .wave.faite::before{background:var(--ok);border-color:var(--ok)}
-  .wave.ouverte{border-color:var(--run)}
-  .wave.ouverte::before{background:var(--run);border-color:var(--run)}
-  .wave.bloquee{border-style:dashed;background:transparent}
-  .wave>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:baseline;padding:12px 14px}
-  .wave>summary::-webkit-details-marker{display:none}
-  .wid{font:600 16px var(--mono);color:var(--copper)}
-  .wtitle{font-weight:500;font-size:14.5px}
-  .wtitle small{display:block;font:11.5px var(--mono);color:var(--paper-faint);font-weight:400;margin-top:2px}
-  .pill{font:600 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:99px;white-space:nowrap}
-  .pill.faite{background:var(--ok-bg);color:var(--ok)}
-  .pill.ouverte{background:var(--run-bg);color:var(--run)}
-  .pill.bloquee{border:1px dashed var(--ink-line);color:var(--paper-faint)}
-  .wave.faite>summary{padding:8px 14px}
-  .wave.faite .wtitle{color:var(--paper-muted);font-size:13px}
-  .wave.faite .wid{font-size:13px}
+  /* bandeau de modification (P3 : une ligne, bordure grise, annulation discrète) */
+  .modif{border:1px solid var(--ink-line);border-radius:6px;padding:8px 12px;font-size:var(--t-m);min-width:0}
+  .modif .resume{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;color:var(--paper-muted)}
+  .modif .resume strong{color:var(--paper);font-weight:600}
+  .modif .queue{display:inline-flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+  .modif button.lien{background:none;border:0;color:var(--verdigris);cursor:pointer;padding:0}
+  .modif code{font-size:var(--t-s);color:var(--paper-faint);user-select:all}
+  .modif ul{list-style:none;margin-top:8px;max-height:240px;overflow:auto;font-size:var(--t-s);color:var(--paper-muted);display:grid;gap:2px}
+  .modif ul[hidden]{display:none}
+  .modif ul b{font-family:var(--mono);color:var(--paper);font-weight:600}
+
+  /* index des alertes (P10) : actives puis historique replié ; libellés-liens vers la voie, quand l'alerte en a une */
+  .index-alertes{min-width:0}
+  .index-alertes>h2{margin-bottom:6px}
+  .renvois{list-style:none;display:grid;gap:4px;font-size:var(--t-s)}
+  .renvois li{min-width:0;overflow-wrap:anywhere}
+  details.pli{min-width:0}
+  details.pli>summary{font-size:var(--t-s);color:var(--paper-faint);padding:2px 0}
+  details.pli>summary::before{content:"▸ "}
+  details.pli[open]>summary::before{content:"▾ "}
+  details.pli[open]>summary{margin-bottom:4px}
+  .compact-alertes>summary{font-size:var(--t-m);color:var(--run)}
+  .compact-alertes.neutre>summary{color:var(--paper-muted)}
+
+  /* colonne de droite : la frise des vagues, puis le bas de page */
+  .main>section{margin-bottom:28px}
+  .segbar{display:flex;gap:3px;height:10px;margin:0 0 4px}
+  .seg{position:relative;display:block;border-radius:2px;background:var(--ink-line);overflow:hidden;min-width:6px}
+  .seg:hover{outline:1px solid var(--paper-faint)}
+  .seg i{position:absolute;inset:0 auto 0 0;background:var(--ok)}
+  .seg.bloquee{background:color-mix(in oklch,var(--run) 35%,var(--ink-line))}
+  .seg.courant{outline:1px solid var(--paper-muted);outline-offset:1px}
+  /* étiquettes de la frise : une étiquette trop étroite est omise par le script,
+     jamais coupée ; celle d'une vague non faite ou de la dernière tient toujours */
+  .seglbl{display:flex;gap:3px;font:var(--t-s) var(--ui);color:var(--paper-faint);height:18px;overflow:hidden;margin-bottom:8px}
+  .seglbl a{min-width:6px;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:clip}
+  .seglbl a.garde{flex-shrink:0!important;min-width:max-content;overflow:visible}
+  .seglbl a.courant{color:var(--paper);font-weight:600}
+  .seglbl a.tourne{color:var(--flow)} .seglbl a.lancer{color:var(--act)} .seglbl a.toi{color:var(--human)} .seglbl a.bloquee{color:var(--run)}
+  .tete-frise{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:0 0 10px}
+  .note-ordre{font-size:var(--t-s);color:var(--paper-faint)}
+  #bascule-faites{font-size:var(--t-s);color:var(--verdigris);background:none;border:0;cursor:pointer;padding:0}
+
+  .waves{position:relative;padding-left:24px;display:grid;gap:10px}
+  .waves::before{content:"";position:absolute;left:7px;top:6px;bottom:6px;width:2px;background:var(--ink-line)}
+  .wave{position:relative;border:1px solid var(--ink-line);border-radius:8px;background:var(--ink);scroll-margin-top:48px;min-width:0}
+  .wave::before{content:"";position:absolute;left:-23px;top:14px;width:12px;height:12px;border-radius:50%;background:var(--ink-deep);border:2px solid var(--paper-faint)}
+  .wave.faite::before{background:var(--ok);border-color:var(--ok);top:9px}
+  .wave.ouverte,.wave.lancer{border-color:var(--paper-muted)}
+  .wave.lancer::before{background:var(--act);border-color:var(--act)}
+  .wave.tourne{border-color:var(--flow)} .wave.tourne::before{background:var(--flow);border-color:var(--flow)}
+  .wave.toi{border-color:var(--human)} .wave.toi::before{background:var(--human);border-color:var(--human)}
+  .wave.bloquee{border-color:var(--run)} .wave.bloquee::before{background:var(--run);border-color:var(--run)}
+  .wave.attend{border-style:dashed;background:transparent}
+  /* vague courante (la première non faite) : point plus gros, cerclé de la couleur de son état */
+  .wave.courant::before{left:-26px;top:11px;width:18px;height:18px;box-shadow:0 0 0 3px var(--ink-deep),0 0 0 5px var(--anneau,var(--paper-muted))}
+  .wave.courant.lancer{--anneau:var(--act)} .wave.courant.tourne{--anneau:var(--flow)} .wave.courant.toi{--anneau:var(--human)} .wave.courant.bloquee{--anneau:var(--run)}
+  .whead{display:grid;grid-template-columns:52px 1fr auto;gap:4px 10px;align-items:baseline;padding:10px 14px}
+  .whead.avec-jauge{padding-bottom:0}
+  .wid{font:600 var(--t-l) var(--mono);color:var(--paper)}
+  .wtitle{font-weight:500;font-size:var(--t-l);min-width:0;overflow-wrap:anywhere}
+  .wtitle small{display:block;font-size:var(--t-s);color:var(--paper-faint);font-weight:400}
+  .pill{font:600 var(--t-s) var(--ui);padding:2px 8px;border-radius:99px;white-space:nowrap}
+  .pill.lancer{border:1px solid var(--act);color:var(--act)}
+  .pill.ouverte{border:1px solid var(--paper-muted);color:var(--paper)}
+  .pill.tourne{border:1px solid var(--flow);color:var(--flow)}
+  .pill.toi{border:1px solid var(--human);color:var(--human)}
+  .pill.bloquee{background:var(--run-bg);color:var(--run);cursor:help}
+  .pill.attend,.pill.inconnu{border:1px dashed var(--paper-faint);color:var(--paper-muted)}
+  /* jauge de vague : 4 px, piste visible, collée au bas de l'en-tête (P9) */
+  .jauge{grid-column:1/-1;height:4px;margin:8px -14px 0;background:var(--ink-line);overflow:hidden}
+  .jauge i{display:block;height:100%;background:var(--ok)}
+  /* vague faite : une ligne, dépliable seule (P6) */
+  .wave.faite>summary{display:grid;grid-template-columns:52px 1fr auto;gap:4px 10px;align-items:baseline;padding:6px 14px}
+  .wave.faite>summary .wid,.wave.faite>summary .wtitle{font-size:var(--t-m);color:var(--paper-muted)}
+  .wave.faite>summary .ok-sym{color:var(--ok)}
+  .wave.faite>summary .nb{font-size:var(--t-s);color:var(--paper-faint);white-space:nowrap}
+  /* voies d'une vague : 1 colonne sous ~720 px de contenu, 2 jusqu'à ~1100 px, 3 au-delà (P8, D3 révisée) */
   .wbody{border-top:1px solid var(--ink-line);display:grid}
-  .wbody.par{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-  .par-hint{font:11px var(--mono);color:var(--paper-faint);padding:6px 14px 0;grid-column:1/-1}
-  .voie{padding:12px 14px;border-bottom:1px solid var(--ink-line);display:flex;flex-direction:column;gap:8px;min-width:0}
-  .wbody.par .voie{border-right:1px solid var(--ink-line)}
-  .voie:last-child{border-bottom:0}
-  .vh{display:flex;gap:8px;align-items:baseline}
-  .vh .vid{white-space:nowrap;font:600 12px var(--mono);color:var(--copper)}
-  .vh .t{font-size:13.5px}
-  .vh .mk{margin-left:auto;font:13px var(--mono)}
-  .mk.done{color:var(--ok)} .mk.run{color:var(--run)} .mk.todo{color:var(--paper)} .mk.none{color:var(--ink-line)}
-  .notes{font:11.5px var(--mono);color:var(--paper-muted)}
-  .chain{display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center}
-  .chain .arr{color:var(--ink-line);font:12px var(--mono);padding:0 3px}
-  .chip{display:inline-flex;gap:6px;align-items:baseline;font:12px var(--mono);padding:2px 8px;border-radius:4px;border:1px solid var(--ink-line);background:var(--ink-deep)}
-  .chip em{font-style:normal;font-size:10.5px;color:var(--paper-faint)}
+  .voie{padding:10px 14px;display:flex;flex-direction:column;gap:6px;min-width:0;border-top:1px solid var(--ink-line);scroll-margin-top:48px}
+  .wbody>.voie:first-child{border-top:0}
+  @container (min-width:720px){
+    .wbody.c2,.wbody.c3{grid-template-columns:repeat(2,1fr)}
+    .wbody.c2>.voie,.wbody.c3>.voie{border-top:0;border-right:1px solid var(--ink-line)}
+  }
+  @container (min-width:1100px){
+    .wbody.c3{grid-template-columns:repeat(3,1fr)}
+  }
+  .vh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .vh .vid{white-space:nowrap;font:600 var(--t-m) var(--mono);color:var(--paper)}
+  .vh .t{font-size:var(--t-m);flex:1;min-width:0;overflow-wrap:anywhere}
+  .etiq{font:var(--t-s) var(--ui);white-space:nowrap}
+  .etiq.done{color:var(--ok)} .etiq.run{color:var(--flow)} .etiq.todo{color:var(--act)} .etiq.wait{color:var(--paper-faint)}
+  .etiq.toi{color:var(--human)} .etiq.bloq{color:var(--run)}
+  .raison{font-size:var(--t-s);color:var(--run);overflow-wrap:anywhere}
+  .debloque-v{font-size:var(--t-s);color:var(--act);font-weight:600}
+  .chain{display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center;min-width:0}
+  .chain .arr{color:var(--ink-line);font:var(--t-s) var(--mono);padding:0 3px}
+  .chip{display:inline-flex;gap:6px;align-items:baseline;font:var(--t-s) var(--mono);padding:1px 7px;border-radius:4px;border:1px solid var(--ink-line);background:var(--ink-deep);color:var(--paper);max-width:100%;overflow-wrap:anywhere}
+  a.chip:hover{text-decoration:none;border-color:var(--paper-muted)}
+  .chip em{font:var(--t-s) var(--ui);font-style:normal;color:var(--paper-faint)}
   .chip.shipped,.chip.merged{border-color:transparent;background:var(--ok-bg);color:var(--ok)}
   .chip.shipped em,.chip.merged em{color:var(--ok)}
-  .chip.wip{border-color:var(--run);color:var(--run)}
-  .chip.wip em{color:var(--run)}
+  .chip.wip{border-color:var(--flow);color:var(--flow)}
+  .chip.wip em{color:var(--flow)}
   .chip.maturing{border-style:dashed}
-  .chip.human{border-color:var(--danger);color:var(--danger)}
-  .chip[title]{cursor:help}
-  details.files>summary{font:11px var(--mono);color:var(--paper-faint);cursor:pointer;list-style:none}
-  details.files>summary::before{content:"▸ "}
-  details.files[open]>summary::before{content:"▾ "}
-  details.files ul{list-style:none;font:11.5px var(--mono);color:var(--paper-muted);padding:4px 0 0 12px}
-  .wave-alerts{padding:10px 14px;border-top:1px solid var(--ink-line);font-size:12.5px;color:var(--paper-muted);background:color-mix(in oklch,var(--run) 5%,transparent)}
-  .wave-alerts::before{content:"⚠ ";color:var(--run)}
+  span.chip[title]{cursor:help}
+  .etapes{list-style:none;display:grid;gap:3px;font-size:var(--t-m);overflow-wrap:anywhere}
+  .etapes li::before{content:"✋ ";color:var(--human)}
+  .etapes.faites{color:var(--paper-faint)}
+  .etapes.faites li::before{content:"✓ ";color:var(--ok)}
+  details.files>summary,details.notes-pliees>summary{font-size:var(--t-s);color:var(--paper-faint)}
+  details.files>summary::before,details.notes-pliees>summary::before{content:"▸ "}
+  details.files[open]>summary::before,details.notes-pliees[open]>summary::before{content:"▾ "}
+  details.files ul{list-style:none;font-size:var(--t-s);color:var(--paper-muted);padding:4px 0 0 12px;overflow-wrap:anywhere}
+  details.notes-pliees .etapes{padding:4px 0 0 12px}
+  .walerte{padding:8px 14px;border-top:1px solid var(--ink-line);font-size:var(--t-m);color:var(--paper-muted);background:color-mix(in oklch,var(--run) 5%,transparent);overflow-wrap:anywhere}
+  .walerte strong{color:var(--run)}
+  .walertes-hist{padding:6px 14px;border-top:1px solid var(--ink-line)}
+  .walertes-hist .walerte{border-top:0;padding:4px 0;background:none;color:var(--paper-faint)}
+  .walertes-hist .walerte strong{color:var(--paper-muted)}
 
-  /* alertes et annexes */
-  .alerts{list-style:none;counter-reset:a;display:grid;gap:8px}
-  .alert{counter-increment:a;background:var(--ink);border-left:3px solid var(--run);border-radius:4px;padding:9px 14px 9px 40px;position:relative;font-size:13px;color:var(--paper-muted)}
-  .alert::before{content:counter(a);position:absolute;left:12px;top:9px;font:600 12px var(--mono);color:var(--run)}
-  .flat{font:12.5px var(--mono);color:var(--paper-muted)}
-  .warn{border:1px solid var(--ink-line);border-left:3px solid var(--run);background:var(--ink);border-radius:4px;padding:10px 14px;margin-top:8px;font-size:12.5px;color:var(--paper-muted)}
-  .warn.human{border-left-color:var(--danger)}
-  .warn.drift{border-left-color:var(--verdigris)}
+  /* bas de page, ordre fixe (P10) : gestes → gestes faits → en attente → « À maturer avant placement » → hors vagues → règles du plan */
+  .bas{display:grid;gap:22px;min-width:0}
+  .flat{font:var(--t-s) var(--mono);color:var(--paper-muted);overflow-wrap:anywhere}
+  .warn{border:1px solid var(--ink-line);border-left:3px solid var(--run);background:var(--ink);border-radius:4px;padding:8px 14px;margin-top:8px;font-size:var(--t-m);color:var(--paper-muted);overflow-wrap:anywhere}
+  .warn.human{border-left-color:var(--human)}
+  .warn.human::before{content:"✋ ";color:var(--human)}
+  .hors-liste{list-style:none;display:grid;gap:4px}
+  .hors-liste li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;font-size:var(--t-m);padding:4px 0;border-bottom:1px solid var(--ink-line);min-width:0}
+  .hors-liste li>*{min-width:0;overflow-wrap:anywhere}
+  .hors-liste .id{font:600 var(--t-s) var(--mono)}
+  details.regles>summary h2,details.gestes-faits>summary h2{margin:0}
+  details.regles>summary h2::before,details.gestes-faits>summary h2::before{content:"▸";letter-spacing:0}
+  details.regles[open]>summary h2::before,details.gestes-faits[open]>summary h2::before{content:"▾"}
+  details.regles ol{margin-top:10px;padding-left:22px;display:grid;gap:6px;font-size:var(--t-m);color:var(--paper-muted);overflow-wrap:anywhere}
+  /* gestes déclarés faits (SKILL-214) : un seul domicile, replié, marqués ✓ fait */
+  details.gestes-faits ul{list-style:none;margin-top:10px;display:grid;gap:6px;font-size:var(--t-m);color:var(--paper-faint);overflow-wrap:anywhere}
+  details.gestes-faits .etiq{margin-right:8px}
+  /* une alerte active de gravité haute (SKILL-214) : « prioritaire » devant son accroche */
+  .prioritaire{color:var(--run)}
 
-  footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--ink-line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font:11px var(--mono);color:var(--paper-faint)}
+  footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--ink-line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:var(--t-s);color:var(--paper-faint)}
 
-  @media (max-width:640px){
-    header{grid-template-columns:1fr}
-    .score{grid-row:auto;grid-column:1;text-align:left}
-    .wave>summary{grid-template-columns:44px 1fr}
-    .wave>summary .pill{grid-column:2;justify-self:start}
-    .waves{padding-left:18px}.waves::before{left:4px}.wave::before{left:-19px}
+  @container (max-width:640px){
+    .whead,.wave.faite>summary{grid-template-columns:44px 1fr}
+    .whead .pill,.wave.faite>summary .nb{grid-column:2;justify-self:start}
   }
 </style>
 </head>
 <body>
-<div class="frame">
-  <header data-genere="" data-sha="">
-    <p class="kicker">◆ SUIVI</p>
+<div class="page">
+<div class="colonne">
+  <div id="barre-collante"></div>
+  <header class="entete" data-genere="" data-sha="">
+    <p class="ariane"><a id="lien-index">← index des plans</a></p>
     <h1 id="titre"></h1>
-    <p class="meta"><span id="meta"></span> · <span id="age"></span> · <a id="lien-index">index des plans</a></p>
-    <div class="score" id="score"></div>
+    <p class="etat" id="ligne-etat"><span id="age"></span></p>
+    <div class="compteurs" id="compteurs"></div>
   </header>
-  <main id="contenu"></main>
+  <div class="corps" id="corps">
+    <div class="aside" id="aside"></div>
+    <main class="main" id="contenu"></main>
+  </div>
   <footer>
-    <span>○ pas commencé   ▶ en cours   ✔ fait</span>
+    <span>○ à lancer · ▶ en cours · ✓ fait · ⏸ attend · ⊘ bloquée · ✋ à toi · ⚠ alerte</span>
     <span>Aucun fichier suivi par git n'a été modifié.</span>
   </footer>
+</div>
 </div>
 <script type="application/json" id="donnees-suivi"></script>
 <script>
   (function () {
+    'use strict';
     const donnees = JSON.parse(document.getElementById('donnees-suivi').textContent || '{}');
+    const D = donnees;
     const entete = document.querySelector('header');
     const age = document.getElementById('age');
-    const contenu = document.getElementById('contenu');
     const genere = new Date(entete.dataset.genere).getTime();
+    // Le motif d'id de ticket : le texte ET les drapeaux de MOTIF_ID de render.mjs (A63).
+    const RE_TICKET = /[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+/g;
+    const LIVRE = { shipped: true, merged: true };
+    // État d'une vague (`etatVague` de `modele`) : un symbole, le même sur la
+    // frise et sur la pastille de la vague (P4, P7) ; ⊘, jamais l'emoji d'interdit.
+    const SYMBOLE_VAGUE = { faite: '✓', attend: '⏸', tourne: '▶', lancer: '○', toi: '✋', bloquee: '⊘', ouverte: '○', inconnu: '·' };
+    const LIBELLE_VAGUE = { faite: 'faite', attend: 'attend', tourne: 'en cours', lancer: 'à lancer', toi: 'à toi', bloquee: 'bloquée', ouverte: 'ouverte', inconnu: 'état inconnu' };
+    const LIBELLE_STATUT = { shipped: '✓', merged: '✓', wip: '▶ wip', todo: 'todo', maturing: 'à maturer', parked: 'parqué', wont: 'abandonné' };
+    const PLURIELS = { 'livré': 'livrés', 'abandonné': 'abandonnés', 'ouvert': 'ouverts', 'parqué': 'parqués' };
 
+    // ---- outils
     function el(tag, classe, texte) {
       const n = document.createElement(tag);
       if (classe) n.className = classe;
       if (texte !== undefined && texte !== null) n.textContent = texte;
       return n;
     }
+    function lien(href, texte, classe) {
+      const a = el('a', classe, texte);
+      a.href = href;
+      return a;
+    }
     function deuxChiffres(n) { return (n < 10 ? '0' : '') + n; }
-    function dateCourte(ms) {
+    function heure(ms) {
       const d = new Date(ms);
-      return deuxChiffres(d.getDate()) + '/' + deuxChiffres(d.getMonth() + 1) + ' ' +
-        deuxChiffres(d.getHours()) + ':' + deuxChiffres(d.getMinutes());
+      return deuxChiffres(d.getHours()) + ':' + deuxChiffres(d.getMinutes());
     }
-    function libresTexte(n) {
-      if (n === 0) return 'aucune voie libre';
-      return n === 1 ? '1 voie libre' : n + ' voies libres';
+    function dateLongue(ms) {
+      const d = new Date(ms);
+      return deuxChiffres(d.getDate()) + '/' + deuxChiffres(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + heure(ms);
     }
-    const CLASSE_MARQUEUR = { '✔': 'done', '▶': 'run', '○': 'todo' };
-    const LIBELLE_STATUT = { shipped: '✔', merged: '✔', wip: '▶ wip', todo: 'todo', maturing: 'à maturer', parked: 'parqué', wont: 'wont' };
-    const voies = donnees.voies || [];
-    const vagues = donnees.vagues || [];
-    const vaguesParId = {};
-    vagues.forEach(function (vg) { vaguesParId[vg.id] = vg; });
-    const voiesParVague = {};
-    voies.forEach(function (v) { (voiesParVague[v.vague] = voiesParVague[v.vague] || []).push(v); });
-
-    // ---- en-tête
-    document.title = 'SUIVI — ' + (donnees.sujet || '');
-    document.getElementById('titre').textContent = donnees.sujet || '';
-    document.getElementById('meta').textContent =
-      (donnees.depot || '') + ' · main ' + (donnees.sha || '') +
-      (donnees.pullEchoue ? ' (état local)' : '') + ' · ' + dateCourte(genere);
-    if (donnees.index) document.getElementById('lien-index').href = donnees.index;
-    if (donnees.progression) {
-      const score = document.getElementById('score');
-      const p = donnees.progression;
-      const b = el('b', null, String(p.faits));
-      b.appendChild(el('small', null, ' / ' + p.total));
-      score.appendChild(b);
-      const pct = p.total > 0 ? Math.round((100 * p.faits) / p.total) : 0;
-      score.appendChild(el('span', null, 'tickets livrés · ' + pct + ' %'));
+    function pluriel(n, s, p) { return n + ' ' + (n > 1 ? (p || s + 's') : s); }
+    // Une durée écoulée, jamais une date (P9) : minutes, puis heures, puis jours.
+    function duree(ms) {
+      const min = Math.max(0, Math.floor(ms / 60000));
+      if (min < 60) return min + ' min';
+      const h = Math.floor(min / 60);
+      if (h < 24) return h + ' h';
+      return Math.floor(h / 24) + ' j';
     }
-
-    // ---- barre segmentée par vague (absente sans états)
-    if (!donnees.sansEtats && vagues.length > 0) {
-      const barre = el('div', 'segbar');
-      const libelles = el('div', 'seglbl');
-      vagues.forEach(function (vg) {
-        const total = vg.ticketsTotal || 0;
-        const poids = Math.max(total, 1);
-        const part = vg.etat === 'faite' ? 1 : total > 0 ? vg.ticketsFaits / total : 0;
-        const seg = el('div', 'seg ' + vg.etat);
-        seg.style.flex = String(poids);
-        seg.title = vg.id + ' — ' + (vg.titre || '') + ' (' + vg.ticketsFaits + '/' + total + ')';
-        const rempli = el('i');
-        rempli.style.width = Math.round(part * 100) + '%';
-        seg.appendChild(rempli);
-        barre.appendChild(seg);
-        const lbl = el('span', null, vg.id);
-        lbl.style.flex = String(poids);
-        libelles.appendChild(lbl);
+    function ageCourant(ms) {
+      const ecoule = Date.now() - ms;
+      return ecoule < 60000 ? 'à l’instant' : 'il y a ' + duree(ecoule);
+    }
+    function uniques(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
+    function echapperMotif(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+    // Position d'un identifiant cité comme mot entier dans un texte, -1 sinon :
+    // `V1` n'est pas cité par `V1-a`, ni `V1-a` par `V1-ab`.
+    function positionDe(texte, id) {
+      const m = new RegExp('(^|[^A-Za-z0-9_-])' + echapperMotif(id) + '(?![A-Za-z0-9_-])').exec(String(texte));
+      return m ? m.index + m[1].length : -1;
+    }
+    // Parmi des ids, celui que le texte cite le plus tôt ; null si aucun.
+    function premierCite(texte, ids) {
+      let meilleur = null;
+      let pos = -1;
+      ids.forEach(function (id) {
+        const i = positionDe(texte, id);
+        if (i >= 0 && (pos < 0 || i < pos)) { pos = i; meilleur = id; }
       });
-      contenu.appendChild(barre);
-      contenu.appendChild(libelles);
+      return meilleur;
     }
-    if (donnees.depuis) contenu.appendChild(el('p', 'delta', donnees.depuis));
+    // Les alertes actives, gravité `haute` d'abord (SKILL-214, P10) ; à gravité
+    // égale, l'ordre reçu (celui du plan) est conservé — par construction, deux
+    // filtres successifs, sans dépendre de la stabilité d'un `sort`.
+    function trierParGravite(liste) {
+      const hautes = liste.filter(function (a) { return a.gravite === 'haute'; });
+      const autres = liste.filter(function (a) { return a.gravite !== 'haute'; });
+      return hautes.concat(autres);
+    }
 
-    // ---- bandeaux
-    if (donnees.brouillon) contenu.appendChild(el('p', 'bandeau brouillon', "PROPOSITION — rien n'est figé"));
-    if (donnees.pullEchoue) contenu.appendChild(el('p', 'bandeau', 'état local — le pull de main a échoué'));
-    if (donnees.sansEtats) contenu.appendChild(el('p', 'bandeau', 'sans états — pas de backlog.json dans le checkout main'));
-    if (donnees.termine) contenu.appendChild(el('p', 'fini', '✔ Plan terminé'));
-    const modif = donnees.modification;
-    if (modif) {
-      const bloc = el('div', 'applique');
-      bloc.appendChild(el('h3', null, '↻ plan modifié le ' + modif.date));
-      // Copie précédente perdue en cours de geste : mouvements inconnus, et
-      // aucune annulation promise — l'outil la refuserait.
-      const prevPerdue = !modif.creation && !Array.isArray(modif.mouvements);
-      const liste = el('ul');
-      const lignes = modif.creation ? ['plan créé'] : prevPerdue ? ['inconnu — copie précédente introuvable ou illisible'] : modif.mouvements;
-      if (lignes.length === 0) liste.appendChild(el('li', null, 'aucun changement de structure'));
-      lignes.forEach(function (m) { liste.appendChild(el('li', null, m)); });
-      bloc.appendChild(liste);
-      if (prevPerdue) {
-        bloc.appendChild(el('p', 'undo', 'Annulation impossible — copie précédente introuvable ou illisible'));
-      } else {
-        const undo = el('p', 'undo', "Pas d'accord ? ");
-        undo.appendChild(el('code', null, '/suivi --annuler'));
-        undo.appendChild(document.createTextNode(' — possible tant que ce bandeau est affiché'));
-        bloc.appendChild(undo);
-      }
-      contenu.appendChild(bloc);
+    // ---- stockage local : une famille de clés suivi:<depot>:<sujet>:<usage>
+    // (usage copie:<genere> pour la trace de copie ; ouvert pour le dépliage),
+    // toujours sous try/catch.
+    function cleStockage(usage) {
+      return 'suivi:' + (donnees.depot || '') + ':' + (donnees.sujet || '') + ':' + usage;
+    }
+    function lireStockage(cle) {
+      try { return JSON.parse(localStorage.getItem(cle) || '{}') || {}; } catch (e) { return {}; }
+    }
+    function ecrireStockage(cle, valeur) {
+      try { localStorage.setItem(cle, JSON.stringify(valeur)); } catch (e) { /* facultatif */ }
+    }
+    // La trace « copiée à » est propre à une génération, et l'origine file:// est
+    // commune à toutes les pages : les traces d'une autre génération du même plan
+    // sont supprimées au chargement. Le brouillon (<slug>.draft.html) et la page
+    // définitive (<slug>.html) coexistent pendant un --replan, parfois ouverts
+    // côte à côte et rechargés chaque minute : chacun a sa famille de traces
+    // (copie-brouillon: / copie:) et ne purge que la sienne.
+    function purgerTraces(garder) {
+      const prefixe = cleStockage(D.brouillon ? 'copie-brouillon:' : 'copie:');
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.indexOf(prefixe) === 0 && k !== garder) localStorage.removeItem(k);
+        }
+      } catch (e) { /* stockage indisponible : rien à purger */ }
+    }
+    const CLE_TRACES = D.brouillon ? cleStockage('copie-brouillon:' + entete.dataset.genere) : cleStockage('copie:' + entete.dataset.genere);
+    purgerTraces(CLE_TRACES);
+    const traces = lireStockage(CLE_TRACES);
+    function noterCopie(id) {
+      const t = lireStockage(CLE_TRACES);
+      t[id] = heure(Date.now());
+      ecrireStockage(CLE_TRACES, t);
+      traces[id] = t[id];
+      return t[id];
+    }
+    // Étiquettes de la frise, re-mesurées au chargement et au redimensionnement.
+    const etiquettes = [];
+    // Ce qui est déplié (`details[data-memo]`) survit à la régénération, par plan
+    // (P6) : une seule clé, commune au brouillon et à la page définitive.
+    const CLE_OUVERT = cleStockage('ouvert');
+    function memoriser(id, ouvert) {
+      const o = lireStockage(CLE_OUVERT);
+      o[id] = ouvert;
+      ecrireStockage(CLE_OUVERT, o);
+    }
+    function restaurerDepliage(zone) {
+      const o = lireStockage(CLE_OUVERT);
+      zone.querySelectorAll('details[data-memo]').forEach(function (d) {
+        if (typeof o[d.dataset.memo] === 'boolean') d.open = o[d.dataset.memo];
+        d.addEventListener('toggle', function () { memoriser(d.dataset.memo, d.open); });
+      });
     }
 
     // ---- blocs communs
-    function titreSection(libelle, sousTitre) {
-      const t = el('p', 'sect', libelle);
+    function titreSection(libelle, sousTitre, niveau) {
+      const t = el(niveau || 'h2', null, libelle);
       if (sousTitre) t.appendChild(el('small', null, sousTitre));
       return t;
     }
-    function boutonCopier(code, texte) {
+    function boutonCopier(code, texte, apres) {
       const bouton = el('button', null, 'Copier');
       bouton.type = 'button';
       function reussi() {
         bouton.textContent = 'Copié ✓';
         bouton.classList.add('done');
         setTimeout(function () { bouton.textContent = 'Copier'; bouton.classList.remove('done'); }, 1400);
+        if (apres) apres();
       }
       function repli() {
         const plage = document.createRange();
@@ -314,188 +511,1199 @@
       });
       return bouton;
     }
-    function blocCommande(v) {
-      if (!v.commande) return null;
-      const bloc = el('div', 'cmd');
-      const code = el('code', null, v.commande);
-      bloc.appendChild(code);
-      if (v.commandeActive) {
-        bloc.appendChild(boutonCopier(code, v.commande));
-      } else {
-        bloc.classList.add('muted');
+    // Une étape « /cmd ARG --drapeau suite en prose » : la commande s'arrête au
+    // premier mot qui n'est ni un /verbe, ni un --drapeau, ni un identifiant en
+    // capitales ; « — » sépare explicitement la commande de sa consigne.
+    function decouperCommande(e) {
+      const i = e.indexOf(' — ');
+      if (i > 0) return [e.slice(0, i), e.slice(i + 3)];
+      const mots = e.split(' ');
+      let n = 0;
+      while (n < mots.length && /^(\/\S+|--?\S+|[A-Z][A-Z0-9-]*\d+)$/.test(mots[n])) n++;
+      return [mots.slice(0, n).join(' '), mots.slice(n).join(' ')];
+    }
+    // Le lien d'une puce de ticket (P9) : le `file` du ticket sous la racine du
+    // checkout main (SKILL-213), ouvert dans VS Code. `encodeURI` laisse passer
+    // `#` et `?`, échappés ensuite. Sans l'un des deux : pas de lien.
+    function lienTicket(t) {
+      if (D.racine && t.fichier) {
+        return ('vscode://file/' + encodeURI(D.racine + '/' + t.fichier)).replace(/#/g, '%23').replace(/\?/g, '%3F');
       }
-      return bloc;
+      return null;
     }
     function pastille(t) {
-      const c = el('span', 'chip' + (t.statut ? ' ' + t.statut : ''), t.id);
+      const href = lienTicket(t);
+      const classe = 'chip' + (t.statut ? ' ' + t.statut : '');
+      const c = href ? lien(href, t.id, classe) : el('span', classe, t.id);
       if (t.titre) c.title = t.titre;
       if (t.statut) c.appendChild(el('em', null, LIBELLE_STATUT[t.statut] || t.statut));
       return c;
     }
-    function chaine(v) {
-      const c = el('div', 'chain');
-      (v.tickets || []).forEach(function (t, i) {
-        if (i > 0) c.appendChild(el('span', 'arr', '→'));
-        c.appendChild(pastille(t));
+
+    // ---- modèle : les prédicats du lot (SKILL-212 les réutilise sans les redéfinir)
+    function modele(D) {
+      const voies = D.voies || [];
+      const vagues = D.vagues || [];
+      const vagueParId = {};
+      vagues.forEach(function (vg) { vagueParId[vg.id] = vg; });
+      const voieParId = {};
+      voies.forEach(function (v) { voieParId[v.id] = v; });
+      const voiesDe = {};
+      voies.forEach(function (v) { (voiesDe[v.vague] = voiesDe[v.vague] || []).push(v); });
+      const idsVoies = voies.map(function (v) { return v.id; });
+      const statut = {};
+      const voieDuTicket = {};
+      voies.forEach(function (v) {
+        (v.tickets || []).forEach(function (t) { statut[t.id] = t.statut; voieDuTicket[t.id] = v.id; });
       });
-      (v.etapes || []).forEach(function (e) { c.appendChild(el('span', 'chip human', '✋ ' + e)); });
+      (D.horsVagues || []).forEach(function (h) {
+        if (!h || typeof h !== 'object') return;
+        const cites = String(h.id).match(RE_TICKET) || [];
+        if (cites.length) statut[cites[0]] = h.statut;
+      });
+      // SKILL-262 : les entrées de `aMaturer`, dont l'id est l'entrée même.
+      (D.aMaturer || []).forEach(function (a) {
+        if (a && typeof a === 'object') statut[a.id] = a.statut;
+      });
+
+      const faite = (v) => v.marqueur === '✔';
+      const debloquee = (v) => { const vg = vagueParId[v.vague]; return Boolean(vg && vg.debloquee); };
+      const tourne = (v) => v.marqueur === '▶';
+      const lancable = (v) => Boolean(v.commandeActive) && !faite(v);
+      const aToi = (v) => Boolean(v.humain) && !faite(v) && debloquee(v);
+      // SKILL-231 : une voie bridée par la limite de voies actives n'est pas bloquée —
+      // elle attend une place, sa vague reste ouverte, sa carte dit pourquoi.
+      const bridee = (v) => !faite(v) && !v.humain && v.marqueur === '○' && debloquee(v) && Boolean(v.bridee);
+      const bloquee = (v) => !faite(v) && !v.humain && v.marqueur === '○' && debloquee(v) && !v.commandeActive && !v.bridee;
+      const attend = (v) => !faite(v) && !debloquee(v);
+      // Ce qu'une voie débloque : les vagues non faites qui l'attendent.
+      function debloque(v) {
+        return vagues.filter(function (vg) {
+          return vg.etat !== 'faite' && (vg.attend || []).some(function (a) { return a === v.id || a === v.vague; });
+        }).map(function (vg) { return vg.id; });
+      }
+      // Tickets cités et déjà clos (livrés ou abandonnés) : le texte est à revoir (P7).
+      function clos(texte) {
+        return uniques(String(texte).match(RE_TICKET) || []).filter(function (t) { return LIVRE[statut[t]] || statut[t] === 'wont'; });
+      }
+      // Voies dont un ticket est cité par un texte.
+      function voiesCitees(texte) {
+        return uniques((String(texte).match(RE_TICKET) || []).map(function (t) { return voieDuTicket[t]; }).filter(Boolean));
+      }
+      // La voie qu'un texte nomme (par son id réel — un plan peut nommer ses voies
+      // API-a), sinon celle d'un ticket qu'il cite ; null sinon.
+      function rattacher(texte) {
+        const id = premierCite(texte, idsVoies);
+        if (id) return voieParId[id];
+        const vs = voiesCitees(texte);
+        return vs.length ? voieParId[vs[0]] : null;
+      }
+      // Un geste des données est `{ texte, id, fait }` (SKILL-214) : `fait` vaut
+      // true (déclaré fait), false (geste objet non déclaré) ou null (état non dit).
+      // Un geste fait n'a qu'un domicile, « Gestes faits » en bas (P2, P6) : tout
+      // ce qui se calcule sur `gestes` — « À toi », cartes de voie, compteur ✋,
+      // raison « attend un geste humain » — l'ignore.
+      const tousGestes = (D.gestesHumains || []).map(function (g) { return { texte: g.texte, fait: g.fait, voie: rattacher(g.texte), clos: clos(g.texte) }; });
+      const gestes = tousGestes.filter(function (g) { return g.fait !== true; });
+      const gestesFaits = tousGestes.filter(function (g) { return g.fait === true; });
+      // Dérives : en tête, avec ce qu'elles bloquent.
+      const derives = (D.derives || []).map(function (d) {
+        return { texte: d, bloque: voiesCitees(d).filter(function (id) { return !faite(voieParId[id]); }) };
+      });
+      function raisonBloquee(v) {
+        if (v.raison) return { texte: v.raison, derive: false };
+        const d = derives.find(function (x) { return x.bloque.indexOf(v.id) >= 0; });
+        if (d) return { texte: 'dérive : ' + d.texte, derive: true };
+        const ids = (v.tickets || []).map(function (t) { return t.id; });
+        if (gestes.some(function (g) { return ids.some(function (id) { return positionDe(g.texte, id) >= 0; }); })) return { texte: 'attend un geste humain', derive: false };
+        return { texte: 'aucune commande générée', derive: false };
+      }
+      // État d'une vague par ce qu'on peut y faire (P7).
+      function etatVague(vg) {
+        if (vg.etat === 'faite') return 'faite';
+        if (vg.etat === 'bloquee') return 'attend';
+        if (vg.etat !== 'ouverte') return 'inconnu';
+        const s = voiesDe[vg.id] || [];
+        if (s.some(tourne)) return 'tourne';
+        if (s.some(lancable)) return 'lancer';
+        if (s.some(aToi)) return 'toi';
+        if (s.some(bloquee)) return 'bloquee';
+        return 'ouverte';
+      }
+      // Alertes, rangées par leur nature (SKILL-214, P10) : une `regle` — avec ou
+      // sans voies — est une règle du plan, jamais dans une carte ni l'index ;
+      // une `alerte` à voie est rattachée à une vague (la bloquée si le texte en
+      // nomme une) ; une `alerte` sans voie ne vit que dans l'index. Les deux
+      // sont actives ou historiques ; les actives, `haute` d'abord.
+      const alertesVague = {};
+      const regles = [];
+      const toutesAlertes = [];
+      (D.alertes || []).forEach(function (a) {
+        const texte = typeof a === 'string' ? a : a.texte;
+        const vs = typeof a === 'string' ? [] : (a.voies || []);
+        const nature = typeof a === 'string' ? 'regle' : a.nature;
+        const c = clos(texte);
+        const v = voieParId[vs[0]] || null;
+        const item = { texte: texte, clos: c, voie: v ? v.id : null, gravite: typeof a === 'string' ? null : (a.gravite || null), historique: Boolean((v && faite(v)) || c.length) };
+        if (nature === 'regle') { regles.push(item); return; }
+        let cible = null;
+        if (v) {
+          const bloqueesCitees = vagues.filter(function (vg) { return vg.etat === 'bloquee' && vg.id !== v.vague; }).map(function (vg) { return vg.id; });
+          cible = premierCite(texte, bloqueesCitees) || v.vague;
+          (alertesVague[cible] = alertesVague[cible] || []).push(item);
+        }
+        toutesAlertes.push(Object.assign({ vague: cible }, item));
+      });
+      const actives = trierParGravite(toutesAlertes.filter(function (a) { return !a.historique; }));
+      const historiques = toutesAlertes.filter(function (a) { return a.historique; });
+      // Reste du sujet hors vagues, par statut : ni livré ni abandonné (P7).
+      const horsParStatut = {};
+      (D.horsVagues || []).forEach(function (h) {
+        const s = h && typeof h === 'object' ? h.statut : null;
+        if (LIVRE[s] || s === 'wont') return;
+        const lib = s ? (LIBELLE_STATUT[s] || s) : 'sans statut';
+        horsParStatut[lib] = (horsParStatut[lib] || 0) + 1;
+      });
+      // À maturer avant placement, comptés : ni livrés, ni abandonnés, ni
+      // parqués (SKILL-262, D5) — la règle qui retient un plan terminé (D6).
+      const aMaturerComptes = (D.aMaturer || []).filter(function (a) {
+        const s = a && typeof a === 'object' ? a.statut : null;
+        return !LIVRE[s] && s !== 'wont' && s !== 'parked';
+      });
+      // Un geste, un domicile (P2) : un geste qui nomme une voie vit avec elle.
+      const gestesLibres = gestes.filter(function (g) { return !g.voie; });
+      const gestesVoieOuverte = gestes.filter(function (g) { return g.voie && !faite(g.voie) && !g.voie.humain; });
+      return { D: D, voies: voies, vagues: vagues, vagueParId: vagueParId, voieParId: voieParId, voiesDe: voiesDe, statut: statut,
+        faite: faite, debloquee: debloquee, tourne: tourne, lancable: lancable, aToi: aToi, bloquee: bloquee, bridee: bridee, attend: attend,
+        debloque: debloque, clos: clos, rattacher: rattacher, gestes: gestes, gestesFaits: gestesFaits, gestesLibres: gestesLibres, gestesVoieOuverte: gestesVoieOuverte,
+        derives: derives, raisonBloquee: raisonBloquee, etatVague: etatVague, alertesVague: alertesVague,
+        actives: actives, historiques: historiques, regles: regles, horsParStatut: horsParStatut, aMaturerComptes: aMaturerComptes };
+    }
+
+    // ---- compteurs de l'en-tête : les prédicats de modele, et eux seuls
+    function comptesEntete(M, D) {
+      return {
+        toi: M.voies.filter(M.aToi).length + M.gestesVoieOuverte.length + (D.termine ? 0 : M.gestesLibres.length),
+        lancer: M.voies.filter(M.lancable).length,
+        cours: M.voies.filter(M.tourne).length,
+        bloquee: M.voies.filter(M.bloquee).length,
+        attend: M.voies.filter(M.attend).length,
+        alertes: M.actives.length,
+      };
+    }
+
+    // ---- ligne d'état (P5) : l'état du pull se dit, il ne se déduit pas
+    function ligneEtatPage(D) {
+      const p = el('p', 'etat');
+      p.appendChild(el('span', null, D.depot || ''));
+      if (D.pull === 'ok') {
+        const s = el('span', null, 'à jour avec main ');
+        s.appendChild(el('code', null, D.sha || ''));
+        p.appendChild(s);
+        p.appendChild(el('span', 'ok', 'pull OK'));
+      } else if (D.pull === 'echec') {
+        const s = el('span', 'ko', 'pull en échec · état local ');
+        s.appendChild(el('code', null, D.sha || ''));
+        p.appendChild(s);
+      } else {
+        p.appendChild(el('span', 'vieux', 'état du pull inconnu'));
+        p.appendChild(el('code', null, D.sha || ''));
+      }
+      const gen = el('span', null, 'généré à ' + heure(genere) + ' (');
+      gen.title = dateLongue(genere);
+      gen.appendChild(age);
+      gen.appendChild(document.createTextNode(')'));
+      p.appendChild(gen);
+      if (!D.termine && Date.now() - genere > 3600 * 1000) {
+        const r = el('span', 'vieux', 'régénère avant de décider : ');
+        r.appendChild(el('code', null, '/suivi'));
+        p.appendChild(r);
+      }
+      // ---- maquettes de l'en-tête (SKILL-207) : un lien par maquette ; absentes
+      // (page d'une version antérieure) ou vides → rien.
+      (donnees.maquettes || []).forEach(function (m) {
+        p.appendChild(document.createTextNode(' · '));
+        const lienMaquette = el('a', null, 'maquette : ' + m.titre);
+        lienMaquette.href = m.lien;
+        p.appendChild(lienMaquette);
+      });
+      return p;
+    }
+
+    // ---- grand compteur (P7) : une fraction, jamais un pourcentage
+    function compteurLivres(D, M) {
+      if (!D.progression) return null;
+      const sc = el('div', 'score');
+      const b = el('b', null, String(D.progression.faits));
+      b.appendChild(el('small', null, ' / ' + D.progression.total));
+      sc.appendChild(b);
+      sc.appendChild(el('span', null, 'tickets livrés dans les vagues'));
+      const parts = Object.keys(M.horsParStatut).map(function (k) { return M.horsParStatut[k] + ' ' + k; });
+      if (parts.length) sc.appendChild(el('span', null, 'hors vagues : ' + parts.join(' · ')));
+      if (M.aMaturerComptes.length) sc.appendChild(el('span', null, 'à maturer avant placement : ' + M.aMaturerComptes.length));
+      if ((D.enAttente || []).length) sc.appendChild(el('span', null, 'en attente : ' + D.enAttente.length));
+      return sc;
+    }
+
+    // ---- « Depuis le dernier point » (P3) : résumé par transition, composé
+    // depuis la structure ; la phrase du générateur se déplie, telle quelle.
+    function ligneDepuisPage(D) {
+      const p = el('p', 'delta');
+      if (D.depuisDetail && D.depuisDetail.borne && !D.depuisDetail.shaMort) {
+        const det = D.depuisDetail;
+        p.appendChild(el('b', null, 'Depuis le dernier point'));
+        p.appendChild(document.createTextNode(' (' + String(det.borne).slice(0, 8) + ') : '));
+        const groupes = [];
+        function ajouter(lib) {
+          let g = groupes.find(function (x) { return x.lib === lib; });
+          if (!g) { g = { lib: lib, n: 0 }; groupes.push(g); }
+          g.n += 1;
+        }
+        (det.transitions || []).forEach(function (t) {
+          ajouter(LIVRE[t.apres] ? 'livré' : t.apres === 'wont' ? 'abandonné' : t.apres === 'wip' ? 'en cours' : (LIBELLE_STATUT[t.apres] || String(t.apres)));
+        });
+        (det.ouverts || []).forEach(function () { ajouter('ouvert'); });
+        if (groupes.length === 0) {
+          p.appendChild(document.createTextNode('rien de neuf'));
+        } else {
+          const resume = groupes.map(function (g) { return g.n + ' ' + (g.n > 1 ? (PLURIELS[g.lib] || g.lib) : g.lib); }).join(' · ');
+          const pli = el('details');
+          pli.appendChild(el('summary', null, resume));
+          pli.appendChild(el('span', 'ids', D.depuis || ''));
+          p.appendChild(pli);
+        }
+      } else if (D.depuis) {
+        p.appendChild(document.createTextNode(D.depuis));
+      }
+      if (D.devenusLancables && D.devenusLancables.length > 0) {
+        p.appendChild(document.createTextNode(' · '));
+        p.appendChild(el('span', 'devenu', '→ devenu lançable : ' + D.devenusLancables.join(', ')));
+      }
+      return p.childNodes.length ? p : null;
+    }
+
+    // ---- compteurs d'action (en-tête ; la barre collante n'en garde que ✋ ○ ▶ non nuls)
+    function compteurs(M, N, seulementAction) {
+      const c = el('div', 'compteurs');
+      const premiereBloquee = M.voies.filter(M.bloquee)[0];
+      const premiereAttente = M.voies.filter(M.attend)[0];
+      // La première active QUI A UNE VOIE (SKILL-214) : une alerte sans voie n'a
+      // pas d'ancre — jamais `#null`.
+      const premiereAlerte = M.actives.filter(function (a) { return a.voie; })[0];
+      [
+        ['c-toi', '✋', N.toi, 'à toi', '#maint-toi'],
+        ['c-lancer', '○', N.lancer, 'à lancer', '#maint-lancer'],
+        ['c-cours', '▶', N.cours, 'en cours', '#maint-cours'],
+        ['c-bloquee', '⊘', N.bloquee, N.bloquee > 1 ? 'bloquées' : 'bloquée', premiereBloquee ? '#' + premiereBloquee.id : '#maint-lancer'],
+        ['c-attend', '⏸', N.attend, N.attend > 1 ? 'attendent' : 'attend', premiereAttente ? '#' + premiereAttente.vague : '#maintenant'],
+        ['c-alertes', '⚠', N.alertes, N.alertes > 1 ? 'alertes' : 'alerte', premiereAlerte ? '#' + premiereAlerte.voie : '#maintenant'],
+      ].forEach(function (x) {
+        if (seulementAction && (x[2] === 0 || ['c-toi', 'c-lancer', 'c-cours'].indexOf(x[0]) < 0)) return;
+        c.appendChild(lien(x[4], x[1] + ' ' + x[2] + ' ' + x[3], x[0] + (x[2] === 0 ? ' zero' : '')));
+      });
       return c;
     }
-    function notesDe(v) {
-      const notes = [];
-      if (v.humain) notes.push('← TOI, geste humain');
-      (v.conversations || []).forEach(function (c) { notes.push('conv « ' + c + ' »'); });
-      return notes;
-    }
-    function libre(v) {
-      const vg = vaguesParId[v.vague];
-      return v.marqueur === '○' && Boolean(vg && vg.debloquee);
-    }
 
-    // ---- à lancer : voies libres à commande active, voies humaines libres, puis voies en cours
-    const aLancer = voies.filter(function (v) { return v.commandeActive; });
-    const humainesLibres = voies.filter(function (v) { return v.humain && libre(v); });
-    const enCours = voies.filter(function (v) { return v.marqueur === '▶'; });
-    if (aLancer.length + humainesLibres.length + enCours.length > 0) {
-      const s = el('section');
-      s.appendChild(titreSection('À lancer', libresTexte(donnees.voiesLibres || 0) + ' · une session par voie'));
-      const grille = el('div', 'launch');
-      function carte(v, classe, note, classeNote) {
-        const c = el('div', 'lcard' + (classe ? ' ' + classe : ''));
-        const h = el('div', 'lhead');
-        h.appendChild(el('span', 'vid', v.id));
-        h.appendChild(el('span', 't', v.titre || ''));
-        if (note) h.appendChild(el('span', 'note' + (classeNote ? ' ' + classeNote : ''), note));
-        c.appendChild(h);
-        const cmd = blocCommande(v);
-        if (cmd) c.appendChild(cmd);
-        grille.appendChild(c);
+    // ---- bandeau d'anomalies (P1, P4, P5) : au-dessus de Maintenant, chacune avec son remède
+    function bandeauAnomalies(D, M) {
+      const bloc = el('div');
+      bloc.id = 'anomalies';
+      if (D.pull === 'echec') {
+        const a = el('div', 'anomalie');
+        const p1 = el('p');
+        p1.appendChild(el('strong', null, 'Pull de main en échec. '));
+        p1.appendChild(document.createTextNode('La page montre l’état local ' + (D.sha || '') + ' : les statuts peuvent être en retard sur main.'));
+        a.appendChild(p1);
+        if (D.pullCause) {
+          const cause = el('p', null, 'Cause : ');
+          cause.appendChild(el('code', null, D.pullCause));
+          a.appendChild(cause);
+        }
+        const remede = el('p', null, 'Reprendre : dans le checkout main, ');
+        remede.appendChild(el('code', null, 'git pull --ff-only'));
+        remede.appendChild(document.createTextNode(', puis relancer '));
+        remede.appendChild(el('code', null, '/suivi'));
+        a.appendChild(remede);
+        bloc.appendChild(a);
       }
-      aLancer.forEach(function (v) { carte(v, null, null); });
-      humainesLibres.forEach(function (v) { carte(v, 'humain', '← TOI, geste humain', 'humain'); });
-      enCours.forEach(function (v) { carte(v, 'encours', '▶ ' + (v.raison || 'en cours')); });
-      s.appendChild(grille);
-      contenu.appendChild(s);
-    }
-
-    // ---- vagues : frise verticale, une carte par vague dans l'ordre du plan
-    if (vagues.length > 0) {
-      const s = el('section');
-      const nFaites = vagues.filter(function (vg) { return vg.etat === 'faite'; }).length;
-      s.appendChild(titreSection('Vagues', vagues.length + ' vague' + (vagues.length > 1 ? 's' : '') + ' · ' +
-        nFaites + ' faite' + (nFaites > 1 ? 's' : '')));
-      if (nFaites > 0) {
-        const bascule = el('button', 'toggle', '▸ déplier les vagues faites');
-        bascule.type = 'button';
-        let deplie = false;
-        bascule.addEventListener('click', function () {
-          deplie = !deplie;
-          s.querySelectorAll('details.wave.faite').forEach(function (d) { d.open = deplie; });
-          bascule.textContent = (deplie ? '▾ replier' : '▸ déplier') + ' les vagues faites';
-        });
-        s.appendChild(bascule);
+      if (D.sansEtats) {
+        const a = el('div', 'anomalie');
+        const p1 = el('p');
+        p1.appendChild(el('strong', null, 'Sans états. '));
+        p1.appendChild(document.createTextNode('Le checkout main n’a pas de backlog.json : statuts et compteurs sont absents.'));
+        a.appendChild(p1);
+        const remede = el('p', null, 'Reprendre : relancer ');
+        remede.appendChild(el('code', null, '/suivi'));
+        remede.appendChild(document.createTextNode(' depuis un checkout main doté d’un backlog'));
+        a.appendChild(remede);
+        bloc.appendChild(a);
       }
-      const frise = el('div', 'waves');
-      const alertesRattachees = (donnees.alertes || []).filter(function (a) { return (a.voies || []).length > 0; });
-      vagues.forEach(function (vg) {
-        const siennes = voiesParVague[vg.id] || [];
-        const carteVague = el('details', 'wave ' + vg.etat);
-        carteVague.open = vg.etat !== 'faite';
-        const sommaire = el('summary');
-        sommaire.appendChild(el('span', 'wid', vg.id));
-        const titre = el('span', 'wtitle', vg.titre || '');
-        const parallele = siennes.length > 1 && vg.etat !== 'faite';
-        titre.appendChild(el('small', null, ((vg.apres || []).length > 0 ? 'après ' + vg.apres.join(', ') : 'sans prérequis') +
-          (parallele ? ' · ' + siennes.length + ' voies ∥' : '')));
-        sommaire.appendChild(titre);
-        // Sans états, ou vague sans ticket (voies à étapes seules) : pas de compte.
-        const compte = vg.ticketsTotal ? ' · ' + vg.ticketsFaits + '/' + vg.ticketsTotal : '';
-        const pastilleEtat = vg.etat === 'faite' ? 'faite' + compte :
-          vg.etat === 'bloquee' ? 'attend ' + (vg.attend || []).join(', ') : 'en cours' + compte;
-        sommaire.appendChild(el('span', 'pill ' + vg.etat, pastilleEtat));
-        carteVague.appendChild(sommaire);
-        const corps = el('div', 'wbody' + (parallele ? ' par' : ''));
-        if (parallele) corps.appendChild(el('div', 'par-hint', '∥ voies parallèles — fichiers disjoints, une session chacune'));
-        siennes.forEach(function (v) {
-          const bloc = el('div', 'voie');
-          const tete = el('div', 'vh');
-          tete.appendChild(el('span', 'vid', v.id));
-          tete.appendChild(el('span', 't', v.titre || ''));
-          const marqueur = v.marqueur || '·';
-          tete.appendChild(el('span', 'mk ' + (CLASSE_MARQUEUR[marqueur] || 'none'), marqueur));
-          bloc.appendChild(tete);
-          bloc.appendChild(chaine(v));
-          if (v.marqueur !== '✔') {
-            const cmd = blocCommande(v);
-            if (cmd) bloc.appendChild(cmd);
-            if (v.raison) bloc.appendChild(el('span', 'raison', v.raison));
-          }
-          const notes = notesDe(v);
-          if (notes.length > 0) bloc.appendChild(el('span', 'notes', notes.join(' · ')));
-          if ((v.fichiers || []).length > 0) {
-            const f = el('details', 'files');
-            f.appendChild(el('summary', null, v.fichiers.length + ' fichier' + (v.fichiers.length > 1 ? 's' : '')));
-            const ul = el('ul');
-            v.fichiers.forEach(function (x) { ul.appendChild(el('li', null, x)); });
-            f.appendChild(ul);
-            bloc.appendChild(f);
-          }
-          corps.appendChild(bloc);
-        });
-        carteVague.appendChild(corps);
-        // Alertes rattachées par donnée (D4) : une seule fois par vague, même si
-        // elles citent plusieurs de ses voies ; dans la carte, donc cachées
-        // quand une vague faite est repliée.
-        const ids = siennes.map(function (v) { return v.id; });
-        alertesRattachees
-          .filter(function (a) { return a.voies.some(function (id) { return ids.indexOf(id) >= 0; }); })
-          .forEach(function (a) { carteVague.appendChild(el('div', 'wave-alerts', a.texte)); });
-        frise.appendChild(carteVague);
+      M.derives.forEach(function (d) {
+        const a = el('div', 'anomalie');
+        const p1 = el('p');
+        p1.appendChild(el('strong', null, 'Dérive. '));
+        p1.appendChild(document.createTextNode(d.texte));
+        a.appendChild(p1);
+        if (d.bloque.length) {
+          const b = el('p', 'bloque', '→ bloque ');
+          d.bloque.forEach(function (id, i) {
+            if (i) b.appendChild(document.createTextNode(', '));
+            b.appendChild(lien('#' + id, id));
+          });
+          a.appendChild(b);
+        }
+        a.appendChild(el('p', 'bloque', 'Signalée, jamais corrigée seule.'));
+        bloc.appendChild(a);
       });
-      s.appendChild(frise);
-      contenu.appendChild(s);
+      return bloc.childNodes.length ? bloc : null;
     }
 
-    // ---- sections de texte (le titre est composé à l'appel, par la fonction
-    // titreSection avec un libellé littéral : c'est là qu'A19 bis le lit)
-    function sectionTexte(titre, elements, classe) {
-      if (!elements || elements.length === 0) return;
-      const s = el('section');
-      s.appendChild(titre);
-      if (classe) elements.forEach(function (x) { s.appendChild(el('div', classe, x)); });
-      else s.appendChild(el('p', 'flat', elements.join(' · ')));
-      contenu.appendChild(s);
+    // ---- Maintenant (P1) : À toi · À lancer · En cours, toujours dans cet ordre
+    function blocMaintenant(D, M) {
+      const maint = el('section');
+      maint.id = 'maintenant';
+      maint.appendChild(titreSection('Maintenant', null));
+      function groupe(id, classe) {
+        const g = el('div', 'groupe ' + classe);
+        g.id = id;
+        return g;
+      }
+      // Les trois premiers gestes de tout le plan en clair, puis un renvoi vers le bas.
+      function gestesEnClair(conteneur) {
+        M.gestesLibres.slice(0, 3).forEach(function (g) {
+          const l = el('div', 'ligne toi');
+          l.appendChild(el('span', 'vid', '✋'));
+          l.appendChild(el('span', 't', g.texte));
+          const tags = el('div', 'tags');
+          tags.appendChild(el('span', 'de-plan', 'de tout le plan'));
+          if (g.clos.length) tags.appendChild(el('span', 'marque', 'nomme un ticket déjà clos : ' + g.clos.join(', ') + ' — à revoir'));
+          l.appendChild(tags);
+          conteneur.appendChild(l);
+        });
+        const reste = M.gestesLibres.length - 3;
+        if (reste > 0) {
+          const p = el('p', 'vide');
+          p.appendChild(lien('#gestes-bas', '+ ' + reste + (reste > 1 ? ' autres ↓' : ' autre ↓')));
+          conteneur.appendChild(p);
+        }
+      }
+      if (D.termine) {
+        // Plan terminé : le bloc devient un bandeau, qui garde les gestes de tout le plan.
+        maint.appendChild(el('p', 'fini', '✓ Plan terminé · ' + (D.progression ? pluriel(D.progression.total, 'ticket') + ' · ' : '') +
+          pluriel(M.vagues.length, 'vague') + ' — rien à lancer.'));
+        const restes = Object.keys(M.horsParStatut).map(function (k) { return M.horsParStatut[k] + ' ' + k; });
+        if (restes.length) maint.appendChild(el('p', 'vide', 'Reste hors vagues : ' + restes.join(' · ') + '.'));
+        if ((D.enAttente || []).length) maint.appendChild(el('p', 'vide', 'Reste en attente : ' + D.enAttente.length + '.'));
+        if (M.gestesLibres.length) {
+          const g = groupe('maint-toi', 'g-toi');
+          g.appendChild(titreSection('À toi', pluriel(M.gestesLibres.length, 'geste') + ' de tout le plan', 'h3'));
+          gestesEnClair(g);
+          maint.appendChild(g);
+        }
+        return maint;
+      }
+
+      // À toi : voies humaines débloquées (avec leurs étapes), gestes d'une voie ouverte, gestes de tout le plan
+      const gToi = groupe('maint-toi', 'g-toi');
+      gToi.appendChild(titreSection('À toi', '✋ gestes que personne ne fera à ta place', 'h3'));
+      const toi = M.voies.filter(M.aToi);
+      toi.forEach(function (v) {
+        const l = el('div', 'ligne toi');
+        l.id = 'maint-' + v.id;
+        l.appendChild(lien('#' + v.id, v.id, 'vid'));
+        l.appendChild(el('span', 't', v.titre || ''));
+        const deb = M.debloque(v);
+        if (deb.length) {
+          const tags = el('div', 'tags');
+          tags.appendChild(el('span', 'debloque', '→ débloque ' + deb.join(', ')));
+          l.appendChild(tags);
+        }
+        (v.etapes || []).forEach(function (e, n) {
+          if (e.charAt(0) === '/') {
+            // Une étape « /… » se copie : la commande seule, découpée de sa consigne.
+            const parts = decouperCommande(e);
+            const cle = v.id + '#' + n;
+            const cmd = el('div', 'cmd' + (traces[cle] ? ' copiee' : ''));
+            const code = el('code', null, parts[0]);
+            cmd.appendChild(code);
+            const trace = el('span', 'copie-trace', traces[cle] ? 'copiée à ' + traces[cle] : '');
+            cmd.appendChild(boutonCopier(code, parts[0], function () {
+              trace.textContent = 'copiée à ' + noterCopie(cle);
+              cmd.classList.add('copiee');
+            }));
+            l.appendChild(cmd);
+            if (parts[1]) l.appendChild(el('p', 'consigne', parts[1]));
+            l.appendChild(trace);
+          } else {
+            l.appendChild(el('p', 'consigne', e));
+          }
+        });
+        M.gestes.filter(function (g) { return g.voie === v; }).forEach(function (g) { l.appendChild(el('p', 'consigne', '✋ ' + g.texte)); });
+        gToi.appendChild(l);
+      });
+      M.gestesVoieOuverte.forEach(function (g) {
+        const l = el('div', 'ligne toi');
+        l.appendChild(el('span', 'vid', '✋'));
+        l.appendChild(el('span', 't', g.texte));
+        const tags = el('div', 'tags');
+        const deb = el('span', 'debloque', '→ débloque ');
+        deb.appendChild(lien('#' + g.voie.id, g.voie.id));
+        tags.appendChild(deb);
+        l.appendChild(tags);
+        gToi.appendChild(l);
+      });
+      gestesEnClair(gToi);
+      if (toi.length + M.gestesVoieOuverte.length + M.gestesLibres.length === 0) gToi.appendChild(el('p', 'vide', 'Rien à toi.'));
+      maint.appendChild(gToi);
+
+      // À lancer : les voies lançables seules, celles qui débloquent une vague d'abord
+      const gL = groupe('maint-lancer', 'g-lancer');
+      const lancables = M.voies.filter(M.lancable).sort(function (a, b) { return M.debloque(b).length - M.debloque(a).length; });
+      gL.appendChild(titreSection('À lancer', lancables.length > 0 ? pluriel(lancables.length, 'voie') + ' · une session par voie' : null, 'h3'));
+      lancables.forEach(function (v) {
+        const l = el('div', 'ligne lancer' + (traces[v.id] ? ' copiee' : ''));
+        l.id = 'maint-' + v.id;
+        l.appendChild(lien('#' + v.id, v.id, 'vid'));
+        l.appendChild(el('span', 't', v.titre || ''));
+        const tags = el('div', 'tags');
+        const deb = M.debloque(v);
+        if (deb.length) tags.appendChild(el('span', 'debloque', '→ débloque ' + deb.join(', ')));
+        if ((v.fichiers || []).length) tags.appendChild(el('span', null, pluriel(v.fichiers.length, 'fichier')));
+        const trace = el('span', 'copie-trace', traces[v.id] ? 'copiée à ' + traces[v.id] : '');
+        tags.appendChild(trace);
+        l.appendChild(tags);
+        const cmd = el('div', 'cmd');
+        const code = el('code', null, v.commande);
+        cmd.appendChild(code);
+        cmd.appendChild(boutonCopier(code, v.commande, function () {
+          trace.textContent = 'copiée à ' + noterCopie(v.id);
+          l.classList.add('copiee');
+        }));
+        l.appendChild(cmd);
+        gL.appendChild(l);
+      });
+      if (lancables.length === 0) {
+        // Vide, le groupe dit pourquoi (P1).
+        const p = el('p', 'vide', 'Rien à lancer : ');
+        const raisons = [];
+        M.voies.filter(M.bloquee).forEach(function (v) {
+          const r = M.raisonBloquee(v);
+          const s = el('span', null, v.id + ' bloquée' + (r.derive ? ' par une dérive ' : ' : ' + r.texte));
+          if (r.derive) s.appendChild(lien('#anomalies', '↑'));
+          raisons.push(s);
+        });
+        M.voies.filter(M.bridee).forEach(function (v) { raisons.push(el('span', null, v.id + ' : ' + v.raison)); });
+        M.voies.filter(M.tourne).forEach(function (v) { raisons.push(el('span', null, v.id + ' en cours')); });
+        toi.forEach(function (v) { raisons.push(el('span', null, v.id + ' attend ton geste')); });
+        M.vagues.filter(function (vg) { return vg.etat === 'bloquee'; }).forEach(function (vg) {
+          raisons.push(el('span', null, vg.id + ' attend ' + (vg.attend || []).join(', ')));
+        });
+        if (!raisons.length) raisons.push(el('span', null, 'aucune voie ouverte'));
+        raisons.forEach(function (s, i) {
+          if (i) p.appendChild(document.createTextNode(' · '));
+          p.appendChild(s);
+        });
+        p.appendChild(document.createTextNode('.'));
+        gL.appendChild(p);
+      }
+      maint.appendChild(gL);
+
+      // En cours : une ligne par voie, ses tickets d'abord, puis sa session
+      const gC = groupe('maint-cours', 'g-cours');
+      gC.appendChild(titreSection('En cours', null, 'h3'));
+      const cours = M.voies.filter(M.tourne);
+      cours.forEach(function (v) {
+        const l = el('div', 'ligne cours');
+        l.id = 'maint-' + v.id;
+        l.appendChild(lien('#' + v.id, v.id, 'vid'));
+        l.appendChild(el('span', 't', v.titre || ''));
+        const tags = el('div', 'tags');
+        (v.tickets || []).forEach(function (t) { tags.appendChild(pastille(t)); });
+        if (v.enCoursDepuis && !isNaN(Date.parse(v.enCoursDepuis))) {
+          // Une durée, en ambre au-delà d'un jour (P9).
+          const ecoule = Date.now() - Date.parse(v.enCoursDepuis);
+          tags.appendChild(el('span', ecoule > 86400 * 1000 ? 'vieux' : null, '▶ depuis ' + duree(ecoule)));
+        }
+        const ids = (v.tickets || []).map(function (t) { return t.id; });
+        (v.conversations || []).forEach(function (c) {
+          tags.appendChild(el('span', null, 'session « ' + c + ' »'));
+          // P7 : une session dont le libellé cite un ticket étranger à sa voie est à vérifier.
+          const etrangers = uniques(String(c).match(RE_TICKET) || []).filter(function (x) { return ids.indexOf(x) < 0; });
+          if (etrangers.length) {
+            tags.appendChild(el('span', 'doute', 'session à vérifier : nomme ' + etrangers.join(', ') +
+              (ids.length ? ', la voie porte ' + ids.join(', ') : ', la voie ne porte aucun ticket')));
+          }
+        });
+        l.appendChild(tags);
+        gC.appendChild(l);
+      });
+      if (!cours.length) gC.appendChild(el('p', 'vide', 'Rien en cours.'));
+      maint.appendChild(gC);
+      return maint;
     }
 
-    const alertesGlobales = (donnees.alertes || []).filter(function (a) { return (a.voies || []).length === 0; });
-    if (alertesGlobales.length > 0) {
-      const s = el('section');
-      s.appendChild(titreSection('Alertes', alertesGlobales.length + ' · règles transverses du plan'));
-      const liste = el('ol', 'alerts');
-      alertesGlobales.forEach(function (a) { liste.appendChild(el('li', 'alert', a.texte)); });
-      s.appendChild(liste);
-      contenu.appendChild(s);
+    // ---- bandeau de modification (P3) : une ligne de résumé compté, détail replié
+    function bandeauModification(D) {
+      const modif = D.modification;
+      if (!modif) return null;
+      const bloc = el('div', 'modif');
+      const res = el('div', 'resume');
+      res.appendChild(el('strong', null, '↻ modifié le ' + String(modif.date || '').split('-').reverse().slice(0, 2).join('/')));
+      const queue = el('span', 'queue');
+      let detail = null;
+      // Copie précédente perdue en cours de geste : mouvements inconnus, et
+      // aucune annulation promise — l'outil la refuserait.
+      const prevPerdue = !modif.creation && !Array.isArray(modif.mouvements);
+      if (prevPerdue) {
+        res.appendChild(el('span', null, 'mouvements inconnus — copie précédente introuvable ou illisible'));
+        queue.appendChild(el('span', 'marque', 'annulation impossible'));
+      } else {
+        if (modif.creation) {
+          res.appendChild(el('span', null, 'plan créé'));
+        } else {
+          // Les mouvements d'une voie sont reconnus par les ids de voie réels des
+          // données, jamais par un motif : un plan peut nommer ses voies API-a.
+          const idsVoies = (D.voies || []).map(function (v) { return v.id; });
+          const parVoie = {};
+          const ordreVoies = [];
+          const duPlan = [];
+          modif.mouvements.forEach(function (m) {
+            const i = m.indexOf(' : ');
+            const k = i > 0 ? m.slice(0, i) : null;
+            if (k !== null && idsVoies.indexOf(k) >= 0) {
+              if (!parVoie[k]) { parVoie[k] = []; ordreVoies.push(k); }
+              parVoie[k].push(m.slice(i + 3));
+            } else {
+              duPlan.push(m);
+            }
+          });
+          const creees = duPlan.filter(function (m) { return m.indexOf('vague ') === 0 && / : créée$/.test(m); }).length;
+          const alertes = duPlan.filter(function (m) { return m.indexOf('alertes : ') === 0; })[0];
+          const autres = duPlan.length - creees - (alertes ? 1 : 0);
+          const parts = [];
+          if (creees) parts.push('+' + pluriel(creees, 'vague'));
+          if (ordreVoies.length) parts.push(pluriel(ordreVoies.length, 'voie'));
+          if (alertes) parts.push('alertes ' + alertes.slice('alertes : '.length));
+          if (autres > 0) parts.push(pluriel(autres, 'autre mouvement', 'autres mouvements'));
+          res.appendChild(el('span', null, parts.length ? parts.join(' · ') : 'aucun changement de structure'));
+          if (modif.mouvements.length > 0) {
+            const bouton = el('button', 'lien', 'détail');
+            bouton.type = 'button';
+            queue.appendChild(bouton);
+            detail = el('ul');
+            detail.hidden = true;
+            if (duPlan.length) {
+              const li = el('li');
+              li.appendChild(el('b', null, 'plan'));
+              li.appendChild(document.createTextNode(' ' + duPlan.join(' · ')));
+              detail.appendChild(li);
+            }
+            ordreVoies.forEach(function (k) {
+              const li = el('li');
+              li.appendChild(el('b', null, k));
+              li.appendChild(document.createTextNode(' ' + parVoie[k].join(' · ')));
+              detail.appendChild(li);
+            });
+            bouton.addEventListener('click', function () {
+              detail.hidden = !detail.hidden;
+              bouton.textContent = detail.hidden ? 'détail' : 'replier';
+            });
+          }
+        }
+        const code = el('code', null, '/suivi --annuler');
+        code.title = 'Pas d’accord ? Annule ce geste d’écriture, possible tant que ce bandeau est affiché';
+        queue.appendChild(code);
+      }
+      res.appendChild(queue);
+      bloc.appendChild(res);
+      if (detail) bloc.appendChild(detail);
+      return bloc;
     }
-    sectionTexte(titreSection('En attente', 'nés depuis un point précédent, rattachés au sujet — pas encore placés'),
-      (donnees.enAttente || []).map(function (e) {
-        return e.id + (e.commit ? ' (' + e.commit + ')' : '') + (e.rattachement === 'signalé' ? ' — signalé' : '');
-      }));
-    const horsVagues = donnees.horsVagues || [];
-    if (horsVagues.length > 0) {
-      const s = el('section');
-      s.appendChild(titreSection('Hors vagues', null));
-      const c = el('div', 'chain');
-      horsVagues.forEach(function (h) { c.appendChild(pastille(typeof h === 'string' ? { id: h, statut: null, titre: null } : h)); });
-      s.appendChild(c);
-      contenu.appendChild(s);
-    }
-    sectionTexte(titreSection('⚠ Geste humain', 'personne ne peut le faire à ta place'), donnees.gestesHumains, 'warn human');
-    sectionTexte(titreSection('Dérives', 'signalées, jamais corrigées seules'), donnees.derives, 'warn drift');
 
+    // ---- vagues (P6, P7, P9) : la frise — segments, puis une ligne de vie avec une
+    // carte par vague ouverte et une ligne par vague faite. Ce bloc va de `frise` à
+    // `carteVoie` sans autre commentaire de section : A67 le lit d'un seul tenant.
+    function frise(M, D) {
+      const courante = M.vagues.find(function (vg) { return vg.etat !== 'faite'; });
+      const s = el('section');
+      s.id = 'vagues';
+      const nFaites = M.vagues.filter(function (vg) { return vg.etat === 'faite'; }).length;
+      s.appendChild(titreSection('Vagues', pluriel(M.vagues.length, 'vague') + ' · ' + pluriel(nFaites, 'faite')));
+      if (!D.sansEtats) s.appendChild(segmentsFrise(M, courante, true));
+      const tete = el('div', 'tete-frise');
+      // L'ordre d'exécution est dit quand il diffère de la numérotation (P7).
+      if (M.vagues.some(function (vg) { return (vg.apres || []).some(function (a) { return numero(vagueDe(M, a)) > numero(vg.id); }); })) {
+        tete.appendChild(el('span', 'note-ordre', 'Ordre d’exécution (par dépendance), qui diffère de la numérotation.'));
+      }
+      let bascule = null;
+      if (nFaites > 0) {
+        bascule = el('button', null, '▸ tout déplier');
+        bascule.type = 'button';
+        bascule.id = 'bascule-faites';
+        bascule.addEventListener('click', function () {
+          const faites = s.querySelectorAll('details.wave.faite');
+          const ouvrir = Array.prototype.some.call(faites, function (d) { return !d.open; });
+          faites.forEach(function (d) { d.open = ouvrir; });
+          bascule.textContent = ouvrir ? '▾ tout replier' : '▸ tout déplier';
+        });
+        tete.appendChild(bascule);
+      }
+      if (tete.childNodes.length) s.appendChild(tete);
+      const ligneDeVie = el('div', 'waves');
+      M.vagues.forEach(function (vg) {
+        ligneDeVie.appendChild(vg.etat === 'faite' ? vagueFaite(vg, M, D) : carteVague(vg, M, D, vg === courante));
+      });
+      s.appendChild(ligneDeVie);
+      if (bascule) {
+        // Le libellé du bouton suit l'état des vagues faites, quel que soit le geste qui les déplie.
+        const faites = s.querySelectorAll('details.wave.faite');
+        faites.forEach(function (d) {
+          d.addEventListener('toggle', function () {
+            bascule.textContent = Array.prototype.every.call(faites, function (x) { return x.open; }) ? '▾ tout replier' : '▸ tout déplier';
+          });
+        });
+      }
+      return { section: s, courante: courante };
+    }
+    // Un segment cliquable par vague, largeur proportionnelle à ses tickets, rempli
+    // à sa fraction ; sous la barre, l'étiquette de chaque vague (avecLibelles).
+    function segmentsFrise(M, courante, avecLibelles) {
+      const frag = document.createDocumentFragment();
+      const barre = el('div', 'segbar');
+      const libelles = el('div', 'seglbl');
+      M.vagues.forEach(function (vg, i) {
+        const ev = M.etatVague(vg);
+        const total = vg.ticketsTotal || 0;
+        const poids = String(Math.max(total, 1));
+        const part = vg.etat === 'faite' ? 1 : total > 0 ? (vg.ticketsFaits || 0) / total : 0;
+        let survol = vg.id + ' — ' + (vg.titre || '') + ' (' + (vg.ticketsFaits || 0) + '/' + total + ')';
+        if (ev === 'bloquee') {
+          // ⊘ : la raison au survol (P7).
+          const b = (M.voiesDe[vg.id] || []).find(M.bloquee);
+          if (b) survol += ' — bloquée : ' + M.raisonBloquee(b).texte;
+        } else if (ev === 'attend' && (vg.attend || []).length) {
+          // ⏸ : seuls les prérequis directs non faits.
+          survol += ' — attend ' + vg.attend.join(', ');
+        }
+        const marque = ev + (vg === courante ? ' courant' : '');
+        const seg = lien('#' + vg.id, null, 'seg ' + marque);
+        seg.style.flex = poids;
+        seg.title = survol;
+        const rempli = el('i');
+        rempli.style.width = Math.round(part * 100) + '%';
+        seg.appendChild(rempli);
+        barre.appendChild(seg);
+        if (avecLibelles) {
+          const derniere = i === M.vagues.length - 1;
+          const etiquette = lien('#' + vg.id, etiquetteFrise(vg, M, derniere, true), marque + (vg.etat !== 'faite' || derniere ? ' garde' : ''));
+          etiquette.style.flex = poids;
+          etiquette.title = survol;
+          libelles.appendChild(etiquette);
+          etiquettes.push({ a: etiquette, vg: vg, derniere: derniere });
+        }
+      });
+      frag.appendChild(barre);
+      if (avecLibelles) frag.appendChild(libelles);
+      return frag;
+    }
+    // L'étiquette d'un segment : le libellé entier, ou rien — jamais coupée (P7).
+    // Omise seulement quand elle ne tient pas, et jamais pour une vague non faite
+    // ni pour la dernière.
+    function etiquetteFrise(vg, M, derniere, tient) {
+      if (vg.etat === 'faite' && !derniere && !tient) return '';
+      return vg.id + ' ' + SYMBOLE_VAGUE[M.etatVague(vg)];
+    }
+    // Le numéro d'une vague, lu dans son id ; NaN si l'id n'en porte pas.
+    function numero(id) {
+      const m = String(id).match(/\d+/);
+      return m ? parseInt(m[0], 10) : NaN;
+    }
+    // La vague d'un prérequis d'`apres` : la vague elle-même, ou celle de la voie citée.
+    function vagueDe(M, id) {
+      if (M.vagueParId[id]) return id;
+      return M.voieParId[id] ? M.voieParId[id].vague : id;
+    }
+    // Vague faite : une ligne, `<details>` natif dépliable seul (P6). Ses voies et
+    // leurs puces sont construites au rendu : repliées, elles restent du texte
+    // dans le DOM, trouvables par Ctrl+F.
+    function vagueFaite(vg, M, D) {
+      const d = el('details', 'wave faite');
+      d.id = vg.id;
+      d.dataset.memo = 'vague-' + vg.id;
+      const sommaire = el('summary');
+      sommaire.appendChild(el('span', 'wid', vg.id));
+      const titre = el('span', 'wtitle');
+      titre.appendChild(el('span', 'ok-sym', '✓ '));
+      titre.appendChild(document.createTextNode(vg.titre || ''));
+      sommaire.appendChild(titre);
+      const nb = [];
+      if (vg.ticketsTotal) nb.push(pluriel(vg.ticketsTotal, 'ticket'));
+      if (vg.finieLe && !isNaN(Date.parse(vg.finieLe))) {
+        // Une durée, jamais une date (P9) ; absente quand la donnée manque.
+        nb.push('finie il y a ' + duree(Date.now() - Date.parse(vg.finieLe)));
+      }
+      if (nb.length) sommaire.appendChild(el('span', 'nb', nb.join(' · ')));
+      d.appendChild(sommaire);
+      const corps = corpsVague(vg, M, D);
+      if (corps) d.appendChild(corps);
+      alertesDe(vg, M).forEach(function (x) { d.appendChild(x); });
+      return d;
+    }
+    // Vague ouverte ou en attente : en-tête (pastille d'état, jauge), ses voies, ses alertes.
+    function carteVague(vg, M, D, estCourante) {
+      const ev = M.etatVague(vg);
+      const siennes = M.voiesDe[vg.id] || [];
+      const c = el('section', 'wave ' + ev + (estCourante ? ' courant' : ''));
+      c.id = vg.id;
+      const avecJauge = vg.etat === 'ouverte' && vg.ticketsTotal > 0;
+      const tete = el('div', 'whead' + (avecJauge ? ' avec-jauge' : ''));
+      tete.appendChild(lien('#' + vg.id, vg.id, 'wid'));
+      const titre = el('div', 'wtitle', vg.titre || '');
+      // ⏸ : l'attente se dit une fois, sous la vague, par ses prérequis directs non faits (P7).
+      let sous = vg.etat === 'bloquee' && (vg.attend || []).length ? 'attend ' + vg.attend.join(', ')
+        : (vg.apres || []).length ? 'après ' + vg.apres.join(', ') : 'sans prérequis';
+      if (siennes.length > 1) sous += ' · ' + siennes.length + ' voies ∥, fichiers disjoints';
+      titre.appendChild(el('small', null, sous));
+      tete.appendChild(titre);
+      const compte = vg.ticketsTotal ? ' · ' + vg.ticketsFaits + '/' + vg.ticketsTotal : '';
+      const pill = el('span', 'pill ' + ev, SYMBOLE_VAGUE[ev] + ' ' + LIBELLE_VAGUE[ev] + (ev === 'attend' || ev === 'inconnu' ? '' : compte));
+      if (ev === 'bloquee') {
+        const b = siennes.find(M.bloquee);
+        if (b) pill.title = 'bloquée : ' + M.raisonBloquee(b).texte;
+      }
+      tete.appendChild(pill);
+      if (avecJauge) {
+        const jauge = el('div', 'jauge');
+        const rempli = el('i');
+        rempli.style.width = Math.round(100 * vg.ticketsFaits / vg.ticketsTotal) + '%';
+        jauge.appendChild(rempli);
+        tete.appendChild(jauge);
+      }
+      c.appendChild(tete);
+      const corps = corpsVague(vg, M, D);
+      if (corps) c.appendChild(corps);
+      alertesDe(vg, M).forEach(function (x) { c.appendChild(x); });
+      return c;
+    }
+    // Les voies d'une vague, en grille (1, 2 ou 3 colonnes selon la largeur, P8).
+    function corpsVague(vg, M, D) {
+      const siennes = M.voiesDe[vg.id] || [];
+      if (!siennes.length) return null;
+      const n = Math.min(siennes.length, 3);
+      const corps = el('div', 'wbody' + (n > 1 ? ' c' + n : ''));
+      siennes.forEach(function (v) { corps.appendChild(carteVoie(v, M, D)); });
+      return corps;
+    }
+    // Carte de voie compacte (P2) : identifiant, titre, libellé d'état, tickets,
+    // « → débloque », fichiers repliés — ni commande ni bouton Copier : la commande
+    // d'une voie lançable vit dans « À lancer », sa session dans « En cours ».
+    function carteVoie(v, M, D) {
+      const b = el('div', 'voie');
+      b.id = v.id;
+      const tete = el('div', 'vh');
+      tete.appendChild(lien('#' + v.id, v.id, 'vid'));
+      tete.appendChild(el('span', 't', v.titre || ''));
+      // Le libellé d'état mène à la ligne de la voie dans « Maintenant », quand elle y figure.
+      const etat = M.faite(v) ? ['✓ fait', 'done', false]
+        : M.tourne(v) ? ['▶ en cours', 'run', true]
+        : M.aToi(v) ? ['✋ à toi', 'toi', true]
+        : M.lancable(v) ? ['○ à lancer', 'todo', true]
+        : M.bridee(v) ? ['○ en attente', 'wait', false]
+        : M.bloquee(v) ? ['⊘ bloquée', 'bloq', false]
+        : M.attend(v) ? ['⏸ attend', 'wait', false]
+        : [v.marqueur || '·', 'wait', false];
+      tete.appendChild(etat[2] ? lien('#maint-' + v.id, etat[0], 'etiq ' + etat[1]) : el('span', 'etiq ' + etat[1], etat[0]));
+      b.appendChild(tete);
+      if ((v.tickets || []).length) {
+        const chaine = el('div', 'chain');
+        v.tickets.forEach(function (t, i) {
+          if (i > 0) chaine.appendChild(el('span', 'arr', '→'));
+          chaine.appendChild(pastille(t));
+        });
+        b.appendChild(chaine);
+      }
+      const deb = M.faite(v) ? [] : M.debloque(v);
+      if (deb.length) b.appendChild(el('span', 'debloque-v', '→ débloque ' + deb.join(', ')));
+      if (M.bloquee(v)) {
+        // La raison en une ligne ; une dérive renvoie au bandeau d'anomalies, son seul domicile (P2).
+        const r = M.raisonBloquee(v);
+        const raison = el('span', 'raison', r.derive ? 'bloquée par une dérive ' : r.texte);
+        if (r.derive) raison.appendChild(lien('#anomalies', '↑ voir le bandeau'));
+        b.appendChild(raison);
+      } else if (M.bridee(v)) {
+        // SKILL-231 : la voie attend une place — sa raison, pas un blocage.
+        b.appendChild(el('span', 'raison', v.raison));
+      }
+      // Les gestes qui nomment cette voie sans domicile ailleurs : ceux d'une voie
+      // faite, ou d'une voie humaine qui attend (ceux d'une voie « à toi » ou d'une
+      // voie ouverte vivent dans « Maintenant »).
+      const gestesIci = M.gestes.filter(function (g) { return g.voie === v && !M.aToi(v) && M.gestesVoieOuverte.indexOf(g) < 0; });
+      if (M.faite(v)) {
+        // Voie faite : ses étapes et ces gestes, repliés dans sa carte (P6).
+        const n = (v.etapes || []).length + gestesIci.length;
+        if (n > 0) {
+          const pli = el('details', 'notes-pliees');
+          pli.appendChild(el('summary', null, n + (n > 1 ? ' étapes et gestes liés' : ' étape ou geste lié')));
+          const ul = el('ul', 'etapes faites');
+          (v.etapes || []).concat(gestesIci.map(function (g) { return g.texte; })).forEach(function (texte) {
+            const li = el('li', null, texte);
+            marqueARevoir(li, texte, M);
+            ul.appendChild(li);
+          });
+          pli.appendChild(ul);
+          b.appendChild(pli);
+        }
+      } else if (!M.aToi(v)) {
+        // Les étapes d'une voie « à toi » vivent dans « Maintenant » (P2) ; celles d'une voie qui attend, ici.
+        if ((v.etapes || []).length) {
+          const ul = el('ul', 'etapes');
+          v.etapes.forEach(function (e) {
+            const li = el('li', null, e);
+            marqueARevoir(li, e, M);
+            ul.appendChild(li);
+          });
+          b.appendChild(ul);
+        }
+        gestesIci.forEach(function (g) {
+          const w = el('div', 'warn human', g.texte);
+          marqueARevoir(w, g.texte, M);
+          b.appendChild(w);
+        });
+      }
+      if ((v.fichiers || []).length) {
+        const f = el('details', 'files');
+        f.appendChild(el('summary', null, pluriel(v.fichiers.length, 'fichier')));
+        const ul = el('ul');
+        v.fichiers.forEach(function (x) { ul.appendChild(el('li', null, x)); });
+        f.appendChild(ul);
+        b.appendChild(f);
+      }
+      return b;
+    }
+
+    // ---- alertes (P10) : une alerte `{ texte, voies }` vit dans la carte de sa
+    // vague (rattachement de `modele`) ; l'index les reprend en renvois courts.
+    // Renvoi court (P2) : coupé à une frontière de mot, jamais dans un jeton qui
+    // porte un chiffre — un identifiant n'est jamais tronqué en un autre (P7).
+    function couper(texte, n) {
+      if (texte.length <= n) return texte;
+      const garde = [];
+      let l = 0;
+      for (const m of texte.split(' ')) {
+        if (l + m.length + 1 > n) break;
+        garde.push(m);
+        l += m.length + 1;
+      }
+      while (garde.length > 1 && /\d/.test(garde[garde.length - 1])) garde.pop();
+      if (!garde.length) return texte;
+      return garde.join(' ').replace(/[\s,;:—-]+$/, '') + '…';
+    }
+    // L'accroche d'une alerte : ce qui précède « : » ou « — ». Une accroche qui
+    // n'est qu'un identifiant de voie ou de vague — reconnu par les ids réels, un
+    // plan peut nommer ses voies API-a — ne dit rien : la suite tient lieu de texte.
+    function accroche(texte, M) {
+      const i = texte.search(/ [:—] /);
+      if (i > 0 && i < 90) {
+        const tete = texte.slice(0, i).trim();
+        if (M.voieParId[tete] || M.vagueParId[tete]) return [null, texte.slice(i + 3)];
+        return [tete, texte.slice(i)];
+      }
+      return [null, texte];
+    }
+    // Le libellé d'index d'une alerte : son accroche, sinon son texte en renvoi
+    // court — jamais l'identifiant de la voie, que le lien porte déjà.
+    function libelleIndex(a, M) {
+      const acc = accroche(a.texte, M);
+      const libelle = acc[0] || couper(acc[1].replace(/^\s*[:—]\s*/, ''), 60);
+      // Un libellé qui s'ouvre sur un identifiant de voie ou de vague le répéterait.
+      const mots = libelle.split(' ');
+      return mots.length > 1 && (M.voieParId[mots[0]] || M.vagueParId[mots[0]]) ? mots.slice(1).join(' ') : libelle;
+    }
+    // Un texte qui nomme un ticket clos (livré ou abandonné) est à revoir (P7).
+    function marqueARevoir(parent, texte, M) {
+      const c = M.clos(texte);
+      if (c.length) parent.appendChild(el('span', 'marque', ' — nomme un ticket déjà clos : ' + c.join(', ') + ' — à revoir'));
+    }
+    // Les alertes d'une vague : les actives en clair, accroche en gras, `haute`
+    // d'abord et « prioritaire » devant son accroche (l'ordre vient de `modele`) ;
+    // l'historique replié derrière « ▸ N alertes sur du travail fait », sans
+    // gravité.
+    function alertesDe(vg, M) {
+      function rendre(a, active) {
+        const d = el('div', 'walerte');
+        const acc = accroche(a.texte, M);
+        d.appendChild(el('strong', null, '⚠ ' + (active && a.gravite === 'haute' ? 'prioritaire ' : '') + (acc[0] || '')));
+        d.appendChild(document.createTextNode(acc[1]));
+        marqueARevoir(d, a.texte, M);
+        return d;
+      }
+      const blocs = M.actives.filter(function (a) { return a.vague === vg.id; }).map(function (a) { return rendre(a, true); });
+      const historique = M.historiques.filter(function (a) { return a.vague === vg.id; });
+      if (historique.length) {
+        const pli = el('details', 'pli walertes-hist');
+        pli.appendChild(el('summary', null, pluriel(historique.length, 'alerte') + ' sur du travail fait'));
+        historique.forEach(function (a) { pli.appendChild(rendre(a, false)); });
+        blocs.push(pli);
+      }
+      return blocs;
+    }
+    // L'index des alertes, dans la colonne gauche sous « Maintenant » : en grand
+    // écran les actives puis l'historique replié ; en portable et demi un index
+    // compact replié ; sur un plan terminé, tout replié — et sans `data-memo` :
+    // la clé `ouvert` est commune à tout le plan, un dépliage mémorisé pendant
+    // sa vie active rouvrirait l'index du plan terminé.
+    function indexAlertes(M, D) {
+      if (M.actives.length + M.historiques.length === 0) return [];
+      // Un libellé mène à la voie, QUAND l'alerte en a une (P10) : une alerte
+      // sans voie (SKILL-214) a un libellé sans lien, jamais `#null`. Une
+      // active `haute` porte « prioritaire » devant ; l'historique, non.
+      function renvois(liste, actives) {
+        const ul = el('ul', 'renvois');
+        liste.forEach(function (a) {
+          const li = el('li');
+          if (actives && a.gravite === 'haute') li.appendChild(el('strong', 'prioritaire', 'prioritaire '));
+          li.appendChild(a.voie ? lien('#' + a.voie, libelleIndex(a, M)) : el('span', null, libelleIndex(a, M)));
+          ul.appendChild(li);
+        });
+        return ul;
+      }
+      function historique() {
+        const pli = el('details', 'pli');
+        if (!D.termine) pli.dataset.memo = 'alertes-hist';
+        pli.appendChild(el('summary', null, pluriel(M.historiques.length, 'alerte') + ' sur du travail fait'));
+        pli.appendChild(renvois(M.historiques, false));
+        return pli;
+      }
+      const resume = M.actives.length ? pluriel(M.actives.length, 'alerte active', 'alertes actives') : 'aucune alerte active';
+      const blocs = [];
+      if (!D.termine) {
+        const ix = el('section', 'index-alertes grand-seul');
+        ix.appendChild(titreSection('Alertes', resume));
+        if (M.actives.length) ix.appendChild(renvois(M.actives, true));
+        if (M.historiques.length) ix.appendChild(historique());
+        blocs.push(ix);
+      }
+      const compact = el('details', 'pli compact-alertes' + (D.termine ? '' : ' petit-seul') + (M.actives.length ? '' : ' neutre'));
+      if (!D.termine) compact.dataset.memo = 'alertes-compact';
+      compact.appendChild(el('summary', null, '⚠ ' + (D.termine ? pluriel(M.actives.length + M.historiques.length, 'alerte') + ', à relire avant d’archiver' : resume)));
+      if (M.actives.length) compact.appendChild(renvois(M.actives, true));
+      if (M.historiques.length) compact.appendChild(historique());
+      blocs.push(compact);
+      return blocs;
+    }
+
+    // ---- bas de page (P10), ordre fixe : gestes humains (au-delà des trois de
+    // « À toi ») → gestes faits → en attente → « À maturer avant placement »
+    // → hors vagues → règles du plan.
+    // Chaque titre est composé par titreSection avec un libellé littéral :
+    // A19 bis le lit là.
+    function sectionsDuBas(M, D) {
+      const bas = el('div', 'bas');
+      // Les gestes de tout le plan au-delà des trois de « À toi » (P2, P10).
+      const gestesBas = M.gestesLibres.slice(3);
+      if (gestesBas.length > 0) {
+        const s = el('section');
+        s.id = 'gestes-bas';
+        s.appendChild(titreSection('⚠ Geste humain', 'de tout le plan, au-delà des trois de « À toi »'));
+        gestesBas.forEach(function (g) {
+          const w = el('div', 'warn human', g.texte);
+          marqueARevoir(w, g.texte, M);
+          s.appendChild(w);
+        });
+        bas.appendChild(s);
+      }
+      // Les gestes déclarés faits (SKILL-214) : leur seul domicile (P2, P6),
+      // replié, qu'ils soient libres ou rattachés à une voie ; chacun marqué
+      // « ✓ fait », la marque d'une voie faite.
+      if (M.gestesFaits.length > 0) {
+        const d = el('details', 'gestes-faits');
+        d.id = 'gestes-faits';
+        d.dataset.memo = 'gestes-faits';
+        const sommaire = el('summary');
+        sommaire.appendChild(titreSection('Gestes faits', pluriel(M.gestesFaits.length, 'geste') + ' · déclarés faits'));
+        d.appendChild(sommaire);
+        const ul = el('ul');
+        M.gestesFaits.forEach(function (g) {
+          const li = el('li');
+          li.appendChild(el('span', 'etiq done', '✓ fait'));
+          li.appendChild(document.createTextNode(g.texte));
+          marqueARevoir(li, g.texte, M);
+          ul.appendChild(li);
+        });
+        d.appendChild(ul);
+        bas.appendChild(d);
+      }
+      if ((D.enAttente || []).length > 0) {
+        const s = el('section');
+        s.appendChild(titreSection('En attente', 'nés depuis un point précédent, rattachés au sujet — pas encore placés'));
+        s.appendChild(el('p', 'flat', D.enAttente.map(function (e) {
+          return e.id + (e.commit ? ' (' + e.commit + ')' : '') + (e.rattachement === 'signalé' ? ' — signalé' : '');
+        }).join(' · ')));
+        bas.appendChild(s);
+      }
+      // Les tickets rattachés au plan et à faire, que l'absorption n'a pas pu
+      // placer (SKILL-262, D5) : la forme des pastilles de « Hors vagues », le
+      // statut lu par la table `statut` de `modele`.
+      const aMaturer = (D.aMaturer || []).filter(function (a) { return a && typeof a === 'object'; });
+      if (aMaturer.length > 0) {
+        const s = el('section');
+        s.appendChild(titreSection('À maturer avant placement', 'rattachés au sujet — pas encore dans une voie'));
+        const c = el('div', 'chain');
+        aMaturer.forEach(function (a) { c.appendChild(pastille(Object.assign({}, a, { statut: M.statut[a.id] }))); });
+        s.appendChild(c);
+        bas.appendChild(s);
+      }
+      const hors = (D.horsVagues || []).map(function (h) { return typeof h === 'string' ? { id: h, statut: null, titre: null } : h; });
+      if (hors.length > 0) {
+        const s = el('section');
+        s.appendChild(titreSection('Hors vagues', null));
+        if (hors.some(function (h) { return String(h.id).length > 30; })) {
+          // Une entrée longue : une liste plutôt que des puces, la même forme pour toutes.
+          const ul = el('ul', 'hors-liste');
+          hors.forEach(function (h) {
+            const li = el('li');
+            const texte = String(h.id);
+            const m = texte.match(/^(\S+)\s+[—-]\s+(.*)$/);
+            const id = m ? m[1] : texte;
+            const href = lienTicket(h);
+            li.appendChild(href ? lien(href, id, 'id') : el('span', 'id', id));
+            if (m) li.appendChild(el('span', null, m[2]));
+            else if (h.titre) li.appendChild(el('span', null, h.titre));
+            if (h.statut) li.appendChild(el('span', 'marque', LIBELLE_STATUT[h.statut] || h.statut));
+            if (h.titre) li.title = h.titre;
+            ul.appendChild(li);
+          });
+          s.appendChild(ul);
+        } else {
+          const c = el('div', 'chain');
+          hors.forEach(function (h) { c.appendChild(pastille(h)); });
+          s.appendChild(c);
+        }
+        bas.appendChild(s);
+      }
+      if (M.regles.length > 0) {
+        // Règles du plan : les alertes de nature `regle` (explicite, ou déduite
+        // d'une alerte sans voie), avec ou sans voies, neutres et repliées.
+        const d = el('details', 'regles');
+        d.dataset.memo = 'regles';
+        const sommaire = el('summary');
+        sommaire.appendChild(titreSection('Règles du plan', pluriel(M.regles.length, 'règle') + ' · à consulter'));
+        d.appendChild(sommaire);
+        const ol = el('ol');
+        M.regles.forEach(function (a) {
+          const li = el('li', null, a.texte);
+          marqueARevoir(li, a.texte, M);
+          ol.appendChild(li);
+        });
+        d.appendChild(ol);
+        bas.appendChild(d);
+      }
+      return bas;
+    }
+
+    // ---- ancres (P6, P8) : une ancre vers un élément replié ouvre ses `details`
+    // ancêtres avant d'y mener — au clic, au changement de fragment, au chargement.
+    function ouvrirVers(cible) {
+      if (!cible) return;
+      for (let n = cible; n; n = n.parentElement) {
+        if (n.tagName === 'DETAILS') n.open = true;
+      }
+      cible.scrollIntoView({ block: 'start' });
+    }
+    function cibleDe(fragment) {
+      try {
+        const id = decodeURIComponent(String(fragment || '').replace(/^#/, ''));
+        return id ? document.getElementById(id) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // ---- en-tête
+    const M = modele(D);
+    const N = comptesEntete(M, D);
+    document.title = 'SUIVI — ' + (D.sujet || '');
+    if (D.index) document.getElementById('lien-index').href = D.index;
+    const h1 = document.getElementById('titre');
+    h1.appendChild(el('span', null, D.sujet || ''));
+    const resteHors = Object.keys(M.horsParStatut).length > 0;
+    h1.appendChild(el('span', 'mot-etat' + (D.termine ? ' termine' : ''), D.termine ? (resteHors ? 'terminé · reste hors vagues' : 'terminé') : 'actif'));
+    if (D.brouillon) h1.appendChild(el('span', 'tag-brouillon', "PROPOSITION — rien n'est figé"));
+    const place = document.getElementById('ligne-etat');
+    entete.replaceChild(ligneEtatPage(D), place);
+    const zoneCompteurs = document.getElementById('compteurs');
+    zoneCompteurs.parentNode.replaceChild(compteurs(M, N, false), zoneCompteurs);
+    const depuisPage = ligneDepuisPage(D);
+    if (depuisPage) entete.appendChild(depuisPage);
+    const score = compteurLivres(D, M);
+    if (score) entete.appendChild(score);
+
+    // ---- barre compacte collante (P8) : nom, compte, compteurs d'action
+    const barre = document.getElementById('barre-collante');
+    barre.appendChild(el('span', 'nom', D.sujet || ''));
+    if (D.progression) barre.appendChild(el('span', 'compte', D.progression.faits + '/' + D.progression.total));
+    barre.appendChild(compteurs(M, N, true));
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (es) { barre.classList.toggle('visible', !es[0].isIntersecting); }, { threshold: 0 }).observe(entete);
+    }
+
+    // ---- corps : à gauche anomalies, Maintenant, modification ; à droite le reste (P8)
+    const corps = document.getElementById('corps');
+    if (D.termine) corps.classList.add('une-colonne');
+    const aside = document.getElementById('aside');
+    const contenu = document.getElementById('contenu');
+    const anomalies = bandeauAnomalies(D, M);
+    if (anomalies) aside.appendChild(anomalies);
+    aside.appendChild(blocMaintenant(D, M));
+    const bandeauModif = bandeauModification(D);
+    if (bandeauModif) aside.appendChild(bandeauModif);
+
+    // L'index des alertes, sous « Maintenant » et le bandeau de modification (P8, P10).
+    indexAlertes(M, D).forEach(function (x) { aside.appendChild(x); });
+
+    // ---- colonne de droite : la frise des vagues (rien entre l'en-tête et
+    // Maintenant), ses segments repris dans la barre collante, puis le bas de page.
+    if (M.vagues.length > 0) {
+      const vagues = frise(M, D);
+      contenu.appendChild(vagues.section);
+      if (!D.sansEtats) barre.appendChild(segmentsFrise(M, vagues.courante, false));
+    }
+    contenu.appendChild(sectionsDuBas(M, D));
+
+    // Une étiquette de frise trop étroite est omise, jamais coupée (P7) : remise
+    // entière, mesurée, puis rendue par `etiquetteFrise` selon qu'elle tient.
+    function ajusterEtiquettes() {
+      etiquettes.forEach(function (x) { x.a.textContent = etiquetteFrise(x.vg, M, x.derniere, true); });
+      const tient = etiquettes.map(function (x) { return x.a.scrollWidth <= x.a.clientWidth + 1; });
+      etiquettes.forEach(function (x, i) { x.a.textContent = etiquetteFrise(x.vg, M, x.derniere, tient[i]); });
+    }
+    ajusterEtiquettes();
+    window.addEventListener('resize', ajusterEtiquettes);
+
+    // Le dépliage mémorisé, puis les ancres : une ancre ouvre ce qu'elle vise (P6).
+    restaurerDepliage(document);
+    document.addEventListener('click', function (ev) {
+      const a = ev.target && ev.target.closest ? ev.target.closest('a[href^="#"]') : null;
+      if (a) ouvrirVers(cibleDe(a.getAttribute('href')));
+    });
+    window.addEventListener('hashchange', function () { ouvrirVers(cibleDe(location.hash)); });
+    if (location.hash) ouvrirVers(cibleDe(location.hash));
+
+    // ---- colonne gauche collante seulement si elle tient entière dans l'écran (P8)
+    // Mesurée au chargement, au redimensionnement de la fenêtre, et chaque fois
+    // que sa propre hauteur change (« détail » du bandeau de modification déplié,
+    // trace « copiée à » ajoutée) : sinon elle resterait collante sans tenir.
+    function ajusterColonne() {
+      aside.classList.toggle('collante', aside.offsetHeight <= window.innerHeight - 64);
+    }
+    ajusterColonne();
+    window.addEventListener('resize', ajusterColonne);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(ajusterColonne).observe(aside);
+
+    // ---- âge de la page : l'heure exacte est dans la ligne d'état, l'âge entre parenthèses
     function rafraichirAge() {
-      const minutes = Math.floor((Date.now() - genere) / 60000);
-      age.textContent = 'il y a ' + minutes + ' min';
-      age.className = minutes < 15 ? 'frais' : minutes < 60 ? 'tiede' : 'perime';
+      age.textContent = ageCourant(genere);
+      age.className = !D.termine && Date.now() - genere > 3600 * 1000 ? 'vieux' : '';
     }
     rafraichirAge();
     setInterval(rafraichirAge, 1000);

@@ -53,8 +53,11 @@ const SOURCES = [
       ['memory', 'échantillonné : trois fichiers d’exemple, pas la mémoire privée'],
       ['backlog.json', 'donnée de backlog vivante, pas du livrable'],
       ['epics.json', 'donnée de backlog vivante, pas du livrable'],
-      ['.claude', 'config de session du dépôt source'],
       ['.gitignore', 'la vitrine a le sien, à sa racine'],
+      ['docs/revues', 'dossiers de revue d’écran réels (captures, consignes) — pas du livrable'],
+      ['docs/maquettes', 'maquettes nourries des données d’un projet réel — pas du livrable'],
+      ['commands/revue-todoist.md', 'skill personnel : nomme l’organisation Todoist privée'],
+      ['__tests__/revue-todoist-coherence.test.js', 'le test du skill personnel ci-dessus'],
     ],
   },
   {
@@ -138,7 +141,12 @@ function ecrire(chemins) {
 
     const fichiers = {};
     const vitrineSeule = [];
+    const prefixesHors = source.horsPerimetre.map(([p]) => p);
     for (const rel of mirroresTous) {
+      // Un fichier sous un préfixe hors périmètre (l'échantillon de `memory/`)
+      // n'entre pas au manifeste : `check` l'annonce « non contrôlé », et
+      // l'échantillon diverge de la source par construction.
+      if (estSousPrefixe(rel, prefixesHors)) continue;
       if (amont.has(rel)) fichiers[rel] = empreinte(path.join(mirrorAbs, rel));
       else vitrineSeule.push(rel);
     }

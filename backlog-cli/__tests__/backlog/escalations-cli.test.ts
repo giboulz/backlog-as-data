@@ -21,6 +21,23 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+const ESC_BODY = "\n\n## Escalades (D10)\n\n### E1 — un souci\nconstat…\n";
+
+/** Un ticket valide (BLG-19 : le traitant doit exister dans specs/). */
+async function writeTicket(
+  name: string,
+  id: string,
+  opts: { dir?: string; status?: string } = {},
+): Promise<void> {
+  const dir = opts.dir ?? path.join(root, "specs");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    path.join(dir, name),
+    `---\nid: ${id}\ntitle: t\ntype: ticket\nstatus: ${opts.status ?? "shipped"}\n---\n\n# ${id}\n`,
+    "utf8",
+  );
+}
+
 describe("backlog CLI — escalations (BLG-08)", () => {
   const specFile = (name: string) => path.join(root, "specs", name);
 
@@ -44,6 +61,7 @@ describe("backlog CLI — escalations (BLG-08)", () => {
       "---\nid: SKILL-91\ntype: ticket\nstatus: shipped\n---\n\n## Escalades (D10)\n\n### E1 — un souci\nconstat…\n",
       "utf8",
     );
+    await writeTicket("skill-92.md", "SKILL-92");
     await runBacklogCommand(
       ["escalations", "close", "SKILL-91", "--by", "SKILL-92", "--date", "2026-08-24"],
       { root },
@@ -64,6 +82,7 @@ describe("backlog CLI — escalations (BLG-08)", () => {
       "---\nid: SKILL-93\ntype: ticket\nstatus: shipped\n---\n\n## Escalades (D10)\n\n### E1 — un souci\nconstat…\n",
       "utf8",
     );
+    await writeTicket("skill-94.md", "SKILL-94");
     const r = await runBacklogCommand(
       ["escalations", "close", "SKILL-93", "--by", "SKILL-94", "--date", "2026-08-24"],
       { root },
@@ -270,6 +289,7 @@ describe("backlog CLI — escalations (BLG-08)", () => {
       ["escalations", "close", "SKILL-115", "--on-site", "--date", "2026-09-13"],
       { root },
     );
+    await writeTicket("skill-117.md", "SKILL-117");
     await runBacklogCommand(
       ["escalations", "close", "SKILL-116", "--by", "SKILL-117", "--date", "2026-09-13"],
       { root },
@@ -313,5 +333,145 @@ describe("backlog CLI — escalations (BLG-08)", () => {
     expect(stderrLines).toHaveLength(2);
     expect(stderrLines[0]).toContain("skill-56.md");
     expect(stderrLines[1]).toContain("skill-99.md");
+  });
+});
+
+describe("backlog CLI — escalations close : --by validé (BLG-19)", () => {
+  const specFile = (name: string) => path.join(root, "specs", name);
+  const DATE = "2026-11-19";
+  const carrier = async (id = "BLG-90") => {
+    await writeFile(
+      specFile(`${id.toLowerCase()}.md`),
+      `---\nid: ${id}\ntype: ticket\nstatus: shipped\n---${ESC_BODY}`,
+      "utf8",
+    );
+    return specFile(`${id.toLowerCase()}.md`);
+  };
+  const close = (...a: string[]) =>
+    runBacklogCommand(["escalations", "close", ...a], { root });
+
+  it("1 — --by nomme un ticket présent : code 0, marqueur posé", async () => {
+    const f = await carrier();
+    await writeTicket("blg-91.md", "BLG-91");
+    const r = await close("BLG-90", "--by", "BLG-91", "--date", DATE);
+    expect(r.code).toBe(0);
+    expect(await readFile(f, "utf8")).toContain(`→ Traitée par BLG-91 (${DATE}).`);
+  });
+
+  it("2 — un traitant maturing est connu", async () => {
+    await carrier();
+    await writeTicket("blg-91.md", "BLG-91", { status: "maturing" });
+    const r = await close("BLG-90", "--by", "BLG-91", "--date", DATE);
+    expect(r.code).toBe(0);
+  });
+
+  it("3 — --by inconnu : code 1, nomme la valeur et --by-repo, fichier inchangé", async () => {
+    const f = await carrier();
+    const before = await readFile(f);
+    const r = await close("BLG-90", "--by", "BLG-99", "--date", DATE);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("BLG-99");
+    expect(r.stderr).toContain("--by-repo");
+    expect((await readFile(f)).equals(before)).toBe(true);
+  });
+
+  it("3 bis — traitant au frontmatter invalide : le fichier invalide est nommé", async () => {
+    await carrier();
+    await writeFile(
+      specFile("blg-91.md"),
+      "---\nid: BLG-91\ntitle: t\ntype: ticket\nstatus: todo\n---\n\n# BLG-91\n",
+      "utf8",
+    );
+    const r = await close("BLG-90", "--by", "BLG-91", "--date", DATE);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("blg-91.md");
+    expect(r.stderr).toContain("invalide");
+  });
+
+  it("4 — --by égal au positionnel : code 1, nomme --on-site, fichier inchangé", async () => {
+    const f = await carrier();
+    const before = await readFile(f);
+    const r = await close("BLG-90", "--by", "BLG-90", "--date", DATE);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("--on-site");
+    expect((await readFile(f)).equals(before)).toBe(true);
+  });
+
+  it("4 bis — --by égal au positionnel avec --by-repo : code 0", async () => {
+    await carrier();
+    const other = path.join(root, "autre");
+    await writeTicket("blg-90.md", "BLG-90", { dir: path.join(other, "specs") });
+    const r = await close("BLG-90", "--by", "BLG-90", "--by-repo", other, "--date", DATE);
+    expect(r.code).toBe(0);
+  });
+
+  it("4 quater — --by-repo qui désigne le dépôt courant : D4 s'applique encore", async () => {
+    const f = await carrier();
+    const before = await readFile(f);
+    for (const repo of [".", root]) {
+      const r = await close("BLG-90", "--by", "BLG-90", "--by-repo", repo, "--date", DATE);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("--on-site");
+      expect((await readFile(f)).equals(before)).toBe(true);
+    }
+  });
+
+  it("4 ter —--by-repo relatif résolu contre root, pas contre cwd", async () => {
+    await carrier();
+    // root/../<nom> : frère de root
+    const sibling = `${path.basename(root)}-sib`;
+    const siblingAbs = path.join(path.dirname(root), sibling);
+    try {
+      await writeTicket("blg-92.md", "BLG-92", { dir: path.join(siblingAbs, "specs") });
+      const r = await close("BLG-90", "--by", "BLG-92", "--by-repo", `../${sibling}`, "--date", DATE);
+      expect(r.code).toBe(0);
+    } finally {
+      await rm(siblingAbs, { recursive: true, force: true });
+    }
+  });
+
+  it("5 — --by X --by-repo : X seulement dans l'autre dépôt, marqueur sans dépôt", async () => {
+    const f = await carrier();
+    const other = path.join(root, "autre");
+    await writeTicket("blg-92.md", "BLG-92", { dir: path.join(other, "specs") });
+    const r = await close("BLG-90", "--by", "BLG-92", "--by-repo", other, "--date", DATE);
+    expect(r.code).toBe(0);
+    const raw = await readFile(f, "utf8");
+    expect(raw).toContain(`→ Traitée par BLG-92 (${DATE}).`);
+    expect(raw).not.toContain("autre");
+  });
+
+  it("6 — --by-repo remplace la recherche locale", async () => {
+    await carrier();
+    await writeTicket("blg-91.md", "BLG-91");
+    const other = path.join(root, "autre");
+    await mkdir(path.join(other, "specs"), { recursive: true });
+    const r = await close("BLG-90", "--by", "BLG-91", "--by-repo", other, "--date", DATE);
+    expect(r.code).toBe(1);
+  });
+
+  it("7 — --by-repo avec --on-site : code 1, nomme --by", async () => {
+    await carrier();
+    const r = await close("BLG-90", "--on-site", "--by-repo", root, "--date", DATE);
+    expect(r.code).toBe(1);
+    // « --by » comme drapeau à part entière, pas la seule sous-chaîne de « --by-repo ».
+    expect(r.stderr).toMatch(/--by(?!-repo)/);
+    expect(r.stderr).toContain("--by-repo");
+  });
+
+  it("8 — --by-repo sans specs/ : message du contrôle explicite", async () => {
+    await carrier();
+    const other = path.join(root, "vide");
+    await mkdir(other, { recursive: true });
+    const r = await close("BLG-90", "--by", "BLG-91", "--by-repo", other, "--date", DATE);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("aucun dossier specs/");
+  });
+
+  it("9 — un frontmatter id sans type ne rend pas X connu", async () => {
+    await carrier();
+    await writeFile(specFile("blg-91.md"), "---\nid: BLG-91\ntitle: t\n---\n\n# x\n", "utf8");
+    const r = await close("BLG-90", "--by", "BLG-91", "--date", DATE);
+    expect(r.code).toBe(1);
   });
 });

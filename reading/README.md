@@ -14,8 +14,12 @@ and the guards measure.
 ## What is translated, and how current it is
 
 **Brought level with the originals on 2026-09-05**, by porting the six weeks of
-French diff rather than re-translating blind. Ten files, all current as of this
-snapshot:
+French diff rather than re-translating blind. Ten files — **no longer current**:
+the originals have changed substantially since, and the 2026-12-07 refresh of
+`claude-config/` did not port those changes here. The largest gap: `/send` has
+become a script ([`tools/flow/send.mjs`](../claude-config/tools/flow/send.mjs)),
+with a per-project `.claude/flow.json` and a lock on `main`, which
+`skills/send.md` and `skills/deploy.md` do not describe.
 
 | File | Original |
 |---|---|
@@ -39,10 +43,11 @@ opposite of what the system does.
 
 ## What is not translated
 
-The eight skills published for the first time in this refresh —
-`mature`, `reflect`, `improve-skill`, `worktree-clean`, `sync`, `sync-all`,
-`deploywithchangelog`, `fastship` — plus `rules/maturation.md`, the global
-`CLAUDE.md`, the agent definitions and the memory files. They exist only in
+Every other skill — `mature`, `reflect`, `improve-skill`, `worktree-clean`,
+`sync`, `sync-all`, `deploywithchangelog`, `fastship`, `sdd-run-lot`, `suivi`,
+`go`, `cloture`, `refonte-ecran`, `axes-site` — plus `prompts/escalade.md`, the
+other `steps/`, `rules/`, `docs/`, the global `CLAUDE.md`, the agent definitions
+and the memory files. They exist only in
 `claude-config/`, in French.
 
 The root [`README.md`](../README.md) explains all of them in English. That is the

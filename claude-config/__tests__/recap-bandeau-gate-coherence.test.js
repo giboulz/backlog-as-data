@@ -43,7 +43,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 
 const MATURE_FILE = 'commands/mature.md';
+// SKILL-173 : le corps de trois sous-sections de /mature vit dans ces fichiers
+// d'étape. Une clause de PRÉSENCE y est repointée ; une clause d'ABSENCE (R8)
+// étend son périmètre à tous.
+const MATURE_STEPS = [
+  'steps/mature-challenge.md',
+  'steps/mature-inventaire.md',
+  'steps/mature-ouverture.md',
+];
 const SDD_FILE = 'commands/sdd-run-ticket.md';
+// SKILL-170 : `## Cas d'usage typique` a quitté le skill pour ce fichier.
+const SDD_DOC_FILE = 'docs/sdd-run-ticket.md';
 const CROSS_REPO_FILE = 'steps/cross-repo.md';
 const REFLECT_FILE = 'commands/reflect.md';
 const IMPROVE_FILE = 'commands/improve-skill.md';
@@ -202,73 +212,19 @@ function signauxDe(blocGate) {
   return trouves;
 }
 
-/**
- * Asserte que le bloc de gate `blocGate` nomme EXACTEMENT les signaux
- * `attendus` — ni un de moins (une gate qui n'arme plus sur un cas prévu), ni
- * un de plus (un signal que D2 n'a pas décidé). `attendus` est une liste de
- * paires `[label, motif de clé ANCRÉ]`.
- */
-function attendreSignaux(blocGate, attendus, quoi) {
-  const trouves = signauxDe(blocGate);
-  expect(
-    trouves.map((s) => s.label),
-    `${quoi} : les signaux armant la gate ne sont pas exactement ceux de D2. ` +
-      `Trouvés : ${JSON.stringify(trouves.map((s) => `(${s.label}) ${s.cle}`))}. ` +
-      `Attendus : ${JSON.stringify(attendus.map(([l]) => `(${l})`))}. ` +
-      `La liste est FERMÉE — c'est le seul critère, et il n'y en a pas de second.`
-  ).toEqual(attendus.map(([label]) => label));
-  for (const [i, [label, motif]] of attendus.entries()) {
-    expect(
-      motif.test(trouves[i].cle),
-      `${quoi} : le signal (${label}) a pour clé ${JSON.stringify(trouves[i].cle)}, ` +
-        `qui ne correspond pas à ${motif}. La clé EST le signal : l'élargir ` +
-        `(« … ou statut \`wip\` ») ajoute un signal que D2 n'a pas décidé.`
-    ).toBe(true);
-  }
-}
+// ⛔ SKILL-236 (D3/D4 de specs/skill-236.md) — la gate des deux skills a
+// disparu avec son dernier signal, `(i) dépôt ambigu` : un id ambigu fait
+// échouer `resolve`, relayé comme un introuvable. Avec elle sont partis
+// `attendreSignaux` (l'égalité d'ensembles des signaux d'un bloc de gate) et la
+// constante `SIGNAUX_MATURE` (la liste fermée de `/mature`), dont plus aucun
+// bloc ne porte d'instance. `LIGNE_SIGNAL` et `signauxDe` restent : R6 s'en
+// sert pour constater qu'un transcrit n'affiche AUCUNE ligne de signal.
 
-// La liste FERMÉE des signaux de la gate de `/mature`, au niveau MODULE et non
-// dans le `describe` de R2 : SKILL-139 la rejoue telle quelle (son § Tests 2,
-// « la CLÉ de (iv) est inchangée ») et deux copies divergeraient au premier
-// signal ajouté — exactement le mode d'échec que `prompt-blocks.js` documente
-// en tête.
-//
-// ⛔ Ce commentaire ne NOMME pas la LONGUEUR de la liste, et c'est délibéré
-// (SKILL-141) : il en a déjà annoncé plusieurs, chacune vraie le temps d'un
-// ticket, et une longueur écrite ici se relit comme une assertion le jour où
-// elle est fausse. La longueur se lit sur le tableau ci-dessous ; tout ce qui la
-// NOMME ailleurs — titre de `it()`, mot-compte du skill, mutation-témoin — la
-// DÉRIVE de lui. Le cas R141.6 ci-dessous asserte cette absence, sur le texte de
-// ce fichier. ⚠️ L'interdit s'arrête là : un mot-compte qui parle d'autre chose
-// — la clé ancrée par SKILL-139, par exemple — reste parfaitement écrivable ici.
-//
-// ⛔ Ce qui, lui, ne bouge pas : la liste est fermée, chaque clé est ANCRÉE
-// (l'élargir — « cross-repo ou statut wip », « proposition overridable ou
-// origine traitant » — ajouterait un signal qu'aucune décision n'a pris), et les
-// labels romains ne sont JAMAIS renumérotés quand un signal la quitte : les
-// survivants gardent le leur, sans quoi une démotion emporterait en silence la
-// clé que SKILL-139 a ancrée.
-//
-// ⛔ SKILL-142 en retire `profondeur d'escalade` — le dernier signal de NATURE 2
-// que la liste portait : son fait se lisait déjà dans la ligne `Profondeur` du
-// bandeau, et la conduite qu'il annonçait (rédiger une `## Inventaire`) est
-// prescrite par le § Étape 5 sur le MÊME prédicat, quelle que soit la réponse.
-// Il n'ajoutait aucun arrêt non plus : à `2+`, le plancher de l'Étape 5.5
-// relevait le dosage, ce qui armait alors l'ancien signal du dosage de toute
-// façon.
-//
-// ⛔ SKILL-150 retire ce signal du dosage — le dosage et la revue `none` sont
-// désormais des DÉCISIONS du skill, affichées au bandeau (D1 de
-// specs/skill-150.md) — et change le PRÉDICAT de (i) : il ne s'arme plus sur un
-// dépôt DIFFÉRENT, mais sur un dépôt DEVINÉ (D2). Le label `(i)` est conservé,
-// la CLÉ change : `dépôt ambigu`. Ne reste ici que ce qui GATE une anomalie.
-const SIGNAUX_MATURE = [['i', /^dépôt ambigu$/]];
-
-// Le mot-compte français d'un petit entier. Il sert DEUX fois, et jamais à
-// figer une valeur : à dériver ce que la prose du skill doit écrire (R140.2) et
-// ce que le titre de R2 doit annoncer (R140.1). ⛔ Ne jamais recopier un de ces
-// mots en dur dans un titre d'assertion : c'est exactement ce que SKILL-140
-// puis SKILL-141 ont dû corriger, deux tickets de suite.
+// Le mot-compte français d'un petit entier, jamais pour figer une valeur : G4
+// en dérive ce que la prose du skill doit écrire. ⛔ Ne jamais recopier un de
+// ces mots en dur dans un titre d'assertion : c'est exactement ce que SKILL-140
+// puis SKILL-141 ont dû corriger, deux tickets de suite. (Ses deux autres
+// lecteurs, R140.1 et R140.2, sont partis avec la gate — SKILL-236.)
 const MOTS_COMPTE = [
   'zéro',
   'un',
@@ -283,69 +239,9 @@ const MOTS_COMPTE = [
   'dix',
 ];
 
-const ORDINAUX_COMPTE = [
-  'zéroième',
-  'premier',
-  'deuxième',
-  'troisième',
-  'quatrième',
-  'cinquième',
-  'sixième',
-  'septième',
-  'huitième',
-  'neuvième',
-  'dixième',
-];
-
-function motCompte(n) {
-  expect(
-    MOTS_COMPTE[n],
-    `${SOI} : aucun mot-compte pour ${n} — la table MOTS_COMPTE est trop courte ` +
-      `pour la liste de signaux réellement présente.`
-  ).toBeDefined();
-  return MOTS_COMPTE[n];
-}
-
-function ordinalCompte(n) {
-  expect(
-    ORDINAUX_COMPTE[n],
-    `${SOI} : aucun ordinal pour ${n} — la table ORDINAUX_COMPTE est trop courte.`
-  ).toBeDefined();
-  return ORDINAUX_COMPTE[n];
-}
-
-// L'ENTRÉE d'un signal : sa ligne `(<romain>) <clé> — <prose>` ET les lignes de
-// continuation qui la suivent, jusqu'au signal suivant ou à la première ligne
-// vide. ⛔ Ne jamais asserter le prédicat d'armement sur la SEULE ligne du
-// label : la prose de ce dépôt est enroulée à la main, et un prédicat à deux
-// membres tombe à cheval sur deux lignes — l'assertion lirait la moitié du
-// prédicat et resterait verte après suppression de l'autre.
-function entreeSignal(blocGate, label) {
-  const lignes = blocGate.split('\n');
-  const debut = lignes.findIndex((l) => {
-    const m = l.match(LIGNE_SIGNAL);
-    return m !== null && m[1] === label;
-  });
-  if (debut === -1) return null;
-  let fin = debut + 1;
-  while (
-    lignes[fin] !== undefined &&
-    lignes[fin].trim() !== '' &&
-    !LIGNE_SIGNAL.test(lignes[fin])
-  ) {
-    fin++;
-  }
-  return lignes.slice(debut, fin).join('\n');
-}
-
-// La PROSE d'une entrée de signal : tout ce qui suit le PREMIER tiret cadratin.
-// C'est la frontière que `LIGNE_SIGNAL` pose déjà (la clé est avant, la prose
-// après) : écrire le prédicat AVANT le tiret élargirait la clé et rougirait
-// dans `attendreSignaux`, écrire APRÈS le laisse ici.
-function proseDeSignal(entree) {
-  const i = entree.indexOf('—');
-  return i === -1 ? '' : entree.slice(i + 1);
-}
+// SKILL-236 : `ORDINAUX_COMPTE`, `motCompte`, `ordinalCompte`, `entreeSignal`
+// et `proseDeSignal` sont partis avec la gate — ils ne lisaient que son bloc
+// (R140.1, R140.2, G2).
 
 // Un CHAMP du bandeau est une ligne indentée de DEUX espaces exactement,
 // portant `<Nom> : …` ; ses continuations sont indentées davantage. L'entrée
@@ -425,33 +321,17 @@ function bandeauMature() {
   return blocs[0];
 }
 
-// Le bloc de gate de `/mature` — deuxième bloc de code du § Récap (D1 de
-// specs/skill-134.md : bandeau PUIS gate).
-//
-// ⛔ Même consigne que pour `bandeauMature()`, et pour une raison de plus : la
-// LOCALISATION de la gate (« le second bloc ») vit ici en un seul exemplaire.
-// Une copie en ligne resterait VERTE en lisant `blocs[1]` le jour où un
-// troisième bloc de code serait inséré dans ce § avant la gate — elle
-// asserterait sur le mauvais bloc, exactement le mode d'échec que le préambule
-// de ce fichier documente pour les découpes recopiées.
-function gateMature() {
-  const blocs = blocsDeCode(sectionOuEchec(MATURE_FILE, RECAP_MATURE));
-  expect(
-    blocs.length,
-    `${MATURE_FILE} § ${RECAP_MATURE} : moins de deux blocs de code — la gate ` +
-      `bloquante n'a pas de domicile séparé du bandeau (D1, l'ordre est ` +
-      `bandeau PUIS gate).`
-  ).toBeGreaterThanOrEqual(2);
-  return blocs[1];
-}
+// ⛔ SKILL-236 (D4) : `gateMature()` et `gateSdd()` — le second bloc de code de
+// chaque récap, où vivait la gate — sont partis avec elle. Le § Récap de
+// `/mature` et l'Étape 5 de `/sdd-run-ticket` n'ont plus qu'un bloc, le
+// bandeau ; G236 en asserte le compte.
 
-// Les JUMEAUX de `bandeauMature()` / `gateMature()` pour `/sdd-run-ticket`,
-// § Étape 5 — hissés par finding de revue de SKILL-150 : R3 et G2 recopiaient
-// chacun en ligne la découpe `blocsDeCode(sectionOuEchec(SDD_FILE,
-// RECAP_SDD))[0|1]`. Même consigne, même raison : la LOCALISATION du bandeau
-// (« le premier bloc ») et de la gate (« le second bloc ») vit ici en un seul
-// exemplaire, sous une garde qui rougit en nommant la découpe — pas la prose
-// du signal — le jour où un bloc est inséré ou retiré.
+// Le JUMEAU de `bandeauMature()` pour `/sdd-run-ticket`, § Étape 5 — hissé par
+// finding de revue de SKILL-150 : R3 recopiait en ligne la découpe
+// `blocsDeCode(sectionOuEchec(SDD_FILE, RECAP_SDD))[0]`. Même consigne, même
+// raison : la LOCALISATION du bandeau (« le premier bloc ») vit ici en un seul
+// exemplaire, sous une garde qui rougit en nommant la découpe le jour où un
+// bloc est inséré ou retiré.
 function bandeauSdd() {
   const blocs = blocsDeCode(sectionOuEchec(SDD_FILE, RECAP_SDD));
   expect(
@@ -459,17 +339,6 @@ function bandeauSdd() {
     `${SDD_FILE} § ${RECAP_SDD} : aucun bloc de code — le bandeau a disparu.`
   ).toBeGreaterThan(0);
   return blocs[0];
-}
-
-function gateSdd() {
-  const blocs = blocsDeCode(sectionOuEchec(SDD_FILE, RECAP_SDD));
-  expect(
-    blocs.length,
-    `${SDD_FILE} § ${RECAP_SDD} : moins de deux blocs de code — la gate ` +
-      `conditionnelle n'a pas de domicile séparé du bandeau (D1, l'ordre est ` +
-      `bandeau PUIS gate).`
-  ).toBeGreaterThanOrEqual(2);
-  return blocs[1];
 }
 
 describe('R1 (SKILL-134, § Tests 1) — le bandeau de /mature ne porte aucune interrogation', () => {
@@ -493,53 +362,15 @@ describe('R1 (SKILL-134, § Tests 1) — le bandeau de /mature ne porte aucune i
   });
 });
 
-describe('R2 (SKILL-134, § Tests 2) — la gate de /mature existe, et sa liste de signaux est EXHAUSTIVE', () => {
-  // ⚠️ `SIGNAUX_MATURE` a été HISSÉ au niveau module par SKILL-139 : son § Tests
-  // 2 rejoue cette même liste pour vérifier que le prédicat d'armement écrit
-  // dans la prose de (iv) n'a pas élargi sa CLÉ. Deux copies divergeraient.
-  //
-  // ⚠️ AMENDÉE par SKILL-140 (§ Tests 25 et 26), puis par SKILL-141 (§ Tests 1),
-  // puis par SKILL-142 (§ Tests 1) : le signal `profondeur d'escalade` a rejoint
-  // la liste (D5 de specs/skill-140.md), puis (ii) « parked/wont », (iii)
-  // « escalades hors lot » et (v) « lot non énuméré » l'ont quittée — leur fait
-  // est porté par le bandeau, leur conduite par les Étapes 2 et 6, et « oui »
-  // n'y achetait rien —, et (vi) les a suivies pour la même raison, sans retirer
-  // le moindre arrêt (le plancher de l'Étape 5.5 arme `proposition overridable`
-  // partout où (vi) armait). Le titre et les mutations-témoins ci-dessous sont
-  // corrigés avec elle — sans quoi ce fichier décrirait un état qu'il n'asserte
-  // plus, et R140.1 (qui lit CE texte) rougirait.
-  //
-  // ⛔ Les labels romains des survivants ne sont PAS renumérotés : la gate garde
-  // `(i)`. ⚠️ AMENDÉE par SKILL-150 (D2/D4 de specs/skill-150.md) : le signal du
-  // dosage quitte la liste, et `(i)` change de CLÉ — `dépôt ambigu`, armé sur un
-  // dépôt DEVINÉ, plus sur un dépôt différent.
-  //
-  // ⚠️ Mutation-témoin 1 : retirer le signal restant → rouge.
-  // ⚠️ Mutation-témoin 2 : ajouter un deuxième signal `(vii) statut wip — …` —
-  // ou réintroduire l'ancien signal du dosage —, ou élargir la clé de (i) en
-  // « dépôt ambigu ou cross-repo » → rouge. C'est celle qui manquait : une
-  // assertion de PRÉSENCE ne teste pas la fermeture.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : un SECOND bloc porte la gate, avec UN signal de D2 et aucun autre`, () => {
-    // ⚠️ La découpe et sa garde passent par `gateMature()`, hissé au niveau
-    // module par SKILL-139 : les recopier ici rouvrirait la divergence que le
-    // préambule de ce fichier documente — le prochain durcissement de la
-    // localisation de la gate ne serait pas appliqué à la copie, qui resterait
-    // VERTE en lisant `blocs[1]` selon l'ancienne sémantique.
-    const gate = gateMature();
-    expect(
-      /Procéder \? \(oui \/ non\)/.test(gate),
-      `${MATURE_FILE} § ${RECAP_MATURE} : le bloc de gate ne se ferme pas sur ` +
-        `\`Procéder ? (oui / non)\` — une gate qui ne demande rien ne bloque rien (D3).`
-    ).toBe(true);
-    attendreSignaux(gate, SIGNAUX_MATURE, `${MATURE_FILE} § ${RECAP_MATURE}`);
-  });
-});
+// R2 (SKILL-134, § Tests 2 — « la gate de /mature existe, et sa liste de
+// signaux est EXHAUSTIVE ») : RETIRÉ par SKILL-236 (D4). La gate a disparu avec
+// `(i) dépôt ambigu`, son dernier signal ; l'absence du bloc de gate est
+// assertée par G236 (« un seul bloc de code — le bandeau »).
 
-describe('R3 (SKILL-134, § Tests 3, amendée par SKILL-150) — même régime pour /sdd-run-ticket, avec le SEUL signal dépôt ambigu', () => {
-  // ⚠️ SKILL-150 (D2) : la clé passe de `cross-repo` à `dépôt ambigu` — un id
-  // trouvé seulement dans `$HOME/.claude`, ou nommé par `--repo`, n'arme plus
-  // rien ; seule la collision entre deux dépôts distincts arme la gate.
-  const SIGNAUX_SDD = [['i', /^dépôt ambigu$/]];
+describe('R3 (SKILL-134, § Tests 3, amendée par SKILL-150 puis SKILL-236) — le bandeau de /sdd-run-ticket ne pose aucune question', () => {
+  // ⚠️ SKILL-236 (D3) : le second `it` de R3 — « la gate existe et sa liste de
+  // signaux vaut EXACTEMENT {dépôt ambigu} » — est RETIRÉ avec la gate de
+  // l'Étape 5 ; G236 asserte qu'il n'en reste ni question ni bloc.
 
   // ⚠️ Mutation-témoin, DANS commands/sdd-run-ticket.md : réintroduire
   // `Procéder ?` dans le premier bloc → rouge.
@@ -556,20 +387,6 @@ describe('R3 (SKILL-134, § Tests 3, amendée par SKILL-150) — même régime p
       `${SDD_FILE} § ${RECAP_SDD} : le bandeau porte une ligne interrogative.`
     ).toEqual([]);
   });
-
-  // ⚠️ Mutation-témoin, DANS commands/sdd-run-ticket.md : ajouter « ou statut
-  // `wip` » au bloc de gate — que ce soit comme signal `(ii)` ou en élargissant
-  // la clé de `(i)` → rouge dans les deux cas. Rétablir la clé `cross-repo` →
-  // rouge aussi.
-  it(`${SDD_FILE} § ${RECAP_SDD} : la gate existe et sa liste de signaux vaut EXACTEMENT {dépôt ambigu}`, () => {
-    const gate = gateSdd();
-    expect(
-      /Procéder \? \(oui \/ non\)/.test(gate),
-      `${SDD_FILE} § ${RECAP_SDD} : le bloc de gate ne se ferme pas sur ` +
-        `\`Procéder ? (oui / non)\`.`
-    ).toBe(true);
-    attendreSignaux(gate, SIGNAUX_SDD, `${SDD_FILE} § ${RECAP_SDD}`);
-  });
 });
 
 describe('R4 (SKILL-134, § Tests 4) — plus aucun défaut, ni en chaîne ni en sémantique', () => {
@@ -577,9 +394,16 @@ describe('R4 (SKILL-134, § Tests 4) — plus aucun défaut, ni en chaîne ni en
   // transverse sur `commands/` : aucune Décision ne le porte, et `/reflect`
   // ou un skill neuf pourrait légitimement vouloir le franchir un jour.
   //
-  // ⚠️ Mutation-témoin : réécrire « Sinon **continuer** » sous la gate de
-  // /mature → rouge. C'est la mutation qu'un cas borné à la seule chaîne
-  // `défaut oui` laissait passer : un défaut « oui » sous une autre graphie.
+  // ⚠️ SKILL-236 (D3/D4) : les deux sections balayées n'ont PLUS de gate — ni
+  // question, ni règle de réponse. Le motif de ce cas reste dû (un défaut
+  // « oui » n'a nulle part où s'attacher), mais ses messages ne prescrivent
+  // plus d'écrire une règle d'arrêt : la correction d'un rouge est de RETIRER
+  // la clause, jamais de la réécrire en règle de réponse d'une gate disparue.
+  //
+  // ⚠️ Mutation-témoin : écrire « Sinon **continuer** » à l'Étape 5 de
+  // /sdd-run-ticket → rouge. C'est la mutation qu'un cas borné à la seule
+  // chaîne `défaut oui` laissait passer : un défaut « oui » sous une autre
+  // graphie.
   for (const [rel, titre] of [
     [MATURE_FILE, RECAP_MATURE],
     [SDD_FILE, RECAP_SDD],
@@ -588,15 +412,16 @@ describe('R4 (SKILL-134, § Tests 4) — plus aucun défaut, ni en chaîne ni en
       const plat = platir(corps(sectionOuEchec(rel, titre)));
       expect(
         /d[ée]faut oui/i.test(plat),
-        `${rel} § ${titre} porte encore « défaut oui » — D3 : la gate n'a AUCUN ` +
-          `défaut, et le bandeau ne pose pas de question à laquelle un défaut ` +
-          `pourrait s'attacher.`
+        `${rel} § ${titre} porte encore « défaut oui » — cette section n'a plus ` +
+          `de gate (SKILL-236, D3/D4) et son bandeau ne pose aucune question à ` +
+          `laquelle un défaut pourrait s'attacher : retirer la clause.`
       ).toBe(false);
       expect(
         /sinon\s*\*{0,2}\s*continuer/i.test(plat),
-        `${rel} § ${titre} porte « Sinon continuer » — c'est un défaut « oui » ` +
-          `sous une autre graphie (D3). La règle d'arrêt s'écrit POSITIVEMENT : ` +
-          `« oui » → continuer ; toute autre réponse, absence comprise → arrêter.`
+        `${rel} § ${titre} porte « Sinon continuer » — un défaut « oui » sous une ` +
+          `autre graphie. Cette section n'a plus de gate (SKILL-236, D3/D4) : il ` +
+          `n'y a aucune réponse à régler, retirer la clause — ne pas la réécrire ` +
+          `en règle d'arrêt d'une gate.`
       ).toBe(false);
     });
   }
@@ -605,8 +430,9 @@ describe('R4 (SKILL-134, § Tests 4) — plus aucun défaut, ni en chaîne ni en
   // de (iv) ARRÊTE la passe, il ne la poursuit pas ». Son sujet a disparu avec
   // le signal : le dosage et la revue `none` sont des DÉCISIONS du skill,
   // affichées au bandeau (D1), et il n'existe plus de canal d'override à la
-  // volée — un autre dosage se demande AVANT l'invocation. La règle d'arrêt de
-  // D3, elle, reste ABSOLUE, et les deux `it` ci-dessus la gardent.
+  // volée — un autre dosage se demande AVANT l'invocation. Depuis SKILL-236,
+  // plus aucune gate ne subsiste dans ces deux sections ; les deux `it`
+  // ci-dessus gardent qu'aucun défaut n'y revienne.
 });
 
 // --- Les deux transcrits d'exemple : un nettoyé, un INTACT ----------------
@@ -620,19 +446,19 @@ describe('R5 (SKILL-134, § Tests 5) — le transcrit same-repo ne montre plus l
   //
   // ⚠️ Mutation-témoin : remettre `Procéder ? (oui / non)` dans CETTE
   // section → rouge.
-  it(`${SDD_FILE} § Cas d’usage typique : ni « Procéder ? » ni « [utilisateur] oui »`, () => {
+  it(`${SDD_DOC_FILE} § Cas d’usage typique : ni « Procéder ? » ni « [utilisateur] oui »`, () => {
     const t = corps(
-      trancheOuEchec(SDD_FILE, "## Cas d'usage typique", '### Variante cross-repo')
+      trancheOuEchec(SDD_DOC_FILE, "## Cas d'usage typique", '## Note sur les agents parallèles')
     );
     expect(
       /Procéder \?/.test(t),
-      `${SDD_FILE} § Cas d'usage typique : le transcrit SAME-REPO montre encore ` +
+      `${SDD_DOC_FILE} § Cas d'usage typique : le transcrit SAME-REPO montre encore ` +
         `l'arrêt. Sous D2, ce lancement est le chemin nominal : aucun signal ne ` +
         `l'arme, donc aucune question — l'exemple contredirait la règle.`
     ).toBe(false);
     expect(
       /\[utilisateur\] oui/.test(t),
-      `${SDD_FILE} § Cas d'usage typique : la réplique « [utilisateur] oui » ` +
+      `${SDD_DOC_FILE} § Cas d'usage typique : la réplique « [utilisateur] oui » ` +
         `survit sans question à laquelle répondre.`
     ).toBe(false);
   });
@@ -721,6 +547,25 @@ describe('R6 (SKILL-134 § Tests 6, amendée par SKILL-139 puis SKILL-150) — l
     ).toEqual([]);
   });
 
+  // Finding de revue SKILL-236 n° 4 : « rien n'a été deviné, aucune gate »
+  // présentait l'absence de gate comme une CONSÉQUENCE de la résolution non
+  // devinée — donc un dépôt deviné en armerait une. Depuis SKILL-236 (D3/D4),
+  // il n'existe plus de gate à l'Étape 5, dans aucun cas : un dépôt qui serait
+  // deviné fait échouer `resolve` dès l'Étape 1. Le transcrit ne rattache donc
+  // plus rien à « deviné ».
+  //
+  // ⚠️ Mutation-témoin : rétablir « rien n'a été deviné, aucune gate » dans le
+  // transcrit → rouge.
+  it(`${CROSS_REPO_FILE} § Variante cross-repo : l'absence de gate n'est pas conditionnée à un dépôt non deviné`, () => {
+    expect(
+      /deviné/.test(transcrit()),
+      `${CROSS_REPO_FILE} § Variante cross-repo : le transcrit parle encore d'un ` +
+        `dépôt « deviné » — il laisse entendre qu'un dépôt deviné armerait une gate, ` +
+        `or un id ambigu fait échouer \`resolve\` à l'Étape 1 (D1 de specs/skill-236.md) ` +
+        `et l'Étape 5 n'a plus de gate.`
+    ).toBe(false);
+  });
+
   // Le titre et le commentaire de CETTE famille, lus comme donnée dans le
   // source de ce fichier. Sans ce cas, R6 asserterait la forme tout en se
   // décrivant comme un test de présence — et le prochain lecteur, croyant la
@@ -803,35 +648,38 @@ describe('R8 (SKILL-134, § Tests 8) — le vocabulaire de l’aval a suivi la q
   // nu : `commands/mature.md` § Étape 5 porte légitimement « rien en aval ne
   // le rattrape », au sens « en aval du flux », qui n'a rien à voir.
   //
-  // ⛔ Et ce n'est pas non plus la GRAPHIE seule qui est interdite : le § Tests
-  // 8 borne l'interdit aux clauses qui prescrivent l'aval de façon
-  // INCONDITIONNELLE. L'aval qui n'existe plus est celui du § RÉCAP ; celui de
-  // la GATE, lui, existe dès qu'un signal l'arme. Une clause conforme à D10 —
-  // « ni, quand la gate est armée, avant l'aval de cette gate » — doit rester
-  // VERTE : un garde-fou qui a raison sur le mot et tort sur la clause force le
-  // rédacteur suivant à paraphraser pour le contourner (trouvé en revue). D'où
-  // le lookahead : la seule suite légitime d'une graphie d'aval est la gate.
-  const AVAL_HORS_GATE = /(?:l['’]|son |m[êe]me )aval(?!\s+(?:de|à)\s+(?:cette\s+|la\s+)?gate\b)/g;
+  // ⛔ SKILL-236 (D4) : plus AUCUNE graphie d'aval n'est légitime. Jusqu'ici le
+  // motif exemptait, par un lookahead, « l'aval de cette/la gate » — l'aval de
+  // la gate du § Récap, qui existait quand un signal l'armait (D10). Cette gate
+  // a disparu avec son dernier signal : une clause qui attendrait « l'aval de
+  // la gate » prescrirait d'attendre une réponse jamais posée — exactement ce
+  // que `CONDITION_GATE`, plus bas, interdit dans les sections qu'il balaie.
+  // L'exemption retirée, ce motif garde aussi les sections que `CONDITION_GATE`
+  // ne balaie pas (Étape 1, Étape 5.5, fichiers d'étape). Seul « en aval » (au
+  // sens du flux, ci-dessus) reste hors motif — il n'est précédé d'aucun
+  // déterminant visé.
+  const AVAL = /(?:l['’]|son |m[êe]me )aval/g;
 
   // ⚠️ Mutation-témoin : restaurer « avant l'aval du § Récap avant effets de
   // bord » sec à l'Étape 4 de /mature → rouge.
-  // ⚠️ Contre-témoin (doit rester VERT) : écrire « ni, quand la gate est armée,
-  // avant l'aval de cette gate » — conforme à D10, donc jamais rouge.
+  // ⚠️ Mutation-témoin 2 (SKILL-236) : écrire « la pose du triplet attend
+  // l'aval de la gate » à l'Étape 5.5 de /mature → rouge (vert tant que le
+  // lookahead exemptait la gate).
   it(`${MATURE_FILE} : plus aucune clause ne prescrit d’attendre « l’aval » du récap`, () => {
     // Aplati : la prose de ce dépôt est enroulée à la main, et « l'aval de
     // cette gate » peut tomber à cheval sur deux lignes — un scan ligne à ligne
     // rougirait sur un simple point d'enroulement.
-    const plat = platir(lireOuVide(MATURE_FILE));
-    const occurrences = [...plat.matchAll(AVAL_HORS_GATE)].map((m) =>
+    // SKILL-173 : le périmètre s'étend aux fichiers d'étape de /mature.
+    const plat = platir([MATURE_FILE, ...MATURE_STEPS].map(lireOuVide).join('\n'));
+    const occurrences = [...plat.matchAll(AVAL)].map((m) =>
       plat.slice(Math.max(0, m.index - 70), m.index + 70)
     );
     expect(
       occurrences,
-      `${MATURE_FILE} : une clause attend encore « l'aval » d'autre chose que la ` +
-        `GATE. L'aval du § Récap N'EXISTE PLUS : le bandeau ne demande rien. ` +
-        `Chaque clause distingue désormais le RENDU DU BANDEAU de la RÉPONSE À ` +
-        `LA GATE quand elle est armée (D10). Un aval explicitement rattaché à la ` +
-        `gate (« l'aval de cette gate ») reste légitime et n'est PAS visé ici.`
+      `${MATURE_FILE} : une clause attend encore « l'aval » de quelque chose. ` +
+        `L'aval du § Récap N'EXISTE PLUS : le bandeau ne demande rien, et la gate ` +
+        `du § Récap a disparu (SKILL-236, D4) — « l'aval de la gate » n'est pas ` +
+        `une issue. La mutation se borne au RENDU DU BANDEAU, sans autre condition.`
     ).toEqual([]);
   });
 
@@ -842,6 +690,12 @@ describe('R8 (SKILL-134, § Tests 8) — le vocabulaire de l’aval a suivi la q
   // « … avant le rendu du bandeau du § Récap : fermer une escalade … », qui
   // supprime toute la moitié conditionnelle, resterait VERTE (faux vert trouvé
   // en revue, même mode d'échec que celui documenté par MAT47).
+  //
+  // ⚠️ INVERSÉE par SKILL-236 (D4) : la gate du § Récap a disparu, et chaque
+  // « et, quand la gate y est armée, la réponse à cette gate » avec elle. La
+  // moitié « rendu du bandeau » reste due ; la moitié conditionnelle est
+  // désormais INTERDITE — une clause qui conditionnerait encore une mutation à
+  // une gate qui n'existe plus prescrirait d'attendre une réponse jamais posée.
   const CONDITION_GATE = /quand (?:la gate|elle) (?:y )?est arm[ée]e/i;
 
   // ⚠️ REJOUÉE telle quelle contre les sections AMENDÉES par SKILL-140
@@ -853,33 +707,47 @@ describe('R8 (SKILL-134, § Tests 8) — le vocabulaire de l’aval a suivi la q
   // que ces réécritures n'emportent pas la distinction « rendu du bandeau » /
   // « réponse à la gate » au passage.
   //
-  // ⚠️ Mutation-témoin : retirer « rendu du bandeau » d'UNE des cinq sections
-  // → rouge, en nommant cette section.
-  // ⚠️ Mutation-témoin 2 : retirer de l'Étape 4 la seule moitié « ni, quand la
-  // gate y est armée, avant la réponse à cette gate », en gardant « rendu du
-  // bandeau » → rouge, alors que le titre de la section porte encore « Gate ».
+  // ⚠️ Mutation-témoin : retirer « rendu du bandeau » d'UNE des sections →
+  // rouge, en nommant cette section.
+  // ⚠️ Mutation-témoin 2 (SKILL-236) : rétablir à l'Étape 4 « ni, quand la
+  // gate y est armée, avant la réponse à cette gate » → rouge.
   for (const titre of [
     'Étape 4 — Gate de fermeture',
     'Étape 5 — Maturer',
-    'Étape 5.5 — Challenge (dosage puis spawn)',
     'Étape 6 — Poser le triplet',
     RECAP_MATURE,
   ]) {
-    it(`${MATURE_FILE} § ${titre} : distingue le rendu du bandeau de la réponse à la gate`, () => {
+    it(`${MATURE_FILE} § ${titre} : borne la mutation au rendu du bandeau, sans réponse à une gate`, () => {
       const plat = platir(corps(sectionOuEchec(MATURE_FILE, titre)));
       expect(
         /rendu du bandeau/i.test(plat),
         `${MATURE_FILE} § ${titre} ne nomme pas le « rendu du bandeau » — c'est ` +
-          `lui, et non un aval, qui borne la première mutation sur le chemin ` +
-          `nominal (D10).`
+          `lui, et non un aval, qui borne la première mutation (D10).`
       ).toBe(true);
       expect(
         CONDITION_GATE.test(plat),
-        `${MATURE_FILE} § ${titre} ne conditionne rien à la gate : le corps de la ` +
-          `section (titre EXCLU) ne porte pas « quand la gate est armée ». La ` +
-          `moitié conditionnelle de la distinction a disparu et la clause ` +
-          `redevient inconditionnelle (D10).`
+        `${MATURE_FILE} § ${titre} conditionne encore une mutation à la gate du ` +
+          `§ Récap (« quand la gate est armée ») — elle a disparu (SKILL-236, D4).`
+      ).toBe(false);
+    });
+  }
+
+  // SKILL-173 : la clause de l'Étape 5.5 (écriture de `## Challenge`) et celle de
+  // `## Inventaire` ont quitté le tronc avec leur corps — elles sont repointées
+  // vers leur fichier d'étape, même assertion, même fond.
+  for (const rel of ['steps/mature-challenge.md', 'steps/mature-inventaire.md']) {
+    it(`${rel} : borne la mutation au rendu du bandeau, sans réponse à une gate`, () => {
+      const plat = platir(lireOuVide(rel));
+      expect(plat, `${rel} est absent ou vide.`).not.toBe('');
+      expect(
+        /rendu du bandeau/i.test(plat),
+        `${rel} ne nomme pas le « rendu du bandeau » (D10).`
       ).toBe(true);
+      expect(
+        CONDITION_GATE.test(plat),
+        `${rel} conditionne encore une écriture à la gate du § Récap — elle a ` +
+          `disparu (SKILL-236, D4 ; § Portée 3).`
+      ).toBe(false);
     });
   }
 
@@ -951,16 +819,24 @@ describe('R8 (SKILL-134, § Tests 8) — le vocabulaire de l’aval a suivi la q
     ).toBe(true);
   });
 
-  // ⚠️ Mutation-témoin : restaurer « c'est le seul point d'arrêt bloquant de ce
-  // skill … contrairement au récap de fin, dont le défaut est « oui » » →
-  // rouge sur les deux assertions négatives.
-  it(`${MATURE_FILE} § Étape 3 : ni « seul point d’arrêt bloquant », ni un récap à défaut « oui »`, () => {
+  // ⚠️ Mutation-témoin : restaurer « contrairement au récap de fin, dont le
+  // défaut est « oui » » → rouge.
+  // ⚠️ RÉÉCRIT par SKILL-236 (D4) : la gate du § Récap a disparu, l'arbitrage
+  // REDEVIENT le seul arrêt bloquant du skill — la phrase qui disait « la gate
+  // … en est un second » est réécrite. Mutation-témoin 2 : la restaurer →
+  // rouge.
+  it(`${MATURE_FILE} § Étape 3 : seul arrêt bloquant, sans gate au § Récap ni récap à défaut « oui »`, () => {
     const plat = platir(corps(sectionOuEchec(MATURE_FILE, 'Étape 3 — Arbitrage')));
     expect(
-      /seul\*{0,2}\s*\*{0,2}point d['’]arr[êe]t bloquant/i.test(plat),
-      `${MATURE_FILE} § Étape 3 dit encore que l'arbitrage est le SEUL point ` +
-        `d'arrêt bloquant du skill — la gate du § Récap en est un second dès ` +
-        `qu'un signal l'arme (D10).`
+      /seul\*{0,2}\s*\*{0,2}arr[êe]t bloquant/i.test(plat),
+      `${MATURE_FILE} § Étape 3 ne dit plus que l'arbitrage est le seul arrêt ` +
+        `bloquant du skill — c'est vrai depuis que la gate du § Récap a disparu ` +
+        `(SKILL-236, D4).`
+    ).toBe(true);
+    expect(
+      /en est un second/i.test(plat),
+      `${MATURE_FILE} § Étape 3 dit encore que la gate du § Récap est un second ` +
+        `arrêt bloquant — elle a disparu (SKILL-236, D4).`
     ).toBe(false);
     expect(
       /d[ée]faut est «\s*oui\s*»|d[ée]faut oui/i.test(plat),
@@ -977,30 +853,30 @@ describe('R8 (SKILL-134, § Tests 8) — le vocabulaire de l’aval a suivi la q
 
   // ⚠️ Mutation-témoin : restaurer « attend une confirmation explicite, donc
   // aucun changement de repo n'a lieu en silence » sec → rouge.
-  // ⚠️ RÉÉCRIT par SKILL-150 (D2) : la confirmation n'est plus « conditionnée
-  // au mode » (seul `cross-repo` armait la gate) mais conditionnée au champ
-  // `ambiguous` du JSON — un dépôt DEVINÉ.
-  // ⚠️ Mutation-témoin 2 : rétablir « conditionnée au mode » → rouge.
-  it(`${SDD_FILE} § Étape 1.1 : la confirmation est conditionnée à \`ambiguous\``, () => {
+  // ⚠️ RÉÉCRIT par SKILL-150 (D2), puis par SKILL-236 (D1/D3) : la
+  // confirmation a été « conditionnée au mode », puis « à `ambiguous` » ; elle
+  // n'existe plus. Un id ambigu fait échouer `resolve`, relayé comme un
+  // introuvable — aucune question.
+  // ⚠️ Mutation-témoin 2 : rétablir « conditionnée au mode » ou « conditionnée
+  // à `ambiguous` » → rouge.
+  it(`${SDD_FILE} § Étape 1.1 : plus de confirmation — l'id ambigu fait échouer \`resolve\``, () => {
     const plat = platir(corps(sectionOuEchec(SDD_FILE, 'Étape 1.1')));
     expect(
-      /conditionn[ée]e à `?ambiguous`?/i.test(plat),
-      `${SDD_FILE} § Étape 1.1 ne conditionne pas la confirmation au champ ` +
-        `\`ambiguous\`. Seul un dépôt DEVINÉ — id trouvé dans la session ET dans ` +
-        `\`$HOME/.claude\`, deux dépôts distincts — arme la gate de l'Étape 5 ` +
-        `(D2 de specs/skill-150.md).`
-    ).toBe(true);
-    expect(
-      /conditionn[ée]e au mode/i.test(plat),
-      `${SDD_FILE} § Étape 1.1 conditionne encore la confirmation au MODE. Un id ` +
-        `trouvé seulement dans \`$HOME/.claude\` est cross-repo et DÉTERMINISTE : ` +
-        `il n'arme plus rien (D2 de specs/skill-150.md).`
+      /conditionn[ée]e (?:à `?ambiguous`?|au mode)/i.test(plat),
+      `${SDD_FILE} § Étape 1.1 conditionne encore une confirmation — au mode ou à ` +
+        `\`ambiguous\`. Le champ a quitté le JSON et la gate de l'Étape 5 a ` +
+        `disparu (SKILL-236, D2/D3).`
     ).toBe(false);
     expect(
-      /sans armer de gate/i.test(plat),
+      /ambigu\*{0,2}, et `resolve` sort en non-zéro/i.test(plat),
+      `${SDD_FILE} § Étape 1.1 ne dit pas qu'un id ambigu (deux dépôts git ` +
+        `distincts) fait sortir \`resolve\` en non-zéro (SKILL-236, D1).`
+    ).toBe(true);
+    expect(
+      /sans aucune question/i.test(plat),
       `${SDD_FILE} § Étape 1.1 ne dit pas que le cas \`same-repo\` à racines de ` +
         `chemin différentes change l'arbre affiché par la ligne \`Repo\` SANS ` +
-        `armer de gate — c'est le cas que cette même section admet, et le seul ` +
+        `aucune question — c'est le cas que cette même section admet, et le seul ` +
         `où le bandeau est la seule trace du changement (D10).`
     ).toBe(true);
   });
@@ -1235,28 +1111,29 @@ describe('R139.5-8 (SKILL-139, § Tests 5 à 8, réécrite par SKILL-150) — le
     ).toBe(false);
   });
 
-  // Le dosage ne désarme pas la gate : (i) lui est ORTHOGONAL et s'arme sur un
-  // lot de 1 en cas 0 comme sur un grand lot. Une phrase qui déduirait « pas de
-  // gate » du seul dosage ferait sauter la confirmation que (i) existe pour
-  // obtenir.
+  // ⚠️ RÉÉCRIT par SKILL-236 (D4). Ce cas gardait que « le dosage ne désarme
+  // pas la gate » : (i) lui était orthogonal, et une phrase qui déduisait « pas
+  // de gate » du seul dosage faisait sauter la confirmation que (i) obtenait.
+  // La gate a disparu : le dépôt deviné n'atteint plus le § Récap, `resolve`
+  // échoue à l'Étape 1. Ce qui reste à garder, c'est que la section le DISE —
+  // sans quoi « chemin nominal sans question » se relirait comme une exception
+  // au dépôt deviné, qui partirait en silence.
   //
-  // ⚠️ Mutation-témoin 1 : rétablir « aucun signal n'y est armé » → rouge.
-  // ⚠️ Mutation-témoin 2 : retirer la clause qui dit que le dosage ne désarme
-  // pas la gate → rouge.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : le dosage ne désarme pas la gate — (i) lui est orthogonal`, () => {
+  // ⚠️ Mutation-témoin 1 : rétablir « le dosage ne désarme pas la gate » →
+  // rouge. ⚠️ Mutation-témoin 2 : retirer la phrase qui renvoie l'id ambigu à
+  // l'échec de `resolve` → rouge.
+  it(`${MATURE_FILE} § ${RECAP_MATURE} : plus de gate — le dépôt deviné s'arrête à l'échec de \`resolve\``, () => {
     const plat = platir(corps(sectionOuEchec(MATURE_FILE, RECAP_MATURE)));
     expect(
-      /aucun signal n['’]y est armé/i.test(plat),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la section affirme qu'AUCUN signal ` +
-        `n'est armé sur un petit lot. (i) le dément — un dépôt deviné arme (i) ` +
-        `sur un lot de 1.`
+      /le dosage ne désarme pas la gate/i.test(plat),
+      `${MATURE_FILE} § ${RECAP_MATURE} : la section parle encore d'une gate que ` +
+        `le dosage ne désarmerait pas — elle a disparu (SKILL-236, D4).`
     ).toBe(false);
     expect(
-      /le dosage ne désarme pas la gate/i.test(plat),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la section ne dit pas que le dosage ` +
-        `ne désarme pas la gate. Sans cette clause, « chemin nominal » se relit ` +
-        `comme « pas de gate », et un dépôt deviné partirait sans la ` +
-        `confirmation que (i) existe pour obtenir.`
+      /id ambigu a fait échouer `resolve`/i.test(plat),
+      `${MATURE_FILE} § ${RECAP_MATURE} : la section ne dit pas pourquoi le dépôt ` +
+        `deviné n'a plus besoin de gate — l'id ambigu a fait échouer \`resolve\` ` +
+        `à l'Étape 1 (SKILL-236, D1).`
     ).toBe(true);
   });
 
@@ -1528,118 +1405,11 @@ describe('R139.13-14 (SKILL-139, § Tests 13 et 14) — les TROIS sites supersé
 // `## Inventaire` (Étape 5) — sans elle, l'utilisateur ne pourrait constater
 // nulle part le fait sur lequel ces deux gardes s'arment.
 
-describe('R140.1 (SKILL-140 § Tests 26, re-dérivée par SKILL-141) — le titre et la mutation-témoin de R2 s’accordent avec `SIGNAUX_MATURE`', () => {
-  // Assertion sur le TEXTE de ce fichier, pas sur son exécution — R2 et
-  // R139.1-2 couvrent déjà l'exécution. Ici on garde la PROSE : un titre qui
-  // annonce un compte au-dessus d'une liste qui en porte un autre décrit un
-  // état que le fichier n'asserte plus, et c'est ce texte-là que le prochain
-  // lecteur croira.
-  //
-  // ⛔ Le compte ATTENDU est DÉRIVÉ de `SIGNAUX_MATURE`, jamais écrit ici :
-  // SKILL-140 l'avait figé à « SIX », et SKILL-141 a dû rouvrir ce cas pour
-  // cette seule raison. Le titre de R2, lui, reste écrit À LA MAIN — c'est
-  // précisément l'accord entre une prose humaine et la constante que ce cas
-  // vérifie ; générer le titre rendrait l'assertion vide.
-  //
-  // ⚠️ Mutation-témoin : laisser dans le titre du `it` de R2 le mot-compte
-  // d'avant une démotion (ou d'avant un ajout) de signal → rouge.
-  //
-  // ⚠️ RE-DÉRIVÉE par SKILL-150 : la liste passe à UN signal, et le titre de R2
-  // s'accorde au singulier (« UN signal de D2 »). L'ancre accepte donc les deux
-  // nombres — `signa(?:l|ux)` —, et l'attendu en dérive le nombre grammatical ;
-  // le mot-compte, lui, reste dérivé de `SIGNAUX_MATURE`.
-  it(`${SOI} : le titre du \`it\` de R2 annonce le mot-compte de \`SIGNAUX_MATURE\``, () => {
-    const lignes = lireOuVide(SOI).split('\n');
-    const iTitre = lignes.findIndex((l) => /signa(?:l|ux) de D2 et aucun autre/.test(l));
-    expect(
-      iTitre,
-      `${SOI} : le titre du \`it\` de R2 (« … signal(ux) de D2 et aucun autre ») est ` +
-        `introuvable — l'ancre de ce cas est morte.`
-    ).toBeGreaterThan(-1);
-    const attendu = motCompte(SIGNAUX_MATURE.length).toUpperCase();
-    const nombre = SIGNAUX_MATURE.length === 1 ? 'signal' : 'signaux';
-    expect(
-      new RegExp(`${attendu} ${nombre} de D2`).test(lignes[iTitre]),
-      `${SOI} : le titre du \`it\` de R2 n'annonce pas « ${attendu} ${nombre} de ` +
-        `D2 » (trouvé : ${JSON.stringify(lignes[iTitre].trim())}). ` +
-        `\`SIGNAUX_MATURE\` en porte ${SIGNAUX_MATURE.length} : le titre ` +
-        `décrirait un état que la famille n'asserte plus.`
-    ).toBe(true);
-  });
-
-  // ⚠️ Mutation-témoin : laisser la mutation-témoin n° 2 de R2 viser l'ordinal
-  // de la liste ACTUELLE au lieu du suivant → rouge. Une mutation-témoin
-  // périmée est pire qu'absente : rejouée telle quelle, elle passerait au VERT
-  // (ce signal-là existe déjà), et le lecteur en conclurait que la fermeture de
-  // la liste ne tient plus.
-  it(`${SOI} : la mutation-témoin n° 2 de R2 vise le signal SUIVANT, pas le dernier existant`, () => {
-    const texte = lireOuVide(SOI);
-    const bloc = texte.slice(
-      texte.indexOf('describe(\'R2 (SKILL-134'),
-      texte.indexOf('describe(\'R3 (SKILL-134')
-    );
-    expect(
-      bloc.length,
-      `${SOI} : le bloc de R2 est introuvable — l'ancre de ce cas est morte.`
-    ).toBeGreaterThan(0);
-    const suivant = ordinalCompte(SIGNAUX_MATURE.length + 1);
-    const dernier = ordinalCompte(SIGNAUX_MATURE.length);
-    expect(
-      new RegExp(`${suivant} signal`, 'i').test(bloc),
-      `${SOI} : la mutation-témoin n° 2 de R2 ne vise pas un ${suivant} signal. ` +
-        `La liste en compte ${SIGNAUX_MATURE.length} : viser moins décrit une ` +
-        `mutation qui est devenue l'état livré.`
-    ).toBe(true);
-    expect(
-      new RegExp(`ajouter un ${dernier} signal`, 'i').test(bloc),
-      `${SOI} : la mutation-témoin n° 2 de R2 vise encore « un ${dernier} ` +
-        `signal » — ce signal-là existe déjà.`
-    ).toBe(false);
-  });
-});
-
-describe('R140.2 (SKILL-140, § Tests 27) — le MOT-COMPTE du skill a suivi la liste', () => {
-  // Distinct de l'égalité d'ensembles de R2, et c'est tout l'objet du cas :
-  // `attendreSignaux` compare des LIGNES de gate, jamais la phrase de prose qui
-  // annonce combien il y en a. Toucher à la liste sans corriger le mot-compte
-  // laisserait la phrase survivre VERTE, en disant le contraire du bloc qu'elle
-  // introduit.
-  //
-  // ⛔ RE-DÉRIVÉE par SKILL-141 (§ Tests 3), et c'est ce qui rend l'ordre de
-  // livraison avec SKILL-140 sans conséquence : SKILL-140 a porté le mot de
-  // « cinq » à « six », SKILL-141 en retire trois — les deux tickets se
-  // disputaient la même valeur, et aucun des deux ne pouvait la figer dans son
-  // § Portée (`rules/maturation.md`, contrôle 6). L'attendu se compte donc sur
-  // le BLOC DE GATE lui-même, pas sur `SIGNAUX_MATURE` : ce dernier est ce que
-  // R2 exige du bloc, et dériver des deux côtés depuis la même constante
-  // rendrait ce cas vide quand le fichier, lui, aurait dérivé.
-  //
-  // ⚠️ Mutation-témoin : retirer une ligne de signal du bloc de gate de
-  // commands/mature.md sans toucher au mot-compte de la phrase → rouge.
-  //
-  // ⚠️ RE-DÉRIVÉE par SKILL-150 : à UN signal, la phrase s'écrit au singulier
-  // (« Un signal l'arme ») — le motif accepte les deux accords ; le mot-compte
-  // reste compté sur le bloc de gate.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : le mot-compte de la phrase d’ouverture s’accorde avec le bloc de gate`, () => {
-    const plat = platir(corps(sectionOuEchec(MATURE_FILE, RECAP_MATURE)));
-    const m = plat.match(/(\S+) (?:signaux l['’]arment|signal l['’]arme)(?!\p{L})/iu);
-    expect(
-      m,
-      `${MATURE_FILE} § ${RECAP_MATURE} : aucune phrase « … signal l'arme » / « … signaux l'arment » ` +
-        `n'introduit la liste fermée — c'est le seul endroit où le lecteur ` +
-        `apprend la taille de la liste avant de la lire, et son ancre est morte.`
-    ).not.toBeNull();
-    const attendu = motCompte(signauxDe(gateMature()).length);
-    expect(
-      (m?.[1] ?? '').toLowerCase(),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la phrase d'ouverture annonce ` +
-        `${JSON.stringify(m?.[1])} signaux, alors que le bloc de gate en porte ` +
-        `${signauxDe(gateMature()).length}. Le mot-compte se RE-DÉRIVE de la ` +
-        `liste réellement présente, il ne se recopie ni d'un ticket ni d'une ` +
-        `spec.`
-    ).toBe(attendu);
-  });
-});
+// R140.1 (SKILL-140 § Tests 26 — le titre et la mutation-témoin de R2
+// s'accordent avec `SIGNAUX_MATURE`) et R140.2 (§ Tests 27 — le mot-compte de la
+// phrase d'ouverture de la gate suit la liste) : RETIRÉS par SKILL-236 (D4). R2,
+// `SIGNAUX_MATURE` et la phrase « Un signal l'arme » sont partis avec la gate ;
+// il ne reste ni titre, ni constante, ni liste à accorder.
 
 describe('R140.3 (SKILL-140, § Tests 28) — le bandeau porte la ligne `Profondeur`', () => {
   // ⛔ ASSERTIONS INCHANGÉES par SKILL-142 — seul le MOTIF est réécrit. Cette
@@ -1737,51 +1507,10 @@ describe('R140.3 (SKILL-140, § Tests 28) — le bandeau porte la ligne `Profond
 // ⛔ Aucune conduite n'est relâchée. Ce qui change, et rien d'autre : ces trois
 // faits cessent de produire un arrêt bloquant.
 
-describe('R141.1 (SKILL-141, § Tests 4) — « Ce qu’« oui » autorise » a exactement une puce par signal armé', () => {
-  // Les LABELS des puces sont comparés à ceux du bloc de gate — une égalité
-  // d'ensembles ordonnée, comme `attendreSignaux` la fait pour la gate
-  // elle-même. Sans ce cas, la démotion pourrait ne se faire qu'à moitié, du
-  // côté invisible : la gate cesserait d'afficher (iii), et la liste
-  // continuerait d'expliquer ce qu'« oui » y achète.
-  //
-  // ⚠️ RÉ-CHOISIES par SKILL-150, qui retire le signal du dosage et sa puce :
-  // ⚠️ Mutation-témoin 1 : retirer la ligne `(i) dépôt ambigu — …` du bloc de
-  // gate en LAISSANT sa puce `- **(i)** …` → rouge (une puce sans signal
-  // explique ce qu'« oui » achète sur une question qui n'est plus posée).
-  // ⚠️ Mutation-témoin 2 : retirer la puce `- **(i)** …` en gardant sa ligne de
-  // gate → rouge aussi (l'assertion est une ÉGALITÉ, pas une inclusion).
-  // ⛔ Les deux visent le signal VIVANT, et c'est la condition pour qu'elles
-  // soient REJOUABLES : un témoin qui demande de retirer une puce que le skill
-  // ne porte plus est injouable, et « une mutation-témoin périmée est pire
-  // qu'absente » (R140.1). Elles se re-choisissent au premier signal qui
-  // quitte la liste — jamais on n'y laisse le label d'un signal démoté.
-  //
-  // ⚠️ RÉ-ANCRÉ par SKILL-150 : la borne de fin était le paragraphe « Le cas 0
-  // sans proposition `none` est le chemin nominal », réécrit par ce ticket (le
-  // chemin nominal ne dépend plus du dosage). La borne est le paragraphe qui le
-  // remplace, toujours le premier après la liste.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : un label de puce par label de gate, dans le même ordre`, () => {
-    const liste = trancheOuEchec(
-      MATURE_FILE,
-      "**Ce qu'« oui » autorise",
-      "**Le chemin nominal n'a aucune question"
-    );
-    const labelsPuces = liste
-      .split('\n')
-      .map((l) => l.match(/^- \*\*\(([ivx]+)\)\*\*/))
-      .filter((m) => m !== null)
-      .map((m) => m[1]);
-    const labelsGate = signauxDe(gateMature()).map((s) => s.label);
-    expect(
-      labelsPuces,
-      `${MATURE_FILE} § ${RECAP_MATURE} : les puces de « Ce qu'« oui » autorise » ` +
-        `(${JSON.stringify(labelsPuces)}) ne correspondent pas aux signaux du ` +
-        `bloc de gate (${JSON.stringify(labelsGate)}). Une puce sans signal ` +
-        `explique ce qu'« oui » achète sur une question qui n'est plus posée ; ` +
-        `un signal sans puce laisse la question sans sémantique.`
-    ).toEqual(labelsGate);
-  });
-});
+// R141.1 (SKILL-141, § Tests 4 — « Ce qu'« oui » autorise » a exactement une
+// puce par signal armé) : RETIRÉ par SKILL-236 (D4). La liste « Ce qu'« oui »
+// autorise » est partie avec la gate dont elle donnait la sémantique ; il n'y a
+// plus ni puce ni signal à apparier.
 
 describe('R141.2 (SKILL-141, § Tests 5) — le bandeau porte la MENTION DE CONSTITUTION du lot', () => {
   // C'est ce qui rend la démotion de (v) sans perte : le fait « ce lot, personne
@@ -1852,69 +1581,13 @@ describe('R141.2 (SKILL-141, § Tests 5) — le bandeau porte la MENTION DE CONS
   });
 });
 
-describe('R141.3 (SKILL-141, § Tests 9 et 10, ré-ancrée par SKILL-150) — la clause du dosage et le régime de la gate survivent', () => {
-  // La clause ⛔ qui borne ce que le dosage désarme NE DISPARAÎT PAS avec ses
-  // exemples : elle empêche de relire « chemin nominal » comme « pas de gate ».
-  // SKILL-141 en a retiré l'exemple (v) — un signal qui n'existe plus. SKILL-150
-  // la RÉÉCRIT (« Le cas 0 ne désarme que … » → « Le dosage ne désarme pas la
-  // gate ») : le dosage n'arme plus aucun signal, mais (i) lui reste
-  // orthogonal. R139.5-8 asserte sa survie ; ici on asserte qu'elle ne cite
-  // plus que des signaux existants.
-  //
-  // ⚠️ Le motif APLATIT les blancs : la prose de ce fichier est enroulée à la
-  // main, et un motif littéral serait vert d'office.
-  //
-  // ⚠️ Mutation-témoin : y laisser l'exemple « un `/mature` **sans argument**
-  // arme **toujours** (v) » → rouge.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : la clause du dosage ne cite que des signaux existants`, () => {
-    const paragraphes = sectionOuEchec(MATURE_FILE, RECAP_MATURE).split(/\n\s*\n/);
-    const clause = paragraphes.find((p) => /le dosage ne désarme pas la gate/i.test(platir(p)));
-    expect(
-      clause,
-      `${MATURE_FILE} § ${RECAP_MATURE} : le paragraphe ⛔ « Le dosage ne désarme ` +
-        `pas la gate » est introuvable. Sans lui, « chemin nominal » se relit ` +
-        `comme « pas de gate ».`
-    ).toBeDefined();
-    const labelsGate = signauxDe(gateMature()).map((s) => s.label);
-    const cites = [...platir(clause ?? '').matchAll(/\(([ivx]+)\)/g)].map((m) => m[1]);
-    const orphelins = [...new Set(cites)].filter((l) => !labelsGate.includes(l));
-    expect(
-      orphelins,
-      `${MATURE_FILE} § ${RECAP_MATURE} : la clause du cas 0 cite ` +
-        `${JSON.stringify(orphelins)}, qui n'est plus un signal de la gate ` +
-        `(${JSON.stringify(labelsGate)}). Un exemple qui nomme un signal démoté ` +
-        `enseigne un arrêt que le § Récap ne rend plus.`
-    ).toEqual([]);
-  });
+// R141.3 (SKILL-141, § Tests 9 et 10 — la clause du dosage ne cite que des
+// signaux existants ; la liste reste FERMÉE et SEUL critère) : RETIRÉ par
+// SKILL-236 (D4). La clause « le dosage ne désarme pas la gate » et la phrase
+// « La liste est fermée, et c'est le seul critère » sont parties avec la gate ;
+// R139.5-8 garde ce que la section dit à leur place.
 
-  // Le RÉGIME de la gate est hors-scope ACTIF : ce ticket raccourcit la liste,
-  // il ne touche pas au critère qui la lit. R4 (aucun défaut, ni « Sinon
-  // continuer ») reste au-dessus ; ici on garde la phrase qui déclare la liste
-  // FERMÉE et SEULE.
-  //
-  // ⚠️ Mutation-témoin : remplacer « La liste est **fermée**, et c'est le
-  // **seul** critère » par « La liste ci-dessous est indicative » → rouge.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : la liste reste FERMÉE et SEUL critère`, () => {
-    const plat = platir(corps(sectionOuEchec(MATURE_FILE, RECAP_MATURE)));
-    expect(
-      /La liste est \*{0,2}fermée\*{0,2}, et c'est le \*{0,2}seul\*{0,2} critère/i.test(
-        plat
-      ),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la phrase « La liste est **fermée**, et ` +
-        `c'est le **seul** critère » a bougé. SKILL-141 RACCOURCIT la liste ; il ` +
-        `ne touche pas au régime qui la lit — sans cette phrase, un second ` +
-        `critère (visuel, ou déduit du dosage) redevient écrivable à côté d'elle.`
-    ).toBe(true);
-    expect(
-      /aucun signal → aucune question/i.test(plat),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la clause « aucun signal → aucune ` +
-        `question, le chemin est nominal » a disparu. C'est elle que la démotion ` +
-        `rend enfin atteignable sur le mode d'entrée sans argument.`
-    ).toBe(true);
-  });
-});
-
-describe('R141.4 (SKILL-141) — aucune PROSE du § Récap ne nomme un signal que la gate n’a plus', () => {
+describe('R141.4 (SKILL-141, durcie par SKILL-236) — aucune PROSE du § Récap ne nomme un signal de gate', () => {
   // Le mode d'échec que ce dépôt répète le plus : on corrige la clause, jamais
   // le commentaire qui la porte. Trois sites de ce § nommaient des signaux
   // SANS les asserter — la puce de sémantique, la clause du cas 0, et le ⛔ qui
@@ -1922,29 +1595,34 @@ describe('R141.4 (SKILL-141) — aucune PROSE du § Récap ne nomme un signal qu
   // marqueur »). ⛔ Ce dernier ne se répare PAS en re-choisissant un exemple :
   // l'instance citée avait déjà dû l'être deux fois, et SKILL-142 (D4) a fait
   // porter la clause par la PROPRIÉTÉ — marquage et armement sont indépendants
-  // —, une instance ne survivant qu'en illustration. R142.1 garde ce point-là,
-  // sur la clause elle-même ; ce cas-ci ne garde que l'absence de label
-  // orphelin dans toute la prose du §.
+  // —, une instance ne survivant qu'en illustration. R142.1 gardait ce
+  // point-là, sur la clause elle-même : RETIRÉ par SKILL-236 (D4), la clause
+  // « marquage et armement » a quitté le § avec la gate — aucun signal n'arme
+  // plus rien. Ce cas-ci ne garde que l'absence de label orphelin dans toute
+  // la prose du §.
   //
   // ⛔ Assertion DÉRIVÉE, et volontairement transverse aux trois sites : figer
   // ici la liste des labels démotés la re-périmerait au prochain ticket qui
   // touche la gate.
   //
-  // ⚠️ Mutation-témoin : rétablir « et le signal (iii) n'a aucun marqueur »
-  // dans le ⛔ du § Récap → rouge, en nommant `iii`.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : tout label romain cité hors bloc de code existe dans la gate`, () => {
+  // ⚠️ DURCIE par SKILL-236 (D4) : la gate n'a plus AUCUN signal — l'ensemble
+  // des labels admis est vide, et tout label romain cité dans la prose du §
+  // est un orphelin.
+  //
+  // ⚠️ Mutation-témoin : rétablir « (i) » dans la prose du § Récap (par exemple
+  // « ainsi de (i) : un dépôt ambigu retient la session ») → rouge, en nommant
+  // `i`.
+  it(`${MATURE_FILE} § ${RECAP_MATURE} : aucun label romain de signal cité hors bloc de code`, () => {
     const sansBlocs = sectionOuEchec(MATURE_FILE, RECAP_MATURE).replace(
       /```[\s\S]*?```/g,
       ''
     );
-    const labelsGate = signauxDe(gateMature()).map((s) => s.label);
-    const cites = [...sansBlocs.matchAll(/\(([ivx]+)\)/g)].map((m) => m[1]);
-    const orphelins = [...new Set(cites)].filter((l) => !labelsGate.includes(l));
+    const cites = [...new Set([...sansBlocs.matchAll(/\(([ivx]+)\)/g)].map((m) => m[1]))];
     expect(
-      orphelins,
-      `${MATURE_FILE} § ${RECAP_MATURE} : la prose nomme ${JSON.stringify(orphelins)}, ` +
-        `qui n'est plus un signal du bloc de gate (${JSON.stringify(labelsGate)}). ` +
-        `Une prose qui survit à la démotion du signal qu'elle cite reste VERTE et ` +
+      cites,
+      `${MATURE_FILE} § ${RECAP_MATURE} : la prose nomme ${JSON.stringify(cites)}, ` +
+        `alors que la gate a disparu avec son dernier signal (SKILL-236). Une ` +
+        `prose qui survit au retrait du signal qu'elle cite reste VERTE et ` +
         `devient FAUSSE — c'est elle que le prochain lecteur croira.`
     ).toEqual([]);
   });
@@ -2097,75 +1775,9 @@ describe('R141.5 (SKILL-141, § Tests 12) — TOUS les sites supersédés porten
   }
 });
 
-describe('R141.6 (SKILL-141, § Tests 13) — le commentaire de `SIGNAUX_MATURE` ne contredit plus la constante', () => {
-  // Assertion sur le TEXTE de ce fichier. Une constante corrigée sous un
-  // commentaire périmé est le mode d'échec que ce dépôt attrape le plus
-  // souvent : c'est le commentaire que le prochain implémenteur lira, pas le
-  // tableau.
-  //
-  // ⛔ L'interdit porte sur la LONGUEUR DE LA LISTE, pas sur tout mot-compte —
-  // resserré par un finding de revue : la version d'origine interdisait toute
-  // occurrence d'un mot-compte, quel qu'en soit le référent, et a forcé la
-  // réécriture d'une phrase préexistante et VRAIE qui ne parlait pas de la
-  // longueur. Un mainteneur qui écrira « les deux clés ancrées par SKILL-139 et
-  // SKILL-140 » doit rester vert ; « elle reste à CINQ » doit rougir.
-  //
-  // Deux formes attrapées, et rien d'autre : le mot-compte QUALIFIANT la liste
-  // (`… six signaux`, `… trois paires`) et le mot-compte ATTRIBUÉ à la liste
-  // par un verbe de dénombrement (`passée de … à …`, `reste à …`, `vaut …`,
-  // `en compte …`). `un` et `zéro` sont hors table — `un` est l'article
-  // indéfini français, et l'interdire rendrait le commentaire inécrivable.
-  //
-  // ⚠️ Mutation-témoin 1 : y laisser un ⛔ « Elle reste à CINQ » → rouge.
-  // ⚠️ Mutation-témoin 2 : y écrire « la liste porte six signaux » → rouge.
-  // ⚠️ Mutation-témoin 3 (le faux positif que ce cas ne doit PAS produire) :
-  // y écrire « les deux clés ancrées par SKILL-139 et SKILL-140 ne bougent
-  // pas » → doit rester VERT.
-  it(`${SOI} : le commentaire de tête de \`SIGNAUX_MATURE\` ne nomme pas la LONGUEUR de la liste`, () => {
-    const lignes = lireOuVide(SOI).split('\n');
-    const iConst = lignes.findIndex((l) => /^const SIGNAUX_MATURE = \[/.test(l));
-    expect(
-      iConst,
-      `${SOI} : la déclaration de \`SIGNAUX_MATURE\` est introuvable — l'ancre ` +
-        `de ce cas est morte.`
-    ).toBeGreaterThan(-1);
-    let k = iConst - 1;
-    const commentaire = [];
-    while (lignes[k] !== undefined && /^\s*\/\//.test(lignes[k])) {
-      commentaire.unshift(lignes[k]);
-      k--;
-    }
-    expect(
-      commentaire.length,
-      `${SOI} : \`SIGNAUX_MATURE\` n'a plus de commentaire de tête — c'est là ` +
-        `que vit la raison d'être de la liste fermée.`
-    ).toBeGreaterThan(0);
-    const motifs = MOTS_COMPTE.slice(2).join('|');
-    const QUALIFIE = `(?:${motifs})\\s+(?:signaux|signal|paires|entrées|éléments)`;
-    const ATTRIBUE = `(?:de|à|vaut|compte|comptait|porte|portait)\\s+(?:${motifs})`;
-    // ⛔ Bornes par `\p{L}`, JAMAIS par `\b` : `\b` est ASCII, et `\bà` ne
-    // matche PAS « reste à CINQ » — `à` n'est pas un caractère de mot, donc la
-    // frontière n'existe pas après une espace. La mutation-témoin 1 est restée
-    // VERTE avec `\b` : le garde était vide sur sa propre moitié `ATTRIBUE`.
-    const trouves = [
-      ...commentaire
-        .join('\n')
-        .matchAll(
-          new RegExp(`(?<!\\p{L})(?:${QUALIFIE}|${ATTRIBUE})(?!\\p{L})`, 'giu')
-        ),
-    ].map((m) => m[0]);
-    expect(
-      trouves,
-      `${SOI} : le commentaire de \`SIGNAUX_MATURE\` nomme la LONGUEUR de la ` +
-        `liste (${JSON.stringify(trouves)}). Deux tickets de suite l'ont rendue ` +
-        `fausse ; la longueur se lit sur le tableau, et tout ce qui la nomme ` +
-        `ailleurs la DÉRIVE de lui. ⚠️ Un mot-compte qui parle d'AUTRE CHOSE ` +
-        `(« les deux clés ancrées ») est hors de cet interdit : si c'est ce que ` +
-        `ce rouge vient d'attraper, c'est le motif qu'il faut resserrer, pas le ` +
-        `commentaire.`
-    ).toEqual([]);
-  });
-});
+// R141.6 (SKILL-141, § Tests 13 — le commentaire de `SIGNAUX_MATURE` ne nomme
+// pas la longueur de la liste) : RETIRÉ par SKILL-236 (D4). La constante et son
+// commentaire de tête sont partis avec la gate.
 
 // --- SKILL-142 : le dernier signal de NATURE 2 quitte la liste fermée -------
 //
@@ -2189,106 +1801,12 @@ describe('R141.6 (SKILL-141, § Tests 13) — le commentaire de `SIGNAUX_MATURE`
 // `Profondeur` du bandeau. Les trois sont des hors-scope ACTIFS, assertés
 // positivement ci-dessous.
 
-describe('R142.1 (SKILL-142, § Tests 5) — le ⛔ « pas de second critère » porte la PROPRIÉTÉ, pas un signal nommé', () => {
-  // Cette clause interdit d'écrire, à côté de la liste fermée, une règle
-  // VISUELLE (« un bandeau sans `⚠️` ni `⛔` n'est suivi d'aucune question »).
-  // Elle le justifiait en citant un signal qui arme sans marqueur — et cet
-  // exemple a déjà dû être re-choisi DEUX fois pour cette seule raison
-  // (`git log -S"n'a aucun marqueur" -- commands/mature.md`). Le faire porter
-  // par la PROPRIÉTÉ (« marquage et armement sont indépendants ») la rend
-  // insensible au prochain ticket qui touche la liste ; une instance ne survit
-  // qu'en ILLUSTRATION.
-  //
-  // ⚠️ Mutation-témoin : réécrire la clause avec un signal démoté comme exemple
-  // PORTANT → rouge sur la seconde assertion.
-  function clause() {
-    const paragraphes = sectionOuEchec(MATURE_FILE, RECAP_MATURE).split(/\n\s*\n/);
-    const p = paragraphes.find((x) => /règle visuelle/i.test(platir(x)));
-    expect(
-      p,
-      `${MATURE_FILE} § ${RECAP_MATURE} : le paragraphe ⛔ qui interdit une ` +
-        `« règle visuelle » à côté de la liste fermée est introuvable — l'ancre ` +
-        `de cette famille est morte, et l'interdit avec elle.`
-    ).toBeDefined();
-    return platir(p ?? '');
-  }
-
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : la clause énonce la PROPRIÉTÉ — un signal peut armer sans qu'aucune ligne ne porte de marqueur`, () => {
-    const plat = clause();
-    expect(
-      /un signal peut s['’]armer sans qu['’]aucune ligne/i.test(plat),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la clause ne dit pas qu'un signal peut ` +
-        `s'armer SANS qu'aucune ligne du bandeau porte de marqueur. Sans cette ` +
-        `propriété, elle ne tient que par l'exemple qu'elle cite — et se périme ` +
-        `au prochain ticket qui démote ce signal-là (trouvé : ` +
-        `${JSON.stringify(plat)}).`
-    ).toBe(true);
-    expect(
-      /illustration/i.test(plat),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la clause ne dit pas que l'instance ` +
-        `qu'elle cite n'est qu'une ILLUSTRATION. C'est précisément la confusion ` +
-        `qui l'a rendue fausse deux fois : un exemple lu comme la partie ` +
-        `portante se re-litige à chaque démotion.`
-    ).toBe(true);
-  });
-
-  // ⛔ Dérivée de `SIGNAUX_MATURE`, jamais d'une liste de labels démotés écrite
-  // ici : une telle liste se re-périmerait au prochain ticket. R141.4 couvre la
-  // même propriété sur TOUTE la prose du § ; ce cas-ci la resserre sur la clause
-  // que SKILL-142 réécrit, pour que le rouge nomme le bon site.
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : aucune instance citée par la clause n’est un signal absent de la liste fermée`, () => {
-    const labels = SIGNAUX_MATURE.map(([l]) => l);
-    const cites = [...clause().matchAll(/\(([ivx]+)\)/g)].map((m) => m[1]);
-    const orphelins = [...new Set(cites)].filter((l) => !labels.includes(l));
-    expect(
-      orphelins,
-      `${MATURE_FILE} § ${RECAP_MATURE} : la clause ⛔ cite ` +
-        `${JSON.stringify(orphelins)}, qui n'est plus dans la liste fermée ` +
-        `(${JSON.stringify(labels)}). Un exemple qui nomme un signal démoté rend ` +
-        `la clause fausse tout en la laissant VERTE — c'est exactement ce que le ` +
-        `passage à la propriété vient fermer.`
-    ).toEqual([]);
-  });
-});
-
-describe('R142.2 (SKILL-142, § Tests 6, amendée par SKILL-150) — la puce démotée est partie', () => {
-  // SKILL-142 portait DEUX assertions, une par moitié : la puce démotée partie,
-  // ET le ⛔ de renvoi au plancher resté en fin de puce du signal du dosage.
-  // ⛔ La seconde moitié a été RETIRÉE par SKILL-150 (§ Tests de
-  // specs/skill-150.md) : la puce qui la portait est partie avec le signal du
-  // dosage, et le plancher n'a plus de canal d'override à borner — il
-  // s'applique sans exception, asserté par MAT59 sur son domicile (Étape 5.5).
-  //
-  // ⚠️ RÉ-ANCRÉ par SKILL-150, comme R141.1 : la borne de fin est le paragraphe
-  // « Le chemin nominal n'a aucune question », qui remplace celui du cas 0.
-  //
-  // ⚠️ Mutation-témoin : rétablir une puce `- **(iv)** …` sous « Ce qu'« oui »
-  // autorise » → rouge.
-  function liste() {
-    return trancheOuEchec(
-      MATURE_FILE,
-      "**Ce qu'« oui » autorise",
-      "**Le chemin nominal n'a aucune question"
-    );
-  }
-
-  it(`${MATURE_FILE} § ${RECAP_MATURE} : « Ce qu'« oui » autorise » ne porte aucune puce hors de la liste fermée`, () => {
-    const labels = SIGNAUX_MATURE.map(([l]) => l);
-    const puces = liste()
-      .split('\n')
-      .map((l) => l.match(/^- \*\*\(([ivx]+)\)\*\*/))
-      .filter((m) => m !== null)
-      .map((m) => m[1]);
-    expect(
-      puces.filter((l) => !labels.includes(l)),
-      `${MATURE_FILE} § ${RECAP_MATURE} : la liste « Ce qu'« oui » autorise » ` +
-        `porte encore une puce (${JSON.stringify(puces)}) pour un signal qui ` +
-        `n'est plus dans la liste fermée (${JSON.stringify(labels)}). La ` +
-        `démotion ne se fait qu'à moitié : la question n'est plus posée, et la ` +
-        `prose continue d'expliquer ce qu'« oui » y achetait.`
-    ).toEqual([]);
-  });
-});
+// R142.1 (SKILL-142, § Tests 5 — le ⛔ « pas de second critère » porte la
+// PROPRIÉTÉ « marquage et armement sont indépendants ») et R142.2 (§ Tests 6 —
+// « Ce qu'« oui » autorise » ne porte aucune puce hors de la liste fermée) :
+// RETIRÉS par SKILL-236 (D4). La clause, la liste fermée et la liste « Ce
+// qu'« oui » autorise » sont parties avec la gate ; R141.4 garde, sur toute la
+// prose du §, qu'aucun label de signal n'y survit.
 
 // --- SKILL-150 : une gate à un signal, armée sur un dépôt DEVINÉ -------------
 //
@@ -2326,37 +1844,12 @@ describe('G1 (SKILL-150, § Tests) — le signal du dosage a quitté les deux sk
   }
 });
 
-describe('G2 (SKILL-150, § Tests) — la prose du signal (i) nomme les DEUX racines et `--repo`', () => {
-  // Le signal n'a de sens que s'il dit QUOI a été deviné : l'id existe dans
-  // deux racines, l'une a été retenue, et l'issue pour prendre l'autre est
-  // `--repo`. Une prose qui ne nommerait qu'une racine redemanderait à
-  // l'utilisateur un « oui » sur un fait qu'il ne peut pas recouper.
-  //
-  // ⚠️ Mutation-témoin : retirer `--repo` de la prose de (i) dans
-  // commands/sdd-run-ticket.md → rouge ; retirer `$HOME/.claude` de celle de
-  // commands/mature.md → rouge.
-  for (const [rel, gate, racineCible] of [
-    [MATURE_FILE, gateMature, '<RACINE_CIBLE>'],
-    [SDD_FILE, gateSdd, '<racine_cible>'],
-  ]) {
-    it(`${rel} : la prose de (i) nomme ${racineCible}, \`$HOME/.claude\` et \`--repo\``, () => {
-      const entree = entreeSignal(gate(), 'i');
-      expect(entree, `${rel} : aucune entrée de signal (i) dans le bloc de gate.`).not.toBeNull();
-      const prose = platir(proseDeSignal(entree ?? ''));
-      for (const [quoi, attendu] of [
-        ['la racine retenue', racineCible],
-        ["l'autre racine", '$HOME/.claude'],
-        ["l'issue pour prendre l'autre copie", '--repo'],
-      ]) {
-        expect(
-          prose.includes(attendu),
-          `${rel} : la prose du signal (i) ne nomme pas ${quoi} (\`${attendu}\`) — ` +
-            `trouvé : ${JSON.stringify(prose)}.`
-        ).toBe(true);
-      }
-    });
-  }
-});
+// G2 (SKILL-150, § Tests — la prose du signal (i) nomme les DEUX racines et
+// `--repo`) : RETIRÉ par SKILL-236 (D1/D3). Le signal a disparu des deux
+// skills ; ce qu'il nommait — les deux copies et la relance `--repo` — vit
+// désormais dans le message d'échec de `resolve`, que P1 de
+// `sdd-preflight-coherence.test.js` asserte (les deux chemins absolus de spec et
+// `--repo`).
 
 describe('G3 (SKILL-150, § Portée 7) — chaque site supersédé porte son bandeau SKILL-150', () => {
   // Les specs livrées dont une section tranchait sur (i) cross-repo ou sur le
@@ -2524,7 +2017,11 @@ describe('G4 (SKILL-150, findings de revue) — les textes voisins de la gate on
 
   // Finding 4. ⚠️ Mutation-témoin : rétablir « quand ce n'est ni la session
   // ni le dépôt harnais » dans la puce `--repo` → rouge.
-  it(`${MATURE_FILE} § Arguments : \`--repo\` sert AUSSI à prendre la copie du harnais d'un id ambigu`, () => {
+  // ⚠️ AMENDÉ par SKILL-236 (D1) : la relance `--repo` n'est plus prescrite par
+  // la gate du § Récap (disparue) mais par l'échec de `resolve` ; elle nomme
+  // les DEUX copies. Mutation-témoin 2 : retirer `--repo "<RACINE_SESSION>"` de
+  // la puce → rouge.
+  it(`${MATURE_FILE} § Arguments : \`--repo\` sert AUSSI à prendre l'une des deux copies d'un id ambigu`, () => {
     const s = platir(corps(sectionOuEchec(MATURE_FILE, 'Arguments')));
     const m = s.match(/\*\*`--repo <chemin>`\*\*(.*?)(?:Un id introuvable|$)/);
     expect(m, `${MATURE_FILE} § Arguments : puce \`--repo\` introuvable.`).not.toBeNull();
@@ -2532,13 +2029,21 @@ describe('G4 (SKILL-150, findings de revue) — les textes voisins de la gate on
     expect(
       /ni la session ni le dépôt harnais/.test(puce),
       `${MATURE_FILE} § Arguments : \`--repo\` y est encore réservé à un dépôt ` +
-        `tiers, alors que la gate du § Récap le prescrit vers \`$HOME/.claude\`.`
+        `tiers, alors que l'échec de \`resolve\` sur un id ambigu le prescrit ` +
+        `vers l'une des deux copies.`
     ).toBe(false);
+    for (const relance of ['--repo "<RACINE_SESSION>"', '--repo "$HOME/.claude"']) {
+      expect(
+        puce.includes(relance),
+        `${MATURE_FILE} § Arguments : la puce \`--repo\` ne nomme pas la relance ` +
+          `\`${relance}\` que demande l'échec de \`resolve\` (SKILL-236, D1).`
+      ).toBe(true);
+    }
     expect(
-      puce.includes('--repo "$HOME/.claude"'),
-      `${MATURE_FILE} § Arguments : la puce \`--repo\` ne nomme pas l'issue ` +
-        `\`--repo "$HOME/.claude"\` que la gate (i) prescrit.`
-    ).toBe(true);
+      /gate du § Récap/.test(puce),
+      `${MATURE_FILE} § Arguments : la puce \`--repo\` renvoie encore à la gate du ` +
+        `§ Récap — elle a disparu (SKILL-236, D4).`
+    ).toBe(false);
   });
 
   // Finding 2. ⚠️ Mutation-témoin 1 : rétablir « je propose → l'utilisateur
@@ -2588,22 +2093,31 @@ describe('R142.3 (SKILL-142, § Tests 9) — hors-scope ACTIF : le régime `## I
   // vider tout le corps du régime en gardant la ligne de titre.
   const ETAPE_5 = 'Étape 5 — Maturer';
   const SOUS_TITRE_INVENTAIRE = '### Profondeur ≥ 2 —';
-  const etape5 = () =>
-    platir(
-      corps(trancheOuEchec(MATURE_FILE, SOUS_TITRE_INVENTAIRE, '## Étape 5.5'))
-    );
+  // SKILL-173 : le corps de la sous-section vit dans steps/mature-inventaire.md,
+  // dont c'est la dernière sous-section aujourd'hui. Borne de fin : le PROCHAIN
+  // titre (niveau ≤ 3) s'il en vient un — jamais « la fin du fichier » seule, qui
+  // laisserait un texte ajouté après la sous-section satisfaire l'assertion.
+  const INVENTAIRE_FILE = 'steps/mature-inventaire.md';
+  const etape5 = () => {
+    const raw = lireOuVide(INVENTAIRE_FILE);
+    const i = raw.indexOf(SOUS_TITRE_INVENTAIRE);
+    expect(i, `${INVENTAIRE_FILE} : « ${SOUS_TITRE_INVENTAIRE} » introuvable.`).toBeGreaterThan(-1);
+    const apres = raw.slice(i);
+    const finRel = apres.slice(1).search(/\n#{1,3} /);
+    return platir(corps(finRel === -1 ? apres : apres.slice(0, finRel + 1)));
+  };
 
-  it(`${MATURE_FILE} § ${ETAPE_5} : le régime \`## Inventaire\` est toujours armé sur la profondeur ≥ 2`, () => {
+  it(`${INVENTAIRE_FILE} § ${ETAPE_5} : le régime \`## Inventaire\` est toujours armé sur la profondeur ≥ 2`, () => {
     const plat = etape5();
     expect(
       plat,
-      `${MATURE_FILE} § ${ETAPE_5} : la section \`## Inventaire\` n'est plus ` +
+      `${INVENTAIRE_FILE} § ${ETAPE_5} : la section \`## Inventaire\` n'est plus ` +
         `nommée. La démotion du signal a emporté la conduite qu'il annonçait — ` +
         `or « oui » n'autorisait déjà pas à la sauter.`
     ).toContain('## Inventaire');
     expect(
       /profondeur ≥ 2/i.test(plat) || /`2\+`/.test(plat),
-      `${MATURE_FILE} § ${ETAPE_5} : le régime \`## Inventaire\` n'est plus armé ` +
+      `${INVENTAIRE_FILE} § ${ETAPE_5} : le régime \`## Inventaire\` n'est plus armé ` +
         `sur la profondeur. C'est le MÊME prédicat que le plancher de l'Étape 5.5 ` +
         `— celui-là même qui rend la démotion sans perte d'arrêt.`
     ).toBe(true);
@@ -2615,10 +2129,10 @@ describe('R142.3 (SKILL-142, § Tests 9) — hors-scope ACTIF : le régime `## I
     [/\*{0,2}ce qui est fermé\*{0,2}/i, 'ce qui est fermé'],
     [/\*{0,2}ce qui ne l['’]est pas\*{0,2}/i, "ce qui ne l'est pas"],
   ]) {
-    it(`${MATURE_FILE} § ${ETAPE_5} : \`## Inventaire\` porte toujours « ${quoi} »`, () => {
+    it(`${INVENTAIRE_FILE} § ${ETAPE_5} : \`## Inventaire\` porte toujours « ${quoi} »`, () => {
       expect(
         motif.test(etape5()),
-        `${MATURE_FILE} § ${ETAPE_5} : \`## Inventaire\` n'énumère plus ` +
+        `${INVENTAIRE_FILE} § ${ETAPE_5} : \`## Inventaire\` n'énumère plus ` +
           `« ${quoi} ». Les quatre contenus sont hors-scope ACTIF de SKILL-142 : ` +
           `ils peuvent disparaître un par un sans que rien d'autre ne rougisse.`
       ).toBe(true);
@@ -2628,10 +2142,10 @@ describe('R142.3 (SKILL-142, § Tests 9) — hors-scope ACTIF : le régime `## I
   // POSITION et ORDRE ne sont pas la même chose — et c'est l'ORDRE qui est la
   // garde : un inventaire écrit après le § Portée ne fait que décrire ce que la
   // portée a déjà décidé.
-  it(`${MATURE_FILE} § ${ETAPE_5} : l’ORDRE D’ÉCRITURE (avant le § Portée) est toujours prescrit`, () => {
+  it(`${INVENTAIRE_FILE} § ${ETAPE_5} : l’ORDRE D’ÉCRITURE (avant le § Portée) est toujours prescrit`, () => {
     expect(
       /rédigée avant\*{0,2} que le § Portée/i.test(etape5()),
-      `${MATURE_FILE} § ${ETAPE_5} : l'ordre d'écriture de \`## Inventaire\` ` +
+      `${INVENTAIRE_FILE} § ${ETAPE_5} : l'ordre d'écriture de \`## Inventaire\` ` +
         `(rédigée AVANT le § Portée) n'est plus prescrit.`
     ).toBe(true);
   });
@@ -3054,6 +2568,176 @@ describe('R142.5 (SKILL-142, § Tests 12) — TOUS les sites supersédés porten
         `${site.fichier} ${site.ou} : aucun bandeau SKILL-142. ${site.pourquoi} ` +
           `Sans bandeau, cette clause se lit comme le contrat vivant — et le ` +
           `prochain ticket écrira son § Portée sur une liste fausse.`
+      ).toBeGreaterThan(-1);
+    });
+  }
+});
+
+describe('RB-F1 (SKILL-179, D4, amendée par SKILL-236) — la ligne `Repo` du bandeau porte la fraîcheur', () => {
+  // La ligne `Repo` du bandeau de /mature gagne trois variantes de fraîcheur. Ce
+  // n'est PAS un signal de gate — et depuis SKILL-236 il n'y a plus de gate du
+  // tout : le dernier `it` de cette famille (« la gate reste à (i) seul ») est
+  // RETIRÉ ; G236 asserte que le § n'a plus que le bandeau.
+  //
+  // ⚠️ Mutation-témoin : retirer l'une des trois variantes de la ligne `Repo` →
+  // rouge (une assertion PAR variante).
+  const ligneRepo = () => {
+    const l = bandeauMature().split('\n');
+    const i = l.findIndex((x) => /^\s*Repo\s*:/.test(x));
+    expect(i, `${MATURE_FILE} § ${RECAP_MATURE} : le bandeau ne porte pas de ligne \`Repo :\`.`)
+      .toBeGreaterThan(-1);
+    // La ligne et ses continuations (plus indentées qu'elle), pas la suivante.
+    let fin = i + 1;
+    while (l[fin] !== undefined && l[fin].trim() !== '' && indentDe(l[fin]) > indentDe(l[i])) fin++;
+    return l.slice(i, fin).join('\n');
+  };
+
+  for (const [quoi, motif] of [
+    ['`à jour avec main`', /à jour avec main/],
+    ['`resynchronisé (<n> commits rattrapés)`', /resynchronisé \(<n> commits rattrapés\)/],
+    ['`fraîcheur non constatée (<motif>)`', /fraîcheur non constatée \(<motif>\)/],
+  ]) {
+    it(`${MATURE_FILE} § ${RECAP_MATURE} : la ligne \`Repo\` porte la variante ${quoi}`, () => {
+      expect(
+        motif.test(ligneRepo()),
+        `${MATURE_FILE} § ${RECAP_MATURE} : la ligne \`Repo\` du bandeau ne porte pas la ` +
+          `variante de fraîcheur ${quoi} (D4, specs/skill-179.md).`
+      ).toBe(true);
+    });
+  }
+});
+
+describe('G236 (SKILL-236, § Tests « Prose ») — les deux gates (i) ont disparu, l’ambiguïté est un échec de `resolve`', () => {
+  // D1 de specs/skill-236.md : `resolve` échoue sur un id ambigu sans `--repo`,
+  // et nomme les deux relances. D3/D4 : la question qui transformait le champ
+  // en arrêt disparaît des deux skills qui la posaient, et `/sdd-run-lot` relaie
+  // l'échec au lieu de refuser de répondre à une question à la place de
+  // l'utilisateur.
+  //
+  // ⚠️ Mutation-témoin : réintroduire `Procéder ? (oui / non)` dans le § Récap
+  // de commands/mature.md → rouge ; une ligne `(i) dépôt ambigu — …` dans le
+  // § Étape 5 de commands/sdd-run-ticket.md → rouge ; « gate `(i) dépôt
+  // ambigu` » dans commands/sdd-run-lot.md → rouge.
+  for (const rel of [MATURE_FILE, ...MATURE_STEPS]) {
+    it(`${rel} : ni \`Procéder ?\` ni \`dépôt ambigu\``, () => {
+      const raw = lireOuVide(rel);
+      expect(raw.length, `${rel} : fichier introuvable ou vide.`).toBeGreaterThan(0);
+      for (const motif of [/Procéder \?/, /dépôt ambigu/]) {
+        expect(
+          motif.test(raw),
+          `${rel} : porte encore ${motif} — la gate (i) de /mature a disparu (D4, ` +
+            `specs/skill-236.md) : un id ambigu fait échouer \`resolve\`, relayé ` +
+            `comme un introuvable.`
+        ).toBe(false);
+      }
+    });
+  }
+
+  it(`${MATURE_FILE} § ${RECAP_MATURE} : un seul bloc de code — le bandeau, sans bloc de gate`, () => {
+    const blocs = blocsDeCode(sectionOuEchec(MATURE_FILE, RECAP_MATURE));
+    expect(
+      blocs.length,
+      `${MATURE_FILE} § ${RECAP_MATURE} : ${blocs.length} blocs de code — le bloc ` +
+        `« La gate » a été retiré (D4) ; seul le bandeau, non interrogatif, reste.`
+    ).toBe(1);
+  });
+
+  it(`${SDD_FILE} § ${RECAP_SDD} : ni \`Procéder ?\` ni \`dépôt ambigu\`, un seul bloc de code`, () => {
+    const s = corps(sectionOuEchec(SDD_FILE, RECAP_SDD));
+    for (const motif of [/Procéder \?/, /dépôt ambigu/]) {
+      expect(
+        motif.test(s),
+        `${SDD_FILE} § ${RECAP_SDD} : porte encore ${motif} — la gate de l'Étape 5 ` +
+          `était armée par le champ \`ambiguous\`, retiré du JSON (D2/D3).`
+      ).toBe(false);
+    }
+    expect(blocsDeCode(s).length, `${SDD_FILE} § ${RECAP_SDD} : un bloc de gate subsiste.`).toBe(1);
+  });
+
+  it('commands/sdd-run-lot.md : plus de gate `(i)`', () => {
+    const raw = lireOuVide('commands/sdd-run-lot.md');
+    expect(raw.length).toBeGreaterThan(0);
+    expect(
+      /gate `\(i\)/.test(raw),
+      'commands/sdd-run-lot.md : nomme encore une gate `(i)` — l\'ambiguïté est un ' +
+        'échec de `resolve`, relayé comme un introuvable (D3, specs/skill-236.md).'
+    ).toBe(false);
+  });
+
+  // § Portée 7 et 8 de specs/skill-236.md : chaque section RENVERSÉE d'une spec
+  // livrée — ou motif de docs/mature.md dont l'objet disparaît — porte son
+  // bandeau de supersession. Liste constatée par
+  // `grep -ln "ambiguous\|dépôt ambigu" specs/*.md` (2026-11-19), triée par
+  // section dont le contrat est renversé ; les sections § Problème et
+  // § Challenge (journaux datés), et celles qui ne tranchent rien sur la gate
+  // (specs/skill-171.md, specs/skill-234.md), n'en reçoivent pas. Même
+  // détection que G3 : `estBandeauDe`, une assertion PAR SITE.
+  //
+  // Le bandeau se pose EN TÊTE de la section (`commands/mature.md` § Étape 5),
+  // et la position fait partie du contrat (finding de revue SKILL-236 n° 3) :
+  // un bandeau posé en queue se lit comme celui de la section SUIVANTE. Deux
+  // formes de tête, selon l'ancre :
+  // - section à TITRE (`##`, `###`, puce `- **…** (Mnn)`) : le bandeau est dans
+  //   la suite de lignes vides ou de blockquote qui SUIT immédiatement le titre
+  //   (empilé, le cas échéant, sous les bandeaux d'autres tickets) ;
+  // - décision en PARAGRAPHE GRAS (`**D2 — …`) : le bandeau est dans la suite
+  //   de lignes vides ou de blockquote qui PRÉCÈDE immédiatement le paragraphe
+  //   — précédent du même dépôt : le bandeau SKILL-157 avant `**D2 —` de
+  //   specs/skill-153.md, et le test 19 d'agent-refusal-rollback-coherence
+  //   (bandeau SKILL-162 avant D3 de specs/skill-159.md).
+  //
+  // ⚠️ Mutation-témoin : retirer le bandeau SKILL-236 de l'un quelconque de ces
+  // sites → rouge, en nommant CE site. Déplacer le bandeau de D4 de
+  // specs/skill-153.md juste au-dessus de `**D4bis —` (sa position d'avant le
+  // finding n° 3) → rouge.
+  const SITES_236 = [
+    { fichier: SKILL134_FILE, ou: '§ Décision, « ### D2 »', ancre: /^### D2 —/, tete: 'apres' },
+    { fichier: SKILL134_FILE, ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: SKILL139_FILE, ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: SKILL141_FILE, ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: 'specs/skill-142.md', ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: 'specs/skill-150.md', ou: '§ Décision, D2', ancre: /^\*\*D2 —/, tete: 'avant' },
+    { fichier: 'specs/skill-150.md', ou: '§ Décision, D3', ancre: /^\*\*D3 —/, tete: 'avant' },
+    { fichier: 'specs/skill-150.md', ou: '§ Décision, D4', ancre: /^\*\*D4 —/, tete: 'avant' },
+    { fichier: 'specs/skill-150.md', ou: '§ Portée', ancre: /^## Portée/, tete: 'apres' },
+    { fichier: 'specs/skill-150.md', ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: 'specs/skill-153.md', ou: '§ Décision, D2', ancre: /^\*\*D2 —/, tete: 'avant' },
+    { fichier: 'specs/skill-153.md', ou: '§ Décision, D4', ancre: /^\*\*D4 —/, tete: 'avant' },
+    { fichier: 'specs/skill-153.md', ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: 'specs/skill-157.md', ou: '§ Tests', ancre: /^## Tests/, tete: 'apres' },
+    { fichier: 'docs/mature.md', ou: 'M11', ancre: /\(M11\)/, tete: 'apres' },
+    { fichier: 'docs/mature.md', ou: 'M13', ancre: /\(M13\)/, tete: 'apres' },
+    { fichier: 'docs/mature.md', ou: 'M14', ancre: /\(M14\)/, tete: 'apres' },
+    { fichier: 'docs/mature.md', ou: 'M15', ancre: /\(M15\)/, tete: 'apres' },
+  ];
+  // Indice de la ligne de bandeau `id` dans la tête de la section ancrée en
+  // `iAncre`, ou -1 : on marche depuis l'ancre (vers le bas si `apres`, vers
+  // le haut si `avant`) tant que les lignes sont vides ou de blockquote.
+  function bandeauEnTete(lignes, id, iAncre, tete) {
+    const pas = tete === 'avant' ? -1 : 1;
+    for (let i = iAncre + pas; i >= 0 && i < lignes.length; i += pas) {
+      const t = lignes[i].trim();
+      if (t === '') continue;
+      if (!t.startsWith('>')) return -1;
+      if (estBandeauDe(t, id)) return i;
+    }
+    return -1;
+  }
+  for (const site of SITES_236) {
+    it(`${site.fichier} ${site.ou} : bandeau SKILL-236 en tête de section`, () => {
+      const l = lireOuVide(site.fichier).split('\n');
+      const iAncre = l.findIndex((ligne) => site.ancre.test(ligne));
+      expect(
+        iAncre,
+        `${site.fichier} ${site.ou} : l'ancre ${JSON.stringify(String(site.ancre))} ` +
+          `est introuvable — l'ancre de ce bandeau est morte.`
+      ).toBeGreaterThan(-1);
+      expect(
+        bandeauEnTete(l, 'SKILL-236', iAncre, site.tete),
+        `${site.fichier} ${site.ou} : aucun bandeau SKILL-236 en tête de section ` +
+          `(${site.tete === 'avant' ? 'juste avant le paragraphe gras' : 'juste après le titre'}) — ` +
+          `absent, la section se lit encore comme le contrat vivant d'une gate qui a ` +
+          `disparu ; posé ailleurs, il se lit comme celui d'une autre section.`
       ).toBeGreaterThan(-1);
     });
   }

@@ -24,7 +24,7 @@ backlog is git data — not a document.**
 > made for reading, live in [`reading/`](reading/) and are labelled as the copies
 > they are.
 >
-> **Snapshot taken 2026-10-15.** The system it is extracted from keeps moving;
+> **Snapshot taken 2026-12-07.** The system it is extracted from keeps moving;
 > this repo is refreshed by hand, in batches, not on every commit —
 > [`MIRROR.json`](MIRROR.json) says exactly how far behind it is
 > ([how to check](#how-to-tell-whether-this-mirror-is-current)).
@@ -411,15 +411,12 @@ Three hard-won rules ride along:
   not have distinguished them. Criterion that actually works: *if this defect
   slipped through, would anything else catch it?* No test would catch it, or
   publicly visible → `deep`. Will explode on next use anyway → `light`.
-- **The triplet has a floor, checked by the tool: `high`/`xhigh`/`max` require
-  at least `opus`.** A high reasoning tier on a cheap model is the combination
-  that produces confident nonsense, so `mature` refuses it. It is a *floor*,
-  not a pairing — `opus` on a `low` effort is never questioned, and `low`/
-  `medium` have no floor at all. Overriding it is `--override-coherence`: a
-  **gesture, not a written justification**, for exactly the reason
-  `--review-why` was rejected above. `fable` is an accepted value but is
-  classified nowhere in the scale, so it is *refused* above the floor rather
-  than presumed above it.
+- **The triplet used to have a floor, and no longer does.** `mature` once
+  refused a high reasoning tier on a cheaper model, with `--override-coherence`
+  as the escape gesture. That check was removed (BLG-15): every model × effort
+  pair is now accepted, and `--override-coherence` is obsolete — kept for
+  compatibility, with no effect. The pairing is the maturing agent's judgment,
+  not a rule the tool enforces.
 
 One migration note, because it is the reason this renaming cost nothing. Both
 vocabularies changed after the system was already in daily use: `haiku` was
@@ -495,9 +492,10 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
              git repo → STOP, and no fallback root is invented
 
   2 escal.   `backlog escalations`, UNCONDITIONALLY and before anything else —
-             including when you only asked for maturation. The verb always
-             prints something and always exits 0, so the skill branches on what
-             it SAYS, never on an empty stdout or a return code. Open ones are
+             including when you only asked for maturation. The skill branches
+             on the exit code first — non-zero (outside a backlog project, for
+             instance) is a STOP, the tool's message relayed as is — then, on
+             exit 0, on what the verb SAYS, never on an empty stdout. Open ones are
              then intersected with the batch: escalations belonging to other
              tickets are reported and NOT treated — the batch is what you named,
              not what the tool found
@@ -511,14 +509,16 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
              `none`. `none` additionally requires a ticket opened against the
              method itself, its id cited in that same line. An arbitration that
              produces work ELSEWHERE needs its treating ticket opened first: the
-             tool engraves `--by` verbatim without validating it, so an id not
-             yet allocated engraves a ticket that does not exist. An arbitration
+             tool refuses a `--by` that names no known ticket (`--by-repo`
+             points it at another repository's specs), so an id not yet
+             allocated makes the close fail. An arbitration
              settled ON THE SPOT — an amendment banner written into the spec, a
              clause corrected — opens no treating ticket at all, and closes with
              `--on-site` in place of `--by`. The two are exclusive: the question
-             is not whether the arbitration produced work but WHERE, and passing
+             is not whether the arbitration produced work but WHERE. Passing
              the carrying ticket back through `--by` for want of a treating one
-             engraves a ticket "treated by itself", in exit 0
+             is refused (exit 1, nothing written): it would engrave a ticket
+             "treated by itself"
              ⛔ ids are never invented, and never derived from a listing read
              earlier in the conversation — step 3 blocks for an arbitrarily long
              time, and a parallel session can take the number meanwhile. The
@@ -554,9 +554,9 @@ agent      /mature SKILL-98 SKILL-99 SKILL-101
              A BANNER enumerates the six side effects the rest will produce
              (the sixth: the challenger measurement record) and the decisions
              taken — it is not a question, and the skill carries on in the same
-             turn. A GATE is rendered only on a real signal: the target repo
-             could not be resolved unambiguously. Then steps 4, 5, 5.5 and 6
-             mutate nothing until you answer "yes", and there is no default
+             turn. There is no gate any more: a repo that would have to be
+             guessed never gets this far, because an ambiguous id already made
+             the resolution fail at step 1
 ```
 
 The shape worth noticing: **the skill stops only where a human decision is
@@ -580,8 +580,8 @@ hand**. Three workflow commands each fire a hook:
 | Command | Hook | Transition |
 |---|---|---|
 | `/sdd-run-ticket X` (launch an implementer) | `hook start X` | `todo → wip`, for that id only |
-| `/send` (rebase + fast-forward into main; a conflict confined to the generated backlog files is regenerated by `tools/rebase/regen-generated.mjs`, and a fast-forward refused only because main moved is re-rebased, up to 5 times) | `hook merge` | every `wip` whose `feat(ID):`/`fix(ID):` commit is **actually on the integration branch** → `merged` |
-| `/deploy` (verify + push to prod) | `hook ship` | every `merged` → `shipped` (a deploy pushes all of main) |
+| `/send` (a script, [`tools/flow/send.mjs`](claude-config/tools/flow/send.mjs), under a lock on `main`: rebase + fast-forward into main; a conflict confined to the generated backlog files is regenerated by `tools/rebase/regen-generated.mjs`, and a fast-forward refused only because main moved is re-rebased, up to 5 times) | `hook merge` | every `wip` whose `feat(ID):`/`fix(ID):` commit is **actually on the integration branch** → `merged`. On a repo whose delivery *is* the push (`## Deploy: none` or `push`), `/send` also plays `hook ship` and pushes |
+| `/deploy` (verify + push to prod) | `hook ship` | `merged` → `shipped` for what the push actually carried: in snapshot mode the ship is bounded (`hook ship --upto X`) and recorded after X is pushed |
 
 Design decisions that took incidents to learn:
 
@@ -904,8 +904,9 @@ zeroes is indistinguishable, later, from a review that ran and found nothing.
 
 ## The skill became a program, and it has a size budget
 
-The orchestration skill is close to 118 KB of markdown — its ceiling stands
-at 117,618 bytes as of this snapshot. At that size it is no longer prose with a
+The orchestration skill is close to 106 KB of markdown — its ceiling stands
+at 105,562 bytes as of this snapshot (117,618 at the previous one; part of its
+reference text has since moved out to `docs/`). At that size it is no longer prose with a
 few commands in it — it is a program, and it acquired the two things programs
 need: modules, and a budget.
 
@@ -916,7 +917,8 @@ distinction that matters:
 |---|---|---|
 | the skill file | the orchestrator | always |
 | `prompts/*.md` | the **sub-agents themselves** | at the start of their own run |
-| `steps/*.md` | the orchestrator | conditionally — the cross-repo branch, the aggregation body at dosage `deep` |
+| `steps/*.md` | the orchestrator | conditionally — the cross-repo branch, the aggregation body at dosage `deep`, the Agent-refusal rollback; also the conditional bodies of `/mature`, `/refonte-ecran` and `/axes-site` |
+| `docs/*.md` | a human, on demand | never during a run — rationales and the end-to-end example, moved out of the skills so that no run pays for them |
 
 `prompts/` is the interesting one, because it changed a guarantee rather than a
 layout. The reviewer's manual — its location assertion, its prohibitions, the
@@ -949,15 +951,17 @@ where the intent lives:
   could re-absorb every byte that had just been extracted into `prompts/`, by
   plain copy-paste, without a single test moving.
 - There are **five** ceilings, and the last two are singled out by their reader
-  rather than by their size. The global `CLAUDE.md` (13,589 bytes) is loaded by
+  rather than by their size. The global `CLAUDE.md` (14,175 bytes) is loaded by
   the harness on **every** session of **every** project and injected into every
-  sub-agent spawned; `rules/` (9,657) holds the path-scoped rules, the maturation
-  method among them. The first three cost something only inside a cycle. These
+  sub-agent spawned; `rules/` (23,812) holds the path-scoped rules, the maturation
+  method among them. The first three cost something only when a skill runs. These
   two cost something always, which is why the method was moved *out* of
   `CLAUDE.md` into `rules/` and left only its seven titles behind.
 
-The five, as of this snapshot: skill 117,618 · `prompts/` 88,251 · `steps/`
-26,656 · `CLAUDE.md` 13,589 · `rules/` 9,657. They are in
+The five, as of this snapshot: skill 105,562 · `prompts/` 94,832 · `steps/`
+133,863 · `CLAUDE.md` 14,175 · `rules/` 23,812. `steps/` grew fivefold because
+it now holds the conditional bodies of `/mature` and the screen-redesign
+skills, not only those of `/sdd-run-ticket`. They are in
 [`claude-config/__tests__/skill-size-ceiling-coherence.test.js`](claude-config/__tests__/skill-size-ceiling-coherence.test.js),
 where each one carries, in a comment, the dated reason it was last raised.
 
@@ -1024,8 +1028,9 @@ candidate, reachability from the ticket's branch, can never do it either: a
 ticket's branch is cut from live `main`, so anything already merged before that
 branch was born — a neighbour's SHA included — is trivially reachable from it.
 The retirement trigger, written before that limit was understood, is therefore
-**not executable as written**. It is kept in the skill for the record rather than
-deleted, labelled as such.
+**not executable as written**. It is kept for the record rather than deleted,
+labelled as such — now in the reference text outside the skill,
+[`claude-config/docs/sdd-run-ticket.md`](claude-config/docs/sdd-run-ticket.md).
 
 ## How a ticket flows (end to end)
 
@@ -1097,7 +1102,7 @@ agent      /send   (run by the orchestrator from the implementer's worktree)
   hook       merge → merged  (PARSE-07's feat commit is on main)
 you        "deploy"
 agent      /deploy
-  hook       ship → shipped  (pushed to prod in the same push)
+  hook       ship → shipped  (recorded once the push has carried it)
 ```
 
 The human's three touchpoints are all decisions, never mechanics: agreeing on
@@ -1129,8 +1134,12 @@ parallelise, and real parallelism is one session per ticket, opened by hand.
   it. The cost is accepted and written down: each invocation re-injects the
   skill's text, which brings compaction closer.
 - **Step 0** resolves every id through the same preflight as everything else and
-  stops on any of these: an unknown id, an ambiguous repo, a batch spanning two
-  repos.
+  stops, before mutating anything, on any of these: an unknown or ambiguous id,
+  a batch spanning two repos, a maturation that never reached `main` (an
+  interrupted earlier pass), a starting status that is not a cycle (`wip` may be
+  running elsewhere; `parked`/`wont` are a commitment), a check the tool could
+  not perform, or a target repo whose `/send` is not set up (no
+  `.claude/flow.json`).
 - **Step 1** runs `/mature` on what needs it: `maturing` tickets, and `todo`
   tickets carrying an open escalation.
 - **Step 2** commits the maturation itself (`docs(<IDS>): maturation`) and
@@ -1169,13 +1178,55 @@ derived on every call.** The plan file stores no ticket status; done / running /
 to do is recomputed from the `main` checkout every time. A plan that stored state
 would be lying by the next morning. Only what cannot be derived lives in the plan:
 the disjointness of files between lanes, the cut into waves, the human steps.
-That judgment enters only through three writing gestures — `init`, `--replan`,
-and the absorption of newly appeared tickets. None of them waits for an "ok"; the
+That judgment enters only through four writing gestures — `init`, `--replan`,
+the absorption of newly appeared tickets, and `--maquette` (attaching a mock-up
+to the plan). None of them waits for an "ok"; the
 user validates by reading the page. The safety net is the previous version kept
 beside the plan, and `--annuler` to restore it. `--fermer` files a finished plan
 away and optionally records a verdict on the bet it was serving. Each lane on the
 page carries a copyable `/sdd-run-lot` command, which is where the two skills
 meet. `/suivi` **never mutates the backlog**.
+
+### Outside the ticket loop: redesigning a screen (`/refonte-ecran`, `/axes-site`)
+
+Two skills apply the same doctrine — fresh-context readers, evidence before
+judgment, the user decides at every stop — to interface work rather than to
+tickets. Both are **generic**: they run in the current project and write no
+project fact into the skill; a project only appears as a labelled example.
+
+[`/refonte-ecran <screen>`](claude-config/commands/refonte-ecran.md) redesigns one
+screen in phases, each ending on a stop where the user decides; it never moves to
+the next one on its own:
+
+| Phase | What happens |
+|---|---|
+| 0 | Current state: screenshots of the existing screen on reference viewports, measurements ([`tools/refonte-ecran/captures.mjs`](claude-config/tools/refonte-ecran/captures.mjs), Playwright from the project's own `node_modules`) |
+| 1 | Fresh readers review the live screen, one role each — fresh eye, research, conformity, devil's advocate, two competitors, task walkthrough, touch and accessibility — then a synthesis by theme |
+| 2 | Principles, drawn from that review and from the rules already written |
+| 3 / 3.5 | A mock-up, then two conformity agents check it against every principle and decision |
+| 4 | The same roles review the mock-up, group by group |
+| 5 | The screen's **rule** (numbered principles) and a **decision register** are written |
+
+`--audit` stops after phase 2 (the screen leaves with its rule, no redesign),
+`--controle` checks a delivered page, `--maquette <file>` reviews an existing
+mock-up. The readers are spawned through a pinned agent
+([`agents/relecteur-ecran.md`](claude-config/agents/relecteur-ecran.md)), so their
+model and effort do not depend on the orchestrating session.
+
+[`/axes-site`](claude-config/commands/axes-site.md) is its sibling. By default it
+lays down the site's main axes **before** the first redesign — the starting point
+`/refonte-ecran`, which begins from one screen, lacks. With `--relire`, it re-reads
+every interface rule (site, page family, screen) after several redesigns and
+proposes **moves of principles between levels**, with evidence; the user rules on
+each. Principle numbers are never reused, which a script enforces
+([`tools/axes-site/regles.mjs`](claude-config/tools/axes-site/regles.mjs):
+`inventaire`, `prochain`, `verifier`).
+
+The two share their review machinery in
+[`steps/revue-commun.md`](claude-config/steps/revue-commun.md) and their templates
+in the `steps/refonte-ecran-*.md` and `steps/axes-site-gabarits.md` files. To use
+them elsewhere, copy all of these to the same paths under `~/.claude`: the skills
+resolve their scripts from the home directory.
 
 ## What's in this repo
 
@@ -1186,23 +1237,29 @@ maps to a place you would create rather than to a chapter of this README.
 
 | Path | What |
 |---|---|
-| [`commands/`](claude-config/commands/) | The fourteen skills. `sdd-run-ticket` (orchestration: preflight, launch, review gate, register, integration), `mature` (spec writing, escalation arbitration, challengers, triplet), `send` (integration), `deploy`, `backlog` (conversational wrapper over the CLI verbs), `reflect` (the miner), `improve-skill`, `worktree-clean`, `sync`, `sync-all`, `sdd-run-lot` (a batch in one pass: mature → main → run each ticket), `suivi` (the wave plan, rendered as a local page), plus two small ones outside the SDD loop |
+| [`commands/`](claude-config/commands/) | The eighteen skills. `sdd-run-ticket` (orchestration: preflight, launch, review gate, register, integration), `mature` (spec writing, escalation arbitration, challengers, triplet), `send` (integration), `deploy`, `backlog` (conversational wrapper over the CLI verbs), `reflect` (the miner), `improve-skill`, `worktree-clean`, `sync`, `sync-all`, `sdd-run-lot` (a batch in one pass: mature → main → run each ticket), `suivi` (the wave plan, rendered as a local page), `go` (launches one lane of a `/suivi` plan in a linked conversation), `cloture` (closes a conversation before it is archived), `refonte-ecran` and `axes-site` (screen redesign, see above), plus two small ones outside the SDD loop |
 | [`prompts/`](claude-config/prompts/) | The **sub-agents'** manuals, which they read themselves: implementer (same-repo and cross-repo), reviewer, aggregator, escalation writer |
-| [`steps/`](claude-config/steps/) | Sections of the orchestration skill read **conditionally** by the orchestrator: the cross-repo branch, the `deep` aggregation body, the escalation step (read only when an E1/E3 exists) |
-| [`rules/maturation.md`](claude-config/rules/maturation.md) | The seven checks, the escalation-closure diagnosis, the conventional-scope rule, the model scale. Path-scoped, so it loads when a spec is opened |
-| [`agents/`](claude-config/agents/) | The seven agent definitions. Five implementer tiers plus the pinned reviewer and the pinned escalation writer — **this is what makes `effort` mechanical** rather than a word in a prompt |
+| [`steps/`](claude-config/steps/) | Sections of a skill read **conditionally** by the orchestrator: the cross-repo branch, the `deep` aggregation body, the escalation step (read only when an E1/E3 exists), the Agent-refusal rollback, the untracking exception in a live checkout, three bodies of `/mature` (`mature-*.md`), and the templates and shared review of `/refonte-ecran` and `/axes-site` |
+| [`rules/`](claude-config/rules/) | Path-scoped rules, loaded when a matching file is opened: [`maturation.md`](claude-config/rules/maturation.md) (the seven checks, the escalation-closure diagnosis, the conventional-scope rule, the model scale), and two for the `/suivi` renderer |
+| [`agents/`](claude-config/agents/) | The eight agent definitions. Five implementer tiers plus the pinned reviewer, the pinned escalation writer and the pinned screen reviewer — **this is what makes `effort` mechanical** rather than a word in a prompt |
+| [`hooks/worktree-ff-main.cjs`](claude-config/hooks/worktree-ff-main.cjs) | A `SessionStart` hook that fast-forwards a session worktree onto the **local** `main`, because the desktop app creates worktrees from `origin/main` |
+| [`docs/`](claude-config/docs/) | Reference text moved out of `/mature` and `/sdd-run-ticket` (rationales, the end-to-end example): no run loads it, which keeps the skills inside their size budget |
 | [`CLAUDE.md`](claude-config/CLAUDE.md) | The doctrine the harness loads on every session of every project |
 | [`claude-md-template.md`](claude-config/claude-md-template.md) | The per-project `CLAUDE.md` template |
 | [`tools/sdd/preflight.mjs`](claude-config/tools/sdd/preflight.mjs) | Deterministic preflight resolver (ticket lookup, mode, worktree derivation, guards) |
 | [`tools/sdd/gate.mjs`](claude-config/tools/sdd/gate.mjs) | Records the review gate's facts (tree state, SHA, where the ticket's commit sits); decides nothing |
 | [`tools/sdd/points-d-arret.json`](claude-config/tools/sdd/points-d-arret.json) | The classified inventory of every stopping point in the SDD skills, kept honest by a coherence test |
+| [`tools/sdd/sonde-porteurs.mjs`](claude-config/tools/sdd/sonde-porteurs.mjs) | `/mature`'s origin and depth probe: finds whether a ticket closed another ticket's escalation, from the fixed line the CLI writes |
+| [`tools/flow/`](claude-config/tools/flow/) | `/send` and `/deploy` as scripts: the step sequence, the lifecycle-hook calls, and the lock that serializes delegated `/send`s on one repository |
+| [`tools/cloture/cloture.mjs`](claude-config/tools/cloture/cloture.mjs) | The facts `/cloture` reads before a conversation is archived (its agents, worktrees, tasks) |
+| [`tools/refonte-ecran/`](claude-config/tools/refonte-ecran/), [`tools/axes-site/`](claude-config/tools/axes-site/) | Screenshots and measurements for `/refonte-ecran`; principle inventory and numbering for `/axes-site` |
 | [`tools/rebase/regen-generated.mjs`](claude-config/tools/rebase/regen-generated.mjs) | Resolves a rebase conflict confined to the generated backlog files by regenerating them; anything else still stops |
 | [`tools/suivi/`](claude-config/tools/suivi/) | The `/suivi` renderer: fixed page template, global index |
 | [`tools/agent-defs/generate.mjs`](claude-config/tools/agent-defs/generate.mjs) | Generates the agent definitions above; a coherence test asserts disk ↔ generator |
 | [`tools/review-log/`](claude-config/tools/review-log/) | The per-cycle measurement writer, the baseline reader that mined existing transcripts, the challenger-dosage record of `/mature` (`challenges.mjs`), and a detector of turns that ended on an announced-but-not-performed action (`turn-yield.mjs`) |
 | [`tools/sdd-push/`](claude-config/tools/sdd-push/) | Pushes the measurements to an external consumer |
 | [`memory/`](claude-config/memory/) | The durable-memory index and the candidate tier's README — the capture half of the retro loop |
-| [`__tests__/`](claude-config/__tests__/) | **55 coherence tests**, 6 helpers, 50 fixtures. The size ceilings, the agent-def coherence, the spawn shapes, the escalation wiring. Every "asserted by a test" claim in this README points here |
+| [`__tests__/`](claude-config/__tests__/) | **85 coherence tests**, 6 helpers, 50 fixtures. The size ceilings, the agent-def coherence, the spawn shapes, the escalation wiring. Every "asserted by a test" claim in this README points here |
 | [`package.json`](claude-config/package.json) | `npm test` — vitest, nothing else |
 | [`.gitattributes`](claude-config/.gitattributes) | Worth reading on its own: every entry was a CRLF incident with its date, until the last one — a universal `* text=auto eol=lf` lock that replaced adding one path per incident |
 
@@ -1228,7 +1285,7 @@ synthetic pair this README walks through — a curated entry point, not the
 archive.
 
 The archive itself is now published too, at
-[`claude-config/specs/`](claude-config/specs/): 173 ticket specs, the generated
+[`claude-config/specs/`](claude-config/specs/): 285 ticket specs, the generated
 `backlog.md` view beside them. It was held back at first as one person's pile of
 decisions, which it is. It is here because the guards need it — a third of the
 coherence tests assert that a skill and the ticket which introduced one of its
@@ -1266,6 +1323,13 @@ The **metrics corpus** written by `tools/review-log/`:
 the code is here, the data repository is private. And the **live backlog data** —
 `backlog.json`, `epics.json` — which is state, not a deliverable: the tickets it
 indexes are published as their specs, in `claude-config/specs/`.
+
+Three things from `claude-config` are left out on purpose, and the manifest
+declares each one: `docs/revues/` (real screen-review folders, screenshots and
+instructions included), `docs/maquettes/` (a mock-up fed with another project's
+real data — the rule `rules/page-plan-suivi.md` still points there), and
+`commands/revue-todoist.md` (a personal skill that names a private Todoist
+layout) with its coherence test.
 
 The split between `prompts/` and `steps/` is the one described in
 [The skill became a program](#the-skill-became-a-program-and-it-has-a-size-budget):
@@ -1305,7 +1369,9 @@ Fingerprints are taken on LF-normalized content, so a Windows checkout on one
 side and a Linux one on the other do not report phantom drift.
 
 The check also prints, on every run including a clean one, **what it does not
-cover** — `specs/`, the live backlog data, the sampled `memory/`. A boundary
+cover** — `backlog-cli`'s `specs/`, the live backlog data, the sampled `memory/`
+(whose three files are left out of the manifest, since a sample differs from its
+source by design), and the three exclusions above. A boundary
 nobody re-reads turns back into a blind spot, which is the failure this whole
 section exists to name. After refreshing files, `node scripts/mirror.mjs write`
 regenerates the manifest.
@@ -1320,8 +1386,9 @@ warnings so agents re-read them at the point of failure:
 
 - **A `git push origin main` from a worktree pushes the parent repo's local
   `main`, not your HEAD** — the push "succeeds" while silently pushing something
-  else. Every push in the system is `git push origin HEAD:main` (incident
-  2026-06-22: two commits silently excluded, CI red).
+  else. Every push in the system names what it pushes — `git push origin
+  HEAD:main`, or `X:refs/heads/main` for a bounded deploy — never `origin main`
+  (incident 2026-06-22: two commits silently excluded, CI red).
 - **Never junction/symlink `node_modules` into a worktree** — the harness's
   `git worktree remove` descends into the junction and empties the *real*
   `node_modules` of the main checkout.
@@ -1655,7 +1722,7 @@ views being generated instead of maintained.
 git clone https://github.com/giboulz/backlog-as-data
 cd backlog-as-data/backlog-cli
 npm ci                         # ci, not install — see below
-npm test                       # 407 tests; the model is not taken on trust
+npm test                       # 447 tests; the model is not taken on trust
 npm run backlog:build          # → dist-backlog/backlog.mjs
 ```
 
@@ -1668,7 +1735,7 @@ published.
 
 At this snapshot a clean `npm ci && npm run backlog:build` from this folder
 reproduces the copy `claude-config` tracks at `tools/backlog/backlog.mjs`
-**byte for byte** (678,877 bytes; checked with `cmp`). Don't count on that
+**byte for byte** (682,619 bytes; checked with `cmp`). Don't count on that
 holding everywhere: esbuild writes the path at which it resolved each
 dependency into the output, as a comment, so a build whose `node_modules` sits
 elsewhere (a worktree with hoisted dependencies, for instance) differs by
@@ -1731,13 +1798,15 @@ purpose: each step is something you should look at before it is in your harness.
 2. **Copy the skills**: `claude-config/commands/*.md` → `~/.claude/commands/`.
    They become `/sdd-run-ticket`, `/sdd-run-lot`, `/mature`, `/send`,
    `/deploy`, `/backlog`, `/reflect`, `/suivi`, `/improve-skill`,
-   `/worktree-clean`, `/sync`, `/sync-all` — plus `/deploywithchangelog` and
-   `/fastship`, the two outside the SDD loop.
+   `/worktree-clean`, `/sync`, `/sync-all`, `/go`, `/cloture` — plus four outside
+   the SDD loop: `/refonte-ecran` and `/axes-site` (screen redesign),
+   `/deploywithchangelog` and `/fastship`.
 
 3. **Copy what the agents read**: `claude-config/prompts/`,
-   `claude-config/steps/`, `claude-config/rules/` → `~/.claude/`. Keep the
-   directory names — the skills point at them by path, and `rules/` is loaded by
-   path scope when a spec file is opened.
+   `claude-config/steps/`, `claude-config/rules/`, `claude-config/docs/` →
+   `~/.claude/`. Keep the directory names — the skills point at them by path,
+   and `rules/` is loaded by path scope when a spec file is opened. `docs/` is
+   never loaded during a run, but the skills cite it and the guards read it.
 
 4. **Install the agent definitions.** This is the step people skip, and skipping
    it silently costs you the `effort` axis: without them the reasoning tier is a
@@ -1751,12 +1820,19 @@ purpose: each step is something you should look at before it is in your harness.
    ```
 
 5. **Copy the deterministic tools**: `claude-config/tools/sdd/`,
-   `claude-config/tools/rebase/` and `claude-config/tools/suivi/` →
-   `~/.claude/tools/`. `/sdd-run-ticket` calls `preflight.mjs` for every guard
-   and `gate.mjs` for the review gate's evidence; without them the skill has no
-   deterministic half. `/send` and `/sync` call `regen-generated.mjs` on a rebase
-   conflict (without it, any conflict is a stop), and `/suivi` cannot render
-   without its template.
+   `tools/flow/`, `tools/rebase/`, `tools/suivi/` and `tools/cloture/` →
+   `~/.claude/tools/`, plus `tools/refonte-ecran/` and `tools/axes-site/` if you
+   take the screen-redesign skills. `/sdd-run-ticket` calls `preflight.mjs` for
+   every guard and `gate.mjs` for the review gate's evidence; without them the
+   skill has no deterministic half. `/send` **is** `tools/flow/send.mjs` — there
+   is no prose fallback any more — and it calls `regen-generated.mjs` on a
+   rebase conflict. `/suivi` cannot render without its template.
+
+   `/send` also needs one file **per project**: a committed `.claude/flow.json`
+   containing `{"send": true}` on the project's `main`. Without it `/send` exits
+   10, naming the file to create, and `/sdd-run-ticket` and `/sdd-run-lot` stop
+   before mutating anything. This repository's own copy is at
+   [`claude-config/.claude/flow.json`](claude-config/.claude/flow.json).
 
 6. **Take the doctrine, then cut it.** `claude-config/CLAUDE.md` →
    `~/.claude/CLAUDE.md`. **Read it first and delete what is not yours** — it
@@ -1778,10 +1854,11 @@ purpose: each step is something you should look at before it is in your harness.
    cd ~/.claude && npm install && npm test
    ```
 
-   These 55 files are the honest way to find out whether your copy is coherent —
+   These 85 files are the honest way to find out whether your copy is coherent —
    they assert the size ceilings, the agent-def coherence, the reviewer spawn
    shapes, the escalation wiring, the inventory of stopping points. Run against
-   this repository as published, they give **2,746 passing and 0 failing**.
+   this repository as published, they give **5,222 passing and 0 failing**. `npm install` also pulls Playwright,
+   which the `/refonte-ecran` guards use.
    Any failure is a real problem with your copy.
 
 9. **On Windows, copy `claude-config/.gitattributes` too.** Every line in it was a
@@ -1792,8 +1869,9 @@ purpose: each step is something you should look at before it is in your harness.
 conventions are assumed everywhere: a shared `main` checkout, one worktree per
 conversation, integration by fast-forward. The skills expect `$HOME/.claude` to
 be a git repository they can commit into. And the whole thing assumes you are the
-only human in the loop — there is no multi-user story, no locking beyond git's,
-and the id-allocation race is resolved by a merge conflict and an LLM renaming
+only human in the loop — there is no multi-user story; the one lock
+([`tools/flow/verrou.mjs`](claude-config/tools/flow/verrou.mjs)) serializes the
+writes of parallel *sessions* onto `main`, not people; and the id-allocation race is resolved by a merge conflict and an LLM renaming
 its own ticket.
 
 **You are done when** `/sdd-run-ticket` on a matured ticket spawns an implementer

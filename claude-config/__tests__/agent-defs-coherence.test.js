@@ -15,6 +15,7 @@
 // Doit rougir AVANT que les fichiers existent — étape 2 du SDD.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
@@ -22,9 +23,12 @@ import {
   buildAgentDefs,
   buildReviewerDef,
   buildEscaladeDef,
+  buildRelecteurEcranDef,
+  writeRelecteurEcranDef,
   SHARED,
   REVIEWER_SHARED,
   ESCALADE_SHARED,
+  RELECTEUR_ECRAN_SHARED,
 } from '../tools/agent-defs/generate.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -392,5 +396,112 @@ describe('SKILL-120 — cohérence agent-def escalade (sdd-escalade.md) génér�
       `sdd-reviewer.md porte EnterWorktree — le relecteur n'écrit JAMAIS dans ` +
         `le worktree qu'il relit.`
     ).not.toContain('EnterWorktree');
+  });
+});
+
+// SKILL-245 — le HUITIÈME agent-def : `relecteur-ecran`, le relecteur vierge de
+// revue d'écran (`steps/revue-commun.md`, § Le lancement des relecteurs, et la
+// lecture vierge de `/axes-site --relire`), épinglé `opus` / `high` comme
+// `sdd-reviewer` (specs/skill-245.md, D1 et D2).
+//
+// ⚠️ D3 du dépôt : les littéraux attendus (nom, model, effort, liste d'outils,
+// sentinel) sont DÉCLARÉS ICI, jamais importés de la constante qu'ils contrôlent.
+describe('SKILL-245 — cohérence agent-def relecteur d’écran (relecteur-ecran.md) générée ↔ disque', () => {
+  const FICHIER = 'relecteur-ecran.md';
+  const filePath = path.join(AGENTS_DIR, FICHIER);
+
+  // Liste ATTENDUE (specs/skill-245.md, § Portée 1), comparée EN ENSEMBLE. ⛔ Ni
+  // `Agent`, ni `Skill`, ni `EnterWorktree`.
+  const OUTILS_ATTENDUS = [
+    'Read',
+    'Grep',
+    'Glob',
+    'Bash',
+    'PowerShell',
+    'Write',
+    'Edit',
+    'WebFetch',
+    'WebSearch',
+    'ToolSearch',
+  ];
+  const INTERDITS = ['Agent', 'Skill', 'EnterWorktree'];
+
+  const SENTINEL_ATTENDU =
+    '<!-- GÉNÉRÉ par tools/agent-defs/generate.mjs — NE PAS ÉDITER À LA MAIN. -->';
+
+  const ligneTools = (contenu) => {
+    const m = normalizeEol(contenu).match(/^tools: (.+)$/m);
+    expect(m, `${FICHIER} : ligne "tools:" introuvable — ${REGEN}`).not.toBeNull();
+    return m[1].split(',').map((t) => t.trim());
+  };
+
+  // Cas 1. Mutation-témoin : éditer une ligne de `agents/relecteur-ecran.md` → rouge.
+  it('1. agents/relecteur-ecran.md sur disque == sortie du générateur', () => {
+    expect(buildRelecteurEcranDef().filename).toBe(FICHIER);
+    expect(fs.existsSync(filePath), `${FICHIER} manquant — ${REGEN}`).toBe(true);
+    expect(
+      normalizeEol(fs.readFileSync(filePath, 'utf8')),
+      `${FICHIER} a dérivé du générateur (édition manuelle ?) — ${REGEN}`
+    ).toBe(normalizeEol(buildRelecteurEcranDef().content));
+  });
+
+  // Cas 2. Mutation-témoin : `effort: medium` dans `RELECTEUR_ECRAN`, puis
+  // régénérer → rouge (le disque ET la sortie du générateur portent medium).
+  it('2. le frontmatter porte model: opus et effort: high (littéraux déclarés ici)', () => {
+    expect(fs.existsSync(filePath), `${FICHIER} manquant — ${REGEN}`).toBe(true);
+    const surDisque = normalizeEol(fs.readFileSync(filePath, 'utf8'));
+    const front = surDisque.split(/^---$/m)[1] ?? '';
+    expect(front).toMatch(/^name: relecteur-ecran$/m);
+    expect(front).toMatch(/^model: opus$/m);
+    expect(front).toMatch(/^effort: high$/m);
+    expect(buildRelecteurEcranDef().content).toMatch(/^model: opus$/m);
+    expect(buildRelecteurEcranDef().content).toMatch(/^effort: high$/m);
+  });
+
+  // Cas 3. Mutation-témoin : aliaser `tools:` sur `SHARED.tools` → rouge.
+  it('3. sa ligne tools: est exactement la liste du § Portée 1 (en ensemble), sans Agent, Skill ni EnterWorktree', () => {
+    expect(fs.existsSync(filePath), `${FICHIER} manquant — ${REGEN}`).toBe(true);
+    const surDisque = ligneTools(fs.readFileSync(filePath, 'utf8'));
+    expect([...surDisque].sort()).toEqual([...OUTILS_ATTENDUS].sort());
+    for (const interdit of INTERDITS) {
+      expect(surDisque, `${FICHIER} porte ${interdit}`).not.toContain(interdit);
+    }
+    const dansLeGenerateur = RELECTEUR_ECRAN_SHARED.tools.split(',').map((t) => t.trim());
+    expect([...dansLeGenerateur].sort()).toEqual([...OUTILS_ATTENDUS].sort());
+    expect(
+      RELECTEUR_ECRAN_SHARED.tools,
+      'RELECTEUR_ECRAN_SHARED.tools est aliasé sur SHARED.tools.'
+    ).not.toBe(SHARED.tools);
+    expect(
+      RELECTEUR_ECRAN_SHARED.tools,
+      'RELECTEUR_ECRAN_SHARED.tools est aliasé sur REVIEWER_SHARED.tools.'
+    ).not.toBe(REVIEWER_SHARED.tools);
+    expect(
+      RELECTEUR_ECRAN_SHARED.tools,
+      'RELECTEUR_ECRAN_SHARED.tools est aliasé sur ESCALADE_SHARED.tools.'
+    ).not.toBe(ESCALADE_SHARED.tools);
+  });
+
+  // Cas 4. Mutation-témoin : retirer le sentinel du corps → rouge.
+  it('4. il porte le sentinel de génération', () => {
+    expect(fs.existsSync(filePath), `${FICHIER} manquant — ${REGEN}`).toBe(true);
+    expect(normalizeEol(fs.readFileSync(filePath, 'utf8'))).toContain(SENTINEL_ATTENDU);
+  });
+
+  // Cas 5. `writeRelecteurEcranDef(dir)` : un seul fichier, contenu == build, et
+  // deux appels successifs donnent le même contenu octet à octet.
+  it('5. writeRelecteurEcranDef écrit un seul fichier, égal à la sortie du générateur, idempotent', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relecteur-ecran-'));
+    try {
+      writeRelecteurEcranDef(dir);
+      expect(fs.readdirSync(dir)).toEqual([FICHIER]);
+      const premier = fs.readFileSync(path.join(dir, FICHIER));
+      expect(premier.toString('utf8')).toBe(buildRelecteurEcranDef().content);
+      writeRelecteurEcranDef(dir);
+      expect(fs.readdirSync(dir)).toEqual([FICHIER]);
+      expect(fs.readFileSync(path.join(dir, FICHIER)).equals(premier)).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -129,6 +129,23 @@ describe("tolérance no-op (N6)", () => {
     });
   }
 
+  for (const argv of [
+    ["escalations"],
+    ["escalations", "--all"],
+    ["escalations", "close", "X-01", "--by", "X-02", "--date", "2026-11-19"],
+    ["escalations", "FOO"],
+  ]) {
+    it(`BLG-18 — ${argv.join(" ")} hors projet → code 1 sur stderr, rien créé`, async () => {
+      const r = await runBacklogCommand(argv, { root });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("pas un projet backlog");
+      expect(r.stderr).toContain(`dossier courant : ${root}`);
+      expect(r.stdout).toBe("");
+      expect(await exists(path.join(root, "backlog.json"))).toBe(false);
+      expect(await exists(path.join(root, "specs"))).toBe(false);
+    });
+  }
+
   it("N6 — hook dans un projet non-enabled → exit 0 no-op", async () => {
     const r = await runBacklogCommand(["hook", "merge"], { root });
     expect(r.code).toBe(0);
@@ -194,6 +211,13 @@ describe("hook via surface unifiée (N9)", () => {
 
   it("N9 — hook ship applique merged → shipped", async () => {
     await runBacklogCommand(["new", "ZZZ-01", "--epic", "e"], { root });
+    // BLG-20 — `mature` refuse un corps scaffoldé : sections rédigées d'abord.
+    const zzz = path.join(root, "specs", "zzz-01.md");
+    await writeFile(
+      zzz,
+      (await readFile(zzz, "utf8")).replace(/^[ \t]*_\(à remplir\)_[ \t]*$/gm, "Rédigé."),
+      "utf8",
+    );
     await runBacklogCommand(
       [
         "mature",

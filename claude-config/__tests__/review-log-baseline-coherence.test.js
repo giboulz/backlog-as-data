@@ -201,7 +201,7 @@ describe('SKILL-112 — extractSpawns : isCorrection et numérotation', () => {
   // ⚠️ Mutation : incrémenter le rang sur un lancement de correction → rougit
   // (SKILL-A2 passerait à 2). C'est la comparabilité avec l'avant-SKILL-111 :
   // `spawnIndex` est le rang parmi les seuls lancements d'IMPLÉMENTATION, et
-  // la doctrine de frontière de session de `commands/sdd-run-ticket.md` repose
+  // la doctrine de frontière de session de `docs/sdd-run-ticket.md` repose
   // sur ce rang.
   it('un correcteur ne consomme pas de rang : deux implémentations séparées par lui restent 0 et 1', () => {
     const spawns = extractSpawns(parseSession(readFixture('correction-numbering-session.jsonl')));

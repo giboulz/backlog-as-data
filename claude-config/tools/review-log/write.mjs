@@ -51,8 +51,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseSession, extractSpawns, summarize } from './baseline.mjs';
+import { sansBom } from '../flow/config.mjs';
 
-export const SCHEMA_VERSION = 6;
+// SKILL-251 (D3) — `7` : `axis` sur chaque finding (D1) et `lenses` à la
+// racine (D2), ensemble.
+export const SCHEMA_VERSION = 7;
 
 /** Répertoire du dépôt de données, sous le home. Dérivé, jamais configuré. */
 export const METRICS_DIR_NAME = 'sdd-metrics';
@@ -69,14 +72,26 @@ export const MODES = ['same-repo', 'cross-repo'];
 // finding `mineur` et vrai se corrige comme les autres, et une sévérité
 // `mineur` n'autorise AUCUN `écarté`. La disjonction est verrouillée par un
 // test (`__tests__/review-log-write-coherence.test.js`) : sans lui, une valeur
-// pourrait un jour être légale aux deux positions de `--finding`, et un appel
-// décalé d'un champ passerait inaperçu.
+// pourrait un jour être légale aux deux champs `disposition` et `severity`
+// d'un finding, et deux champs intervertis passeraient inaperçus.
 export const SEVERITES = ['bloquant', 'mineur'];
+
+// SKILL-251 — le DOMAINE des axes de relecture (`prompts/reviewer.md`, § Axes
+// de relecture) : l'`axis` d'un finding (D1) et chaque entrée de `--lenses`
+// (D2) en sont tirés. Comme `SEVERITES`, un énuméré fermé, exporté pour que le
+// garde de prose de l'Étape 6.6 (`__tests__/severite-finding-coherence.test.js`)
+// le compare au domaine écrit — jamais recopié.
+export const AXES = [1, 2, 3, 4];
+
+// SKILL-251 (D2) — le mot qui, dans `--lenses`, dit « relecteur lancé sans
+// lentille » ; il devient `null` dans `lenses`. C'est la valeur que l'Étape 6.3
+// substitue à `<AXE_PRIORITAIRE>`, recopiée telle quelle.
+const SANS_LENTILLE = 'aucune';
 
 // Les DEUX seules dispositions qui portent légitimement une `ref` : le SHA de
 // la correction pour `corrigé`, l'identifiant du ticket créé pour `E2`. Le
 // § Étape 6.8 de `commands/sdd-run-ticket.md` écrit « vide sinon » depuis
-// toujours ; SKILL-123 le fait VÉRIFIER — cf. `parseFindingSpec`.
+// toujours ; SKILL-123 le fait VÉRIFIER — cf. `parseFinding` (SKILL-235).
 const DISPOSITIONS_AVEC_REF = ['corrigé', 'E2'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -102,6 +117,13 @@ const STRING_FLAGS = {
   '--effort': 'effort',
   '--review': 'review',
   '--dosage': 'dosage',
+  // SKILL-235 (D3) — le chemin d'un fichier JSON de findings, à la place du
+  // `--finding` répétable : le titre d'un finding (texte libre recopié d'un
+  // rapport, souvent avec des backquotes) ne transite plus par le shell.
+  '--findings-file': 'findingsFile',
+  // SKILL-251 (D2) — les lentilles données à chaque relecteur, dans l'ordre de
+  // lancement : `1,2,aucune` en `deep`, `aucune` en `light` (cf. `parseLenses`).
+  '--lenses': 'lenses',
 };
 
 const NUMBER_FLAGS = {
@@ -117,113 +139,170 @@ const NUMBER_FLAGS = {
 // tickets-là — aucun fichier, aucune mesure, pour un champ vide. Absent →
 // `exec.review: null` + motif : l'enregistrement distingue alors « frontmatter
 // sans review » de « review: light déclaré », ce qu'un défaut recopié perdrait.
-const OPTIONAL_STRING_FLAGS = new Set(['--review']);
+//
+// `--findings-file` (SKILL-235) est optionnel lui aussi : son absence vaut ZÉRO
+// finding — la variante dosage `none`, ou un cycle relu sans finding unique.
+//
+// `--lenses` (SKILL-251, D2) l'est aussi, pour la raison de `--review` : une
+// session restée sur un texte antérieur du skill ne le passe pas. Son absence
+// vaut `lenses: null` (inconnu) + motif — jamais `[]`, qui dirait « aucun
+// relecteur ».
+const OPTIONAL_STRING_FLAGS = new Set(['--review', '--findings-file', '--lenses']);
 const REQUIRED_FLAGS = Object.keys(STRING_FLAGS).filter((f) => !OPTIONAL_STRING_FLAGS.has(f));
 
 function fail(error) {
   return { ok: false, error };
 }
 
+// SKILL-235 (D3) — les clés d'un objet du fichier de findings, dans l'ordre où
+// l'Étape 6.8 du skill les écrit. Liste FERMÉE : une clé inconnue (une faute
+// de frappe — `severite`) ferait perdre son champ en silence.
+// SKILL-251 (D1) — `axis` s'y ajoute, après `severity` (même ordre que les
+// colonnes du registre de l'Étape 6.6), REQUIS comme les six autres.
+const FINDING_KEYS = ['i', 'reviewers', 'disposition', 'severity', 'axis', 'ref', 'title'];
+
 /**
- * Découpe une spec de finding sur ses 5 PREMIERS séparateurs seulement : le
- * titre est en dernier précisément pour qu'une barre verticale dedans ne décale
- * rien.
+ * SKILL-251 (D2) — la valeur de `--lenses` : une liste séparée par des
+ * virgules, une entrée par relecteur dans l'ordre de lancement, chaque entrée
+ * un chiffre de `AXES` ou `aucune` (→ `null`). Espaces autour d'une entrée
+ * tolérés ; entrée vide, hors domaine, ou autre casse que `aucune` : échec,
+ * jamais une entrée devinée. Le compte contre `--reviewers` est fait par
+ * `parseArgs`, qui seul connaît `--reviewers`.
  */
-function splitOnFirst(spec, separator, count) {
-  const parts = [];
-  let rest = spec;
-  for (let i = 0; i < count; i++) {
-    const at = rest.indexOf(separator);
-    if (at === -1) return null;
-    parts.push(rest.slice(0, at));
-    rest = rest.slice(at + separator.length);
+function parseLenses(value) {
+  if (value.trim() === '') return fail('--lenses : liste vide — une entrée par relecteur, ou pas de drapeau');
+  const lenses = [];
+  for (const brut of value.split(',')) {
+    const entree = brut.trim();
+    if (entree === SANS_LENTILLE) {
+      lenses.push(null);
+      continue;
+    }
+    const n = /^\d+$/.test(entree) ? Number(entree) : NaN;
+    if (!AXES.includes(n)) {
+      return fail(
+        `--lenses "${value}" : entrée ${JSON.stringify(entree)} hors domaine — ` +
+          `un chiffre de ${AXES[0]} à ${AXES[AXES.length - 1]}, ou \`${SANS_LENTILLE}\``
+      );
+    }
+    lenses.push(n);
   }
-  parts.push(rest);
-  return parts;
+  return { ok: true, lenses };
 }
 
 /**
- * `"<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre court>"`.
- * Findings cités par TITRE COURT (D5) : leur texte intégral n'a jamais été
- * durable et ne le devient pas.
+ * Un OBJET du fichier de findings (SKILL-235, D3 ; `axis` depuis SKILL-251) :
+ * `{ i, reviewers, disposition, severity, axis, ref, title }`. Findings cités par
+ * TITRE COURT (D5 de SKILL-29) : leur texte intégral n'a jamais été durable et
+ * ne le devient pas.
  *
- * SKILL-123 — la grammaire passe de 5 à 6 champs, la sévérité s'insérant AVANT
- * la `ref`. ⛔ Elle n'est PAS rétro-tolérante : un appel resté à 5 champs
- * échoue, il ne se dégrade pas. C'est délibéré, et c'est ce qui empêche un
- * décalage silencieux — un appel à l'ancienne dont le titre contient une barre
- * rend bien 6 parties, et se lirait alors avec une sévérité vide (donc
- * légitime) et un titre TRONQUÉ, sans aucune erreur. La règle « `ref` non vide
- * interdite hors `corrigé`/`E2` » ci-dessous ferme ce dernier trou.
+ * Remplace `parseFindingSpec` (la chaîne `<i>|<relecteurs>|…|<titre court>` de
+ * `--finding`) et lui reprend ses contrôles, champ pour champ :
+ * - `i` — un entier ≥ 1, jamais coercé (ni chaîne, ni `0`, ni décimal) : un
+ *   numéro de registre commence à 1, un `0` ne désigne aucune ligne ;
+ * - `reviewers` — un tableau de chaînes, trimmées, les vides retirées ;
+ * - `disposition` — dans `DISPOSITIONS` ;
+ * - `severity` — `null` (rapport sans ligne Sévérité : jamais un `mineur`
+ *   inventé, SKILL-123) ou dans `SEVERITES` ;
+ * - `axis` (SKILL-251, D1) — `null` (ligne `**Axe**` absente, ou qui ne porte
+ *   pas exactement un chiffre : jamais un axe choisi par l'orchestrateur) ou
+ *   un entier de `AXES`, jamais coercé (ni chaîne `"2"`, ni décimal) ;
+ * - `ref` — `null`, ou une chaîne non vide portée par `corrigé`/`E2` SEULEMENT
+ *   (« vide sinon », vérifié depuis SKILL-123) ;
+ * - `title` — une chaîne non vide une fois trimmée, rendue TELLE QUELLE
+ *   (backquotes, `$(…)`, apostrophes : rien n'est interprété).
+ * Les sept clés sont requises, et aucune autre n'est admise.
  */
-export function parseFindingSpec(spec) {
-  if (typeof spec !== 'string') return fail('--finding attend une chaîne');
-  const parts = splitOnFirst(spec, '|', 5);
-  if (!parts) {
-    return fail(
-      `--finding "${spec}" : 6 champs attendus (<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre>)`
-    );
+export function parseFinding(obj) {
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+    return fail(`finding ${JSON.stringify(obj)} : objet attendu {${FINDING_KEYS.join(', ')}}`);
   }
-  const [rawI, rawReviewers, rawDisposition, rawSeverity, rawRef, rawTitle] = parts;
-
-  // `Number('')` vaut 0 et `Number.isInteger(0)` est vrai : tester le seul
-  // `Number.isInteger` laisserait un champ VIDE devenir le finding n° 0 — la
-  // coercition silencieuse que cet outil refuse partout ailleurs. Un numéro de
-  // registre commence à 1 : un `0` ou un négatif ne désigne aucune ligne.
-  const rawIndex = rawI.trim();
-  if (!/^\d+$/.test(rawIndex) || Number(rawIndex) < 1) {
-    return fail(
-      `--finding "${spec}" : numéro de finding invalide ("${rawIndex}") — entier ≥ 1 attendu, jamais coercé`
-    );
+  const quoi = `finding ${JSON.stringify(obj)}`;
+  for (const k of Object.keys(obj)) {
+    if (!FINDING_KEYS.includes(k)) return fail(`${quoi} : champ inconnu "${k}" (attendus : ${FINDING_KEYS.join(', ')})`);
   }
-  const i = Number(rawIndex);
+  for (const k of FINDING_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) return fail(`${quoi} : champ "${k}" manquant`);
+  }
 
-  const disposition = rawDisposition.trim();
+  const { i, reviewers: rawReviewers, disposition, severity, axis, ref, title: rawTitle } = obj;
+
+  if (!Number.isInteger(i) || i < 1) {
+    return fail(`${quoi} : numéro de finding invalide (${JSON.stringify(i)}) — entier ≥ 1 attendu, jamais coercé`);
+  }
+
+  if (!Array.isArray(rawReviewers) || !rawReviewers.every((r) => typeof r === 'string')) {
+    return fail(`${quoi} : "reviewers" doit être un tableau de chaînes (ex. ["A", "C"])`);
+  }
+  const reviewers = rawReviewers.map((s) => s.trim()).filter((s) => s.length > 0);
+
   if (!DISPOSITIONS.includes(disposition)) {
+    return fail(`${quoi} : disposition "${disposition}" hors de {${DISPOSITIONS.join(', ')}}`);
+  }
+
+  if (severity !== null && !SEVERITES.includes(severity)) {
+    return fail(`${quoi} : sévérité "${severity}" hors de {${SEVERITES.join(', ')}} — null pour un rapport qui n'en porte pas`);
+  }
+
+  // `includes` compare en `===` : `"2"`, `2.5` ou `true` n'y sont jamais.
+  if (axis !== null && !AXES.includes(axis)) {
     return fail(
-      `--finding "${spec}" : disposition "${disposition}" hors de {${DISPOSITIONS.join(', ')}}`
+      `${quoi} : "axis" ${JSON.stringify(axis)} hors domaine — un entier de ` +
+        `${AXES[0]} à ${AXES[AXES.length - 1]}, ou null pour un rapport sans axe unique (jamais coercé)`
     );
   }
 
-  // SKILL-123 — une sévérité VIDE est LÉGITIME et rend `null` : un rapport
-  // antérieur à ce champ n'en porte pas, et un `bloquant` (ou un `mineur`)
-  // inventé serait la coercition que cet outil refuse partout. Exactement le
-  // régime de `ref`. Une sévérité NON VIDE hors énuméré, elle, est un échec —
-  // même forme de message que pour `disposition`.
-  const rawSeverityTrimmed = rawSeverity.trim();
-  if (rawSeverityTrimmed.length > 0 && !SEVERITES.includes(rawSeverityTrimmed)) {
-    return fail(
-      `--finding "${spec}" : sévérité "${rawSeverityTrimmed}" hors de {${SEVERITES.join(', ')}}`
-    );
+  if (ref !== null && (typeof ref !== 'string' || ref.trim().length === 0)) {
+    return fail(`${quoi} : ref ${JSON.stringify(ref)} — une chaîne non vide, ou null`);
   }
-  const severity = rawSeverityTrimmed.length > 0 ? rawSeverityTrimmed : null;
-
-  const reviewers = rawReviewers
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-
-  const ref = rawRef.trim();
-  // SKILL-123 — le § Étape 6.8 écrivait déjà « vide sinon » ; l'écrivain ne le
-  // vérifiait pas. Ce n'est pas un durcissement gratuit : c'est ce qui ferme le
-  // DERNIER décalage silencieux de la grammaire. Un appel resté à 5 champs dont
-  // le titre contient une barre rend 6 parties — la sévérité lue vide (donc
-  // légitime), le titre tronqué, et aucune erreur. Ici, la `ref` de cet appel
-  // porte alors un morceau de titre sur une disposition qui n'en attend aucune :
-  // c'est ce que cette règle attrape.
-  if (ref.length > 0 && !DISPOSITIONS_AVEC_REF.includes(disposition)) {
+  if (ref !== null && !DISPOSITIONS_AVEC_REF.includes(disposition)) {
     return fail(
-      `--finding "${spec}" : ref "${ref}" sur une disposition "${disposition}" — ` +
-        `seules {${DISPOSITIONS_AVEC_REF.join(', ')}} en portent une, vide sinon`
+      `${quoi} : ref "${ref}" sur une disposition "${disposition}" — ` +
+        `seules {${DISPOSITIONS_AVEC_REF.join(', ')}} en portent une, null sinon`
     );
   }
 
-  const title = rawTitle.trim();
-  if (title.length === 0) return fail(`--finding "${spec}" : titre court vide`);
+  if (typeof rawTitle !== 'string' || rawTitle.trim().length === 0) return fail(`${quoi} : titre court vide`);
 
   return {
     ok: true,
-    finding: { i, title, reviewers, disposition, severity, ref: ref.length > 0 ? ref : null },
+    finding: { i, title: rawTitle.trim(), reviewers, disposition, severity, axis, ref: ref === null ? null : ref.trim() },
   };
+}
+
+/**
+ * Lit le fichier de findings (SKILL-235, D3) : un tableau JSON d'objets que
+ * `parseFinding` valide un à un. Fichier absent ou illisible, JSON invalide,
+ * JSON qui n'est pas un tableau, objet invalide : échec — jamais zéro finding
+ * inventé. `[]` vaut zéro finding. L'écrivain ne SUPPRIME pas le fichier.
+ */
+export function readFindingsFile(file, deps = {}) {
+  const fsx = deps.fs || fs;
+  let raw;
+  try {
+    raw = fsx.readFileSync(file, 'utf8');
+  } catch (err) {
+    return fail(`--findings-file "${file}" illisible : ${err.message}`);
+  }
+  let value;
+  try {
+    // BOM toléré : un fichier écrit par un éditeur Windows peut en porter un.
+    // Par le helper partagé `sansBom` — jamais un U+FEFF littéral en ligne,
+    // invisible à la lecture (revue de SKILL-235, finding 8).
+    value = JSON.parse(sansBom(raw));
+  } catch (err) {
+    return fail(`--findings-file "${file}" : JSON invalide (${err.message})`);
+  }
+  if (!Array.isArray(value)) {
+    return fail(`--findings-file "${file}" : un tableau JSON d'objets est attendu, pas ${value === null ? 'null' : typeof value}`);
+  }
+  const findings = [];
+  for (let k = 0; k < value.length; k++) {
+    const parsed = parseFinding(value[k]);
+    if (!parsed.ok) return fail(`--findings-file "${file}" [${k}] : ${parsed.error}`);
+    findings.push(parsed.finding);
+  }
+  return { ok: true, findings };
 }
 
 /**
@@ -235,8 +314,12 @@ export function parseFindingSpec(spec) {
  * ou un compteur non numérique sont des ÉCHECS, jamais une coercition
  * silencieuse en `0` (qui fabriquerait « des relecteurs ont cherché et n'ont
  * rien trouvé »).
+ *
+ * SKILL-235 (D3) : `--finding` n'existe plus — il échoue comme tout flag
+ * inconnu. Les findings se lisent dans le fichier de `--findings-file`
+ * (`readFindingsFile`, par `deps.fs`) ; sans ce flag, zéro finding.
  */
-export function parseArgs(argv = []) {
+export function parseArgs(argv = [], deps = {}) {
   const raw = {};
   const findings = [];
 
@@ -244,17 +327,17 @@ export function parseArgs(argv = []) {
     const flag = argv[i];
     const isString = Object.prototype.hasOwnProperty.call(STRING_FLAGS, flag);
     const isNumber = Object.prototype.hasOwnProperty.call(NUMBER_FLAGS, flag);
-    if (!isString && !isNumber && flag !== '--finding') {
+    if (!isString && !isNumber) {
       return fail(`flag inconnu : ${flag}`);
     }
     if (i + 1 >= argv.length) return fail(`valeur manquante pour ${flag}`);
     const value = argv[++i];
-
-    if (flag === '--finding') {
-      const parsed = parseFindingSpec(value);
-      if (!parsed.ok) return fail(parsed.error);
-      findings.push(parsed.finding);
-      continue;
+    // `--findings-file` remplace un drapeau RÉPÉTABLE (`--finding`) : répété
+    // par habitude, il ne garderait que le dernier fichier et amputerait le
+    // registre en silence (revue de SKILL-235, finding 6). Un seul fichier,
+    // qui porte TOUS les findings.
+    if (flag === '--findings-file' && raw[flag] !== undefined) {
+      return fail('--findings-file donné deux fois — un seul fichier, qui porte tous les findings');
     }
     raw[flag] = value;
   }
@@ -279,6 +362,7 @@ export function parseArgs(argv = []) {
     },
     dosage: raw['--dosage'],
     reviewers: null,
+    lenses: null,
     r: null,
     u: null,
     findings,
@@ -311,6 +395,33 @@ export function parseArgs(argv = []) {
         return fail(`argument requis manquant : ${flag} (obligatoire en dosage \`${args.dosage}\`)`);
       }
     }
+  }
+
+  // SKILL-251 (D2) — lu APRÈS `--reviewers`, contre lequel il se compte. En
+  // dosage `none`, aucun relecteur n'a été lancé : un `--lenses` y désignerait
+  // des relecteurs qui n'ont pas existé — échec, jamais une valeur jetée en
+  // silence.
+  if (raw['--lenses'] !== undefined) {
+    if (args.dosage === 'none') {
+      return fail('--lenses en dosage `none` : aucun relecteur n\'a été lancé, pas de lentilles à enregistrer');
+    }
+    const lues = parseLenses(raw['--lenses']);
+    if (!lues.ok) return fail(lues.error);
+    if (lues.lenses.length !== args.reviewers) {
+      return fail(
+        `--lenses "${raw['--lenses']}" : ${lues.lenses.length} entrée(s) pour --reviewers ${args.reviewers} — ` +
+          `une entrée par relecteur, dans l'ordre de lancement`
+      );
+    }
+    args.lenses = lues.lenses;
+  }
+
+  // Lu EN DERNIER : un argument manquant se dit avant un fichier illisible.
+  if (raw['--findings-file'] !== undefined) {
+    if (raw['--findings-file'] === '') return fail('--findings-file : chemin vide');
+    const lus = readFindingsFile(raw['--findings-file'], deps);
+    if (!lus.ok) return fail(lus.error);
+    args.findings = lus.findings;
   }
 
   return { ok: true, args };
@@ -1451,7 +1562,7 @@ export function verifyRefReachableFromMain(repo, ref, run = defaultRun) {
  * c'est un identifiant de ticket — les vérifier comme des SHA produirait un
  * faux négatif systématique.
  * ⚠️ Cette fonction n'a rien à REJETER sur une `ref` illégitime : le tri est
- * fait en amont, `parseFindingSpec` faisant ÉCHOUER toute `ref` non vide hors
+ * fait en amont, `parseFinding` faisant ÉCHOUER toute `ref` non nulle hors
  * `DISPOSITIONS_AVEC_REF` (= `corrigé`/`E2`). Un `écarté` porteur d'une `ref`
  * n'atteint donc jamais ce code — il n'y « traverse » pas, il n'existe pas.
  *
@@ -1591,6 +1702,20 @@ export function buildRecord({ args, session = {}, metrics = {}, shaCheck = {}, f
     });
   }
 
+  // SKILL-251 (D2) — `lenses` est RECOPIÉ de l'orchestrateur. Une entrée `null`
+  // du tableau dit « relecteur sans lentille » : une valeur, pas une
+  // non-mesure. Le tableau lui-même à `null` dit « lentilles inconnues » et
+  // suit la règle générale, comme `exec.review` : `null` + motif, jamais `[]`.
+  const lenses = reviewed ? (args.lenses ?? null) : null;
+  if (lenses === null) {
+    unmeasured.push({
+      field: 'lenses',
+      reason: reviewed
+        ? '--lenses non passé : les lentilles données aux relecteurs sont inconnues (jamais [])'
+        : 'dosage `none` : aucun relecteur, donc aucune lentille',
+    });
+  }
+
   // `refVerified` (SKILL-46) et `shaReachableFromBranch` (SKILL-56) sont des
   // mesures de L'ÉCRIVAIN À L'INTÉRIEUR de `findings` — les seules. `nullPaths`
   // (test) saute `findings` en bloc parce que le RESTE du finding (titre,
@@ -1716,6 +1841,7 @@ export function buildRecord({ args, session = {}, metrics = {}, shaCheck = {}, f
     dosage: args.dosage,
     reviewed,
     reviewers,
+    lenses,
     r,
     u,
     findings: outputFindings,
@@ -1825,7 +1951,7 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   const stdout = deps.stdout || ((s) => process.stdout.write(s));
   const stderr = deps.stderr || ((s) => process.stderr.write(s));
 
-  const parsed = parseArgs(argv);
+  const parsed = parseArgs(argv, { fs: fsx });
   if (!parsed.ok) {
     stderr(`${parsed.error}\n`);
     return 1;
@@ -1841,7 +1967,7 @@ export function main(argv = process.argv.slice(2), deps = {}) {
 
   if (args.dosage === 'none' && args.findings.length > 0) {
     stderr(
-      `dosage \`none\` : les ${args.findings.length} --finding reçus ne sont pas enregistrés ` +
+      `dosage \`none\` : les ${args.findings.length} findings du --findings-file ne sont pas enregistrés ` +
         `(aucun relecteur n'a été spawné).\n`
     );
   }

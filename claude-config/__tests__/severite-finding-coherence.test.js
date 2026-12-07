@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 
 import { readNormalized, sectionEntre, platir } from './helpers/prompt-blocks.js';
-import { SEVERITES } from '../tools/review-log/write.mjs';
+import { SEVERITES, AXES, parseFinding } from '../tools/review-log/write.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -289,15 +289,19 @@ describe('SKILL-123 — 3. « écarter » ne désigne plus le rejet silencieux d
 const etape66 = (raw) =>
   sectionEntre(raw, '## Étape 6.6 — Registre de revue', '## Étape 6.6.5', SDD_FILE);
 
-describe('SKILL-123 — 4. Le gabarit du registre porte la colonne `Sévérité` EN DERNIER', () => {
+describe('SKILL-123 / SKILL-251 — 4. Le gabarit du registre porte `Sévérité` après `Disposition`, puis `Axe` EN DERNIER', () => {
   // ⛔ L'assertion porte sur la LIGNE D'EN-TÊTE ENTIÈRE, jamais sur la présence
   // du mot : c'est l'ORDRE qui casse silencieusement, puisque l'orchestrateur lit
-  // ce gabarit positionnellement pour composer son `--finding`. L'ordre des
-  // colonnes suit celui des champs de `--finding` pour les champs communs
-  // (relecteur → disposition → sévérité), le titre restant en tête pour la
-  // lisibilité du registre publié.
-  // ⚠️ Mutation : insérer `Sévérité` entre `Relecteur` et `Disposition` → rouge.
-  it('la ligne d’en-tête est exactement `| # | Finding (titre court) | Relecteur | Disposition | Sévérité |`', () => {
+  // ce gabarit positionnellement pour composer chaque objet de son fichier de
+  // findings (SKILL-235 ; avant lui, son `--finding`). L'ordre des colonnes suit
+  // celui des clés de cet objet pour les champs communs (relecteur →
+  // disposition → sévérité → axe), le titre restant en tête pour la lisibilité
+  // du registre publié.
+  // SKILL-251 (D4) — amendé, pas doublé : la colonne `Axe` vient APRÈS
+  // `Sévérité`, comme la clé `axis` après `severity`.
+  // ⚠️ Mutation : insérer `Sévérité` entre `Relecteur` et `Disposition`, ou
+  // `Axe` avant `Sévérité` → rouge.
+  it('la ligne d’en-tête est exactement `| # | Finding (titre court) | Relecteur | Disposition | Sévérité | Axe |`', () => {
     const section = etape66(read(SDD_FILE));
     const ligne = section
       .split('\n')
@@ -309,29 +313,29 @@ describe('SKILL-123 — 4. Le gabarit du registre porte la colonne `Sévérité`
     expect(
       ligne.trim(),
       `${SDD_FILE} § 6.6 : l'ordre des colonnes du registre a changé. Il doit ` +
-        `épouser celui des champs de \`--finding\` pour les champs communs — une ` +
+        `épouser celui des clés d'un finding du fichier de findings pour les champs communs — une ` +
         `divergence d'ordre entre les deux artefacts que l'orchestrateur lit et ` +
         `écrit est un décalage silencieux.`
-    ).toBe('| # | Finding (titre court) | Relecteur | Disposition | Sévérité |');
+    ).toBe('| # | Finding (titre court) | Relecteur | Disposition | Sévérité | Axe |');
   });
 
-  // ⚠️ Mutation : laisser le séparateur Markdown à quatre colonnes → rouge (le
-  // tableau ne rend plus la cinquième).
-  it('le séparateur du tableau compte CINQ colonnes', () => {
+  // ⚠️ Mutation : laisser le séparateur Markdown à cinq colonnes → rouge (le
+  // tableau ne rend plus la sixième). Amendé par SKILL-251 (cinq → six).
+  it('le séparateur du tableau compte SIX colonnes', () => {
     const section = etape66(read(SDD_FILE));
     const lignes = section.split('\n');
     const iEntete = lignes.findIndex((l) => l.trim().startsWith('| # |'));
     expect(iEntete).toBeGreaterThanOrEqual(0);
     expect(
       lignes[iEntete + 1].trim(),
-      `${SDD_FILE} § 6.6 : le séparateur du tableau ne compte pas cinq colonnes.`
-    ).toBe('|---|---|---|---|---|');
+      `${SDD_FILE} § 6.6 : le séparateur du tableau ne compte pas six colonnes.`
+    ).toBe('|---|---|---|---|---|---|');
   });
 
   // ⛔ Les LIGNES D'EXEMPLE ne doivent pas apparier la sévérité à la
   // disposition. C'est l'exemple qu'on recopie ligne à ligne — le § 6.8 du même
   // fichier le reconnaît, et un cas de test y est consacré ci-dessous
-  // (« l'exemple littéral compte exactement SIX champs »). Un gabarit qui
+  // (« l'exemple littéral … porte exactement les sept clés »). Un gabarit qui
   // alignerait les dispositions correctives sur `bloquant` et les autres sur
   // `mineur` enseignerait par l'exemple le rabattement que tout ce ticket
   // existe pour empêcher — et en particulier l'appariement `écarté` + `mineur`,
@@ -351,7 +355,9 @@ describe('SKILL-123 — 4. Le gabarit du registre porte la colonne `Sévérité`
       `${SDD_FILE} § 6.6 : aucune ligne d'exemple dans le gabarit du registre — ` +
         `ce test ne compare RIEN.`
     ).toBeGreaterThanOrEqual(4);
-    // Colonnes : ['', '#', 'titre', 'relecteur', 'disposition', 'sévérité', ''].
+    // Colonnes (SKILL-251) : ['', '#', 'titre', 'relecteur', 'disposition',
+    // 'sévérité', 'axe', ''] — huit cellules ; la sévérité est c[5], PAS
+    // l'avant-dernière cellule (c[c.length - 2] est l'axe).
     const couples = lignes.map((c) => ({ disposition: c[4], severite: c[5] }));
     const estCorrective = (d) => /^corrigé|^ticket créé — E2/.test(d);
     expect(
@@ -393,60 +399,62 @@ describe('SKILL-123 — 4. Le gabarit du registre porte la colonne `Sévérité`
 });
 
 // ============================================================================
-// 5 — `commands/sdd-run-ticket.md` § Étape 6.8 : la grammaire de `--finding`.
+// 5 — `commands/sdd-run-ticket.md` § Étape 6.8 : la forme d'un finding dans le
+// fichier de findings.
+//
+// SKILL-235 (D3) — `--finding` (une chaîne à six champs séparés par des barres,
+// répétable) est remplacé par `--findings-file` : un tableau JSON d'objets
+// `{i, reviewers, disposition, severity, ref, title}` (sept clés depuis
+// SKILL-251 : `axis` après `severity`). Les deux cas qui
+// gardaient la grammaire à barres (chaîne exacte, exemple à six champs) sont
+// RÉÉCRITS sur la forme des objets : l'ordre des clés, et l'exemple passé au
+// VRAI validateur de l'écrivain (`parseFinding`).
 // ============================================================================
 
 const etape68 = (raw) => sectionEntre(raw, '## Étape 6.8', '## Étape 7', SDD_FILE);
 
-describe('SKILL-123 — 5. La grammaire de `--finding` compte SIX champs', () => {
-  // ⛔ Assertion sur la CHAÎNE ENTIÈRE, même motif que la ligne d'en-tête : la
-  // sévérité s'insère AVANT `ref`, et le titre reste EN DERNIER pour qu'une
-  // barre verticale dans un titre ne décale rien.
-  // ⚠️ Mutation : placer `<severite>` après `<ref>` → rouge.
-  it('la grammaire est exactement `<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre court>`', () => {
+// SKILL-251 (D1) — sept clés : `axis` après `severity`. Amendé, pas doublé.
+const CLES = ['i', 'reviewers', 'disposition', 'severity', 'axis', 'ref', 'title'];
+
+// L'exemple littéral : le premier span de code du § 6.8 qui s'ouvre sur `[{`.
+function exemple(section) {
+  const m = /`(\[\{[^`]+\}\])`/.exec(section);
+  return m ? m[1] : null;
+}
+
+describe('SKILL-123 / SKILL-235 — 5. Un finding du fichier de findings porte la sévérité', () => {
+  // ⚠️ Mutation : intervertir `severity` et `ref` dans l'exemple, ou retirer
+  // une clé → rouge. L'ordre suit celui des colonnes du registre pour les
+  // champs communs (relecteur → disposition → sévérité), le titre en dernier.
+  it('l’exemple littéral est un tableau JSON dont l’objet porte exactement les sept clés, dans l’ordre', () => {
     const section = etape68(read(SDD_FILE));
-    expect(
-      section.includes('`<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre court>`'),
-      `${SDD_FILE} § 6.8 : la grammaire littérale de \`--finding\` n'est pas ` +
-        `exactement \`<i>|<relecteurs>|<disposition>|<severite>|<ref>|<titre court>\`.`
-    ).toBe(true);
+    const ex = exemple(section);
+    expect(ex, `${SDD_FILE} § 6.8 : l'exemple littéral du fichier de findings est introuvable — ce test ne compare RIEN.`).not.toBeNull();
+    const tableau = JSON.parse(ex);
+    expect(Array.isArray(tableau)).toBe(true);
+    expect(tableau.length).toBeGreaterThan(0);
+    for (const objet of tableau) expect(Object.keys(objet)).toEqual(CLES);
   });
 
-  // L'EXEMPLE littéral est ce que l'orchestrateur recopie, plus volontiers que
-  // la grammaire abstraite.
-  // ⚠️ Mutation-témoin : laisser l'exemple à 5 champs pendant que la grammaire
-  // en annonce 6 → rouge.
-  it('l’exemple littéral compte exactement SIX champs', () => {
-    const section = etape68(read(SDD_FILE));
-    const m = /par exemple\s*\n?\s*`([^`]+)`/.exec(section);
-    expect(
-      m,
-      `${SDD_FILE} § 6.8 : l'exemple littéral de \`--finding\` est introuvable — ` +
-        `sans lui, ce test ne compare RIEN.`
-    ).not.toBeNull();
-    const champs = m[1].split('|');
-    expect(
-      champs.length,
-      `${SDD_FILE} § 6.8 : l'exemple \`${m[1]}\` compte ${champs.length} champs, ` +
-        `6 attendus. C'est l'exemple que l'orchestrateur recopie.`
-    ).toBe(6);
-    // La sévérité est bien en QUATRIÈME position dans l'exemple.
-    expect(
-      SEVERITES.includes(champs[3]),
-      `${SDD_FILE} § 6.8 : le quatrième champ de l'exemple (\`${champs[3]}\`) ` +
-        `n'est pas une sévérité — les champs sont décalés.`
-    ).toBe(true);
+  // L'EXEMPLE est ce que l'orchestrateur recopie : passé au VRAI validateur.
+  // ⚠️ Mutation-témoin : écrire `"severity": "critique"` dans l'exemple → rouge.
+  it('chaque objet de l’exemple est accepté par `parseFinding` (le validateur de l’écrivain)', () => {
+    const tableau = JSON.parse(exemple(etape68(read(SDD_FILE))));
+    for (const objet of tableau) {
+      const res = parseFinding(objet);
+      expect(res.ok, `${SDD_FILE} § 6.8 : l'exemple ${JSON.stringify(objet)} est REJETÉ (${res.error}).`).toBe(true);
+    }
   });
 
-  // ⛔ L'énuméré littéral de `severite` est EXACTEMENT `SEVERITES` — même forme
+  // ⛔ L'énuméré littéral de `severity` est EXACTEMENT `SEVERITES` — même forme
   // d'égalité que le garde D2b existant pour `disposition`, et même motif : une
   // divergence ici, c'est un cycle qui écrit une sévérité que l'écrivain
   // refusera.
   // ⚠️ Mutations : ajouter une valeur à l'énuméré du § 6.8 → rouge ; en ajouter
   // une à `SEVERITES` → rouge.
-  it('l’énuméré littéral de `severite` est exactement `SEVERITES`, ni plus ni moins', () => {
+  it('l’énuméré littéral de `severity` est exactement `SEVERITES`, ni plus ni moins', () => {
     const section = etape68(read(SDD_FILE));
-    const m = /`severite` est un énuméré fermé\s*\n?\s*\(([^)]+)\)/.exec(section);
+    const m = /`severity` est `null` ou un énuméré fermé\s*\n?\s*\(([^)]+)\)/.exec(section);
     expect(
       m,
       `${SDD_FILE} § 6.8 : l'énuméré fermé des sévérités est introuvable — sans ` +
@@ -468,12 +476,13 @@ describe('SKILL-123 — 5. La grammaire de `--finding` compte SIX champs', () =>
   // La conduite de l'ORCHESTRATEUR quand la sévérité est ABSENTE — pas
   // seulement celle de l'écrivain. Un rapport peut arriver sans ligne
   // `**Sévérité**` (relecteur hors format, cas que `prompts/aggregator.md`
-  // prévoit explicitement) : champ laissé VIDE, cellule du registre à `—`.
+  // prévoit explicitement) : `severity` à `null` (SKILL-235 : la forme JSON du
+  // « champ laissé vide » de la grammaire à barres), cellule du registre à `—`.
   // ⛔ Jamais `mineur` par défaut : ce serait la coercition que tout ce
   // dispositif refuse, déplacée de l'écrivain vers l'orchestrateur.
   // ⚠️ Mutation-témoin : retirer cette phrase → rouge, l'orchestrateur n'aurait
   // plus que le choix d'inventer ou de s'arrêter.
-  it('une sévérité ABSENTE laisse le champ vide, et la cellule du registre à `—`', () => {
+  it('une sévérité ABSENTE donne `severity` à `null`, et la cellule du registre à `—`', () => {
     const section = platir(etape68(read(SDD_FILE)));
     expect(
       /sévérité[^.]*absente|absente[^.]*sévérité/i.test(section),
@@ -481,8 +490,8 @@ describe('SKILL-123 — 5. La grammaire de `--finding` compte SIX champs', () =>
         `traité — l'orchestrateur n'a plus que le choix d'inventer ou de s'arrêter.`
     ).toBe(true);
     expect(
-      /\*\*champ reste vide\*\*/.test(section),
-      `${SDD_FILE} § 6.8 : la conduite « le champ reste vide » a disparu.`
+      /\*\*`severity` vaut `null`\*\*/.test(section),
+      `${SDD_FILE} § 6.8 : la conduite « \`severity\` vaut \`null\` » a disparu.`
     ).toBe(true);
     expect(
       /cellule du registre porte `—`/.test(section),
@@ -494,5 +503,75 @@ describe('SKILL-123 — 5. La grammaire de `--finding` compte SIX champs', () =>
       `${SDD_FILE} § 6.8 : le ⛔ « jamais \`mineur\` par défaut » a disparu — la ` +
         `coercition refusée chez l'écrivain se rouvre chez l'orchestrateur.`
     ).toBe(true);
+  });
+});
+
+// ============================================================================
+// 6 — SKILL-251 : l'AXE recopié au registre (§ Étape 6.6) et les LENTILLES
+// passées à l'écrivain (§ Étape 6.8). specs/skill-251.md § Tests, cas 8 et 9.
+//
+// ⚠️ Comme `SEVERITES`, `AXES` est IMPORTÉE de l'écrivain à dessein : le
+// domaine écrit dans la prose est une ÉGALITÉ entre deux artefacts — une
+// divergence, c'est un orchestrateur qui recopie un axe que l'écrivain refuse.
+// ============================================================================
+
+// Les deux blocs de commande du § 6.8 : `light`/`deep` d'abord, `none` ensuite.
+function blocsBash(section) {
+  return [...section.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+}
+
+describe('SKILL-251 — 6. L’axe au registre, les lentilles à l’écrivain', () => {
+  // Cas 8. ⚠️ Mutation-témoin : retirer `--lenses` de la commande → rouge.
+  // Sans lui, toute fiche dit `lenses: null` et SKILL-252 l'exclut.
+  it('la commande de l’écrivain (dosages relus) porte `--lenses "<lentilles>"`, celle de `none` ne le porte pas', () => {
+    const blocs = blocsBash(etape68(read(SDD_FILE)));
+    expect(blocs.length, `${SDD_FILE} § 6.8 : les deux commandes de l'écrivain sont introuvables.`).toBe(2);
+    expect(
+      blocs[0].includes('--lenses "<lentilles>"'),
+      `${SDD_FILE} § 6.8 : la commande de l'écrivain ne passe pas \`--lenses "<lentilles>"\`.`
+    ).toBe(true);
+    // D2 : « En dosage `none`, pas de drapeau (aucun relecteur) » — l'écrivain
+    // le REFUSE en `none`.
+    expect(
+      blocs[1].includes('--lenses'),
+      `${SDD_FILE} § 6.8 : la commande du dosage \`none\` passe \`--lenses\`, que l'écrivain refuse.`
+    ).toBe(false);
+  });
+
+  // Cas 8, suite. La substitution dit d'où viennent les lentilles : celles
+  // RÉELLEMENT données à l'Étape 6.3, dans l'ordre de lancement.
+  // ⚠️ Mutation : retirer `<lentilles>` de la liste fermée des substitutions →
+  // rouge.
+  it('la liste des substitutions nomme `<lentilles>` et renvoie à l’Étape 6.3', () => {
+    const section = platir(etape68(read(SDD_FILE)));
+    expect(
+      /`<lentilles>` \([^)]*réellement données[^)]*Étape 6\.3/.test(section),
+      `${SDD_FILE} § 6.8 : la substitution \`<lentilles>\` ne dit pas qu'elle recopie ` +
+        `les lentilles RÉELLEMENT données à l'Étape 6.3.`
+    ).toBe(true);
+  });
+
+  // Cas 9. ⚠️ Mutation-témoin : retirer la phrase ⛔ → rouge. Sans elle,
+  // l'orchestrateur devant « 2, 4 » ou une ligne absente choisirait un axe.
+  it('§ 6.6 écrit la règle « Axe absent ou multiple → `—` / `axis: null` », « jamais » dans la même phrase', () => {
+    const section = platir(etape66(read(SDD_FILE)));
+    expect(
+      /`\*\*Axe\*\*` absente[^.]*`—`[^.]*`axis: null`[^.]*⛔ jamais/.test(section),
+      `${SDD_FILE} § 6.6 : la règle « ligne \`**Axe**\` absente ou multiple → \`—\` ` +
+        `au registre, \`axis: null\` au fichier, ⛔ jamais un axe choisi » n'est plus ` +
+        `écrite d'un seul tenant.`
+    ).toBe(true);
+  });
+
+  // Cas 9, suite. ⚠️ Mutation-témoin : écrire `1` à `5` dans la prose → rouge.
+  it('le domaine de l’axe écrit au § 6.6 égale `AXES` (lu de l’écrivain)', () => {
+    const section = platir(etape66(read(SDD_FILE)));
+    const m = /chiffre de `(\d+)` à `(\d+)`/.exec(section);
+    expect(m, `${SDD_FILE} § 6.6 : le domaine de l'axe (« chiffre de \`1\` à \`4\` ») est introuvable.`).not.toBeNull();
+    expect(
+      [Number(m[1]), Number(m[2])],
+      `${SDD_FILE} § 6.6 : le domaine de l'axe écrit (${m[1]} à ${m[2]}) diffère de AXES ` +
+        `(${AXES.join(', ')}), que l'écrivain applique.`
+    ).toEqual([AXES[0], AXES[AXES.length - 1]]);
   });
 });

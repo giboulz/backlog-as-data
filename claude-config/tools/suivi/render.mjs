@@ -57,7 +57,11 @@
 //   - la page est le seul dépôt de l'état du dernier rendu (`sha`, `borne`,
 //     `enAttente`, `faites`, et `ecartes` — sans lui un ticket écarté
 //     reviendrait au rendu suivant, cf. `majEcartes`) : le plan n'en porte
-//     aucun (D1 de SKILL-118).
+//     aucun (D1 de SKILL-118). SKILL-213 y ajoute `lancables` / `lancablesBorne`
+//     (l'ensemble de référence de `devenusLancables`) et les dates de transition
+//     déjà lues, `datesWip` / `datesFin` (un `git log` par ticket sur la vie du
+//     plan, pas un par rendu). SKILL-214 y ajoute `gestesFaits`, les gestes
+//     humains déclarés faits (`--geste-fait`), en paires `{ id, texte }`.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -70,15 +74,32 @@ const ICI = path.dirname(fileURLToPath(import.meta.url));
 
 /** Les clés du gabarit de plan de `commands/suivi.md` — et elles seules (A2). */
 export const CLES_PLAN = new Set([
+  // SKILL-262 (D1) : les tickets rattachés au plan et à faire, que l'absorption
+  // n'a pas pu placer faute de § Portée rédigé — des ids nus.
+  'aMaturer',
   'alertes',
   'apres',
+  // SKILL-207 : une maquette est `{ titre, chemin }`, au niveau du plan.
+  // Limite assumée : `CLES_PLAN` est global, un `chemin` posé par erreur dans
+  // une voie n'est plus signalé « clé inconnue » (même limite que `texte` et
+  // `possibilite`).
+  'chemin',
   'cree',
   'etapes',
   'fichiers',
   'gestesHumains',
+  // SKILL-214 : la gravité d'une alerte (`haute` / `normale`), facultative.
+  'gravite',
   'horsVagues',
   'humain',
+  // SKILL-214 : un geste humain peut être `{ id, texte }` — `id` est une clé de
+  // structure (l'état d'un geste n'est PAS dans le plan, D1 de SKILL-118).
   'id',
+  // SKILL-207 : maquettes rattachées au plan, rendues en lien dans l'en-tête.
+  'maquettes',
+  // SKILL-214 : la nature d'une alerte (`alerte` / `regle`), facultative ;
+  // absente, elle se déduit de `voies` (`natureAlerte`).
+  'nature',
   // SKILL-169 : rattachement facultatif du plan à une possibilité (un id).
   // Limite assumée : `CLES_PLAN` est global, une `possibilite` posée par erreur
   // dans une voie n'est plus signalée « clé inconnue » (même limite que `texte`).
@@ -118,6 +139,9 @@ export const FORMAT_GIT_LOG = '%x1e%h%x1f%s';
 
 /** Motif d'un id de ticket (`NAV-13`, `DECK-VERSION-WIZARD-20`). */
 const MOTIF_ID = /[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+/g;
+
+/** SKILL-262 : une chaîne qui EST un id, rien d'autre (`MOTIF_ID` ancré). */
+const ID_NU = new RegExp(`^${MOTIF_ID.source}$`);
 
 // ---------------------------------------------------------------------------
 // Plan
@@ -194,14 +218,79 @@ export function lirePlan(texte) {
       }
     }
   }
+  validerGestes(plan.gestesHumains);
   validerAlertes(plan.alertes, idsVoies);
+  validerAMaturer(plan);
   const avertissements = collecterClesInconnues(plan, 'plan', []);
   // SKILL-169 : une `possibilite` invalide n'est jamais une `Error` — le plan
   // continue de se rendre et de se fermer ; seul `verdict` la refuse.
   if (Object.prototype.hasOwnProperty.call(plan, 'possibilite') && possibiliteDuPlan(plan) === null) {
     avertissements.push('clé `possibilite` invalide — ignorée');
   }
+  // SKILL-207 : `maquettes` est décorative, même régime que `possibilite` —
+  // jamais une `Error`, un avertissement par défaut constaté. `lirePlan` reste
+  // pur : la présence du fichier se constate au rendu (`preparerRendu`).
+  avertissements.push(...maquettesDuPlan(plan).invalides);
   return { plan, avertissements };
+}
+
+/**
+ * Garde de chemin partagée (SKILL-207, extraite de `configPossibilites`) :
+ * `null` si `brut` est relatif et reste dans le dépôt ; sinon `'absolu'`
+ * (absolu pour `path.posix`, pour `path.win32` — UNC compris — ou préfixé d'une
+ * lettre de lecteur, `C:x` compris : refus si L'UN QUELCONQUE est vrai) ou
+ * `'sort du dépôt'` (normalisé, il vaut `..` ou commence par `../`).
+ */
+export function cheminHorsDepot(brut) {
+  if (path.posix.isAbsolute(brut) || path.win32.isAbsolute(brut) || /^[A-Za-z]:/.test(brut)) return 'absolu';
+  const normalise = path.posix.normalize(brut.replace(/\\/g, '/'));
+  if (normalise === '..' || normalise.startsWith('../')) return 'sort du dépôt';
+  return null;
+}
+
+/**
+ * Les maquettes du plan (SKILL-207), fonction pure : `{ valides, invalides }`.
+ * `valides` — `{ titre, chemin }` rognés, dans l'ordre du plan ; `invalides` —
+ * une chaîne `maquette invalide : <motif>` par défaut constaté. Une entrée
+ * invalide n'est jamais rendue ; un titre (rogné) déjà porté par une entrée
+ * VALIDE est en double, et seule la première occurrence est gardée.
+ */
+export function maquettesDuPlan(plan) {
+  const out = { valides: [], invalides: [] };
+  if (!plan || !Object.prototype.hasOwnProperty.call(plan, 'maquettes')) return out;
+  const brutes = plan.maquettes;
+  if (!estTableau(brutes)) {
+    out.invalides.push('maquette invalide : clé `maquettes` invalide');
+    return out;
+  }
+  const vus = new Set();
+  brutes.forEach((e, i) => {
+    const n = `n° ${i + 1}`;
+    const forme =
+      e && typeof e === 'object' && !estTableau(e) &&
+      typeof e.titre === 'string' && e.titre.trim() !== '' &&
+      typeof e.chemin === 'string' && e.chemin.trim() !== '';
+    if (!forme) {
+      out.invalides.push(`maquette invalide : ${n}`);
+      return;
+    }
+    const titre = e.titre.trim();
+    const chemin = e.chemin.trim();
+    const hors = cheminHorsDepot(chemin);
+    if (hors !== null) {
+      out.invalides.push(`maquette invalide : ${n} — « ${chemin} » ${hors}`);
+      return;
+    }
+    // Clé d'unicité : le titre ROGNÉ (`page` et `page ` sont le même titre).
+    const cle = titre;
+    if (vus.has(cle)) {
+      out.invalides.push(`maquette invalide : ${n} — titre « ${titre} » en double`);
+      return;
+    }
+    vus.add(cle);
+    out.valides.push({ titre, chemin });
+  });
+  return out;
 }
 
 /**
@@ -217,10 +306,69 @@ function possibiliteDuPlan(plan) {
   return id !== '' ? id : null;
 }
 
+/** SKILL-214 : le vocabulaire fermé de `nature` et de `gravite` d'une alerte. */
+const NATURES = ['alerte', 'regle'];
+const GRAVITES = ['haute', 'normale'];
+
 /**
- * D4 de SKILL-163 : une alerte est une chaîne non vide, ou un objet
- * `{ texte: <chaîne non vide>, voies: [<id de VOIE du plan>, ≥ 1] }`. Toute
- * autre forme lève une `Error` qui nomme l'alerte (son rang, et son texte
+ * SKILL-214 : `gestesHumains` est absent ou un tableau ; un geste humain est une
+ * chaîne (état non dit), ou un objet `{ id, texte }` — `id` chaîne non vide,
+ * UNIQUE parmi les gestes du plan ; `texte` chaîne non vide. Toute autre forme
+ * lève une `Error` qui nomme le geste (son rang, et son texte quand il y en a
+ * un) — même régime que `validerAlertes`. Un `id` de geste peut coïncider avec
+ * un id de voie ou de vague : ses drapeaux (`--geste-fait`) sont distincts de
+ * `--fait`.
+ */
+function validerGestes(gestes) {
+  if (gestes === undefined) return;
+  if (!estTableau(gestes)) throw new Error('plan invalide : `gestesHumains` doit être un tableau');
+  const vus = new Set();
+  gestes.forEach((g, i) => {
+    const nom = `geste humain n° ${i + 1}`;
+    if (typeof g === 'string') return;
+    if (!g || typeof g !== 'object' || estTableau(g)) {
+      throw new Error(`plan invalide : ${nom} — une chaîne ou un objet \`{ id, texte }\` est attendu`);
+    }
+    const cite = typeof g.texte === 'string' && g.texte.trim() !== '' ? ` (« ${g.texte.slice(0, 60)} »)` : '';
+    if (typeof g.id !== 'string' || g.id.trim() === '') {
+      throw new Error(`plan invalide : ${nom}${cite} — \`id\` absent ou vide`);
+    }
+    if (typeof g.texte !== 'string' || g.texte.trim() === '') {
+      throw new Error(`plan invalide : ${nom} (${g.id}) — \`texte\` absent ou vide`);
+    }
+    if (vus.has(g.id)) {
+      throw new Error(`plan invalide : ${nom}${cite} — \`id\` « ${g.id} » déjà porté par un autre geste`);
+    }
+    vus.add(g.id);
+  });
+}
+
+/** SKILL-214 : les gestes objets du plan, `id` → `texte` (un geste en chaîne n'a pas d'id). */
+function gestesObjets(plan) {
+  const m = new Map();
+  for (const g of plan.gestesHumains || []) {
+    if (g && typeof g === 'object') m.set(g.id, g.texte);
+  }
+  return m;
+}
+
+/**
+ * SKILL-214 : la nature RÉSOLUE d'une alerte — explicite, sinon déduite :
+ * `voies` non vide → `alerte`, sinon `regle`. Une chaîne est une règle.
+ */
+function natureAlerte(a) {
+  if (!a || typeof a !== 'object') return 'regle';
+  if (a.nature !== undefined) return a.nature;
+  return estTableau(a.voies) && a.voies.length > 0 ? 'alerte' : 'regle';
+}
+
+/**
+ * D4 de SKILL-163, étendue par SKILL-214 : une alerte est une chaîne non vide,
+ * ou un objet `{ texte, voies?, nature?, gravite? }` — `texte` chaîne non vide ;
+ * `voies`, présent, cite au moins une VOIE du plan ; `nature` dans `NATURES`,
+ * `gravite` dans `GRAVITES` ; une `gravite` sur une règle (nature explicite OU
+ * déduite) est refusée : une règle se consulte, elle n'a pas de gravité (P10).
+ * Toute autre forme lève une `Error` qui nomme l'alerte (son rang, et son texte
  * quand il y en a un) — même régime que `apres`.
  */
 function validerAlertes(alertes, idsVoies) {
@@ -239,23 +387,120 @@ function validerAlertes(alertes, idsVoies) {
     if (typeof a.texte !== 'string' || a.texte.trim() === '') {
       throw new Error(`plan invalide : ${nom} — \`texte\` absent ou vide`);
     }
-    if (!estTableau(a.voies) || a.voies.length === 0) {
-      throw new Error(`plan invalide : ${nom}${cite} — \`voies\` doit citer au moins une voie`);
+    if (a.voies !== undefined) {
+      if (!estTableau(a.voies) || a.voies.length === 0) {
+        throw new Error(`plan invalide : ${nom}${cite} — \`voies\` doit citer au moins une voie`);
+      }
+      for (const id of a.voies) {
+        if (!idsVoies.has(id)) {
+          throw new Error(`plan invalide : ${nom}${cite} — \`voies\` cite « ${id} », qui n'est pas une voie du plan`);
+        }
+      }
     }
-    for (const id of a.voies) {
-      if (!idsVoies.has(id)) {
-        throw new Error(`plan invalide : ${nom}${cite} — \`voies\` cite « ${id} », qui n'est pas une voie du plan`);
+    if (a.nature !== undefined && !NATURES.includes(a.nature)) {
+      throw new Error(`plan invalide : ${nom}${cite} — \`nature\` « ${a.nature} » inconnue (attendu : ${NATURES.join(', ')})`);
+    }
+    if (a.gravite !== undefined) {
+      if (!GRAVITES.includes(a.gravite)) {
+        throw new Error(`plan invalide : ${nom}${cite} — \`gravite\` « ${a.gravite} » inconnue (attendu : ${GRAVITES.join(', ')})`);
+      }
+      if (natureAlerte(a) === 'regle') {
+        throw new Error(
+          `plan invalide : ${nom}${cite} — \`gravite\` sur une règle : une règle se consulte, elle n'a pas de gravité ; ` +
+            `écris \`"nature": "alerte"\` si elle demande une action`
+        );
       }
     }
   });
 }
 
-/** Une alerte normalisée pour la page : `{ texte, voies }` (`voies: []` pour une chaîne). */
+/**
+ * Une alerte normalisée pour la page : `{ texte, voies, nature, gravite }` —
+ * `voies: []` pour une chaîne ou sans la clé, `nature` toujours résolue
+ * (`natureAlerte`), `gravite` la valeur ou `null` (SKILL-214).
+ */
 function normaliserAlerte(a) {
-  return typeof a === 'string' ? { texte: a, voies: [] } : { texte: a.texte, voies: [...a.voies] };
+  if (typeof a === 'string') return { texte: a, voies: [], nature: 'regle', gravite: null };
+  return { texte: a.texte, voies: [...(a.voies || [])], nature: natureAlerte(a), gravite: a.gravite ?? null };
 }
 
-/** Les ids de ticket du plan : ceux des voies, et ceux cités dans `horsVagues`. */
+/**
+ * SKILL-214 : un geste pour la page, `{ texte, id, fait }` — `id` celui du geste
+ * objet, `null` pour une chaîne ; `fait` `true` si la paire (`id`, `texte`) est
+ * dans `gestesFaits`, `false` pour un autre geste objet, `null` pour une chaîne
+ * (état non dit).
+ */
+function normaliserGeste(g, gestesFaits) {
+  if (typeof g === 'string') return { texte: g, id: null, fait: null };
+  return { texte: g.texte, id: g.id, fait: gestesFaits.some((p) => p.id === g.id && p.texte === g.texte) };
+}
+
+/**
+ * SKILL-214 : `gestesFaits` du rendu — (paires précédentes dont l'`id` désigne
+ * ENCORE un geste objet du plan de même `texte`, moins `pasFait`) ∪ (`fait`,
+ * chaque id pris avec le `texte` courant de son geste), ordre de première
+ * apparition. La paire, pas l'id seul : un geste neuf qui reprendrait l'id d'un
+ * geste retiré n'hérite pas de son état. Limite assumée : corriger le texte
+ * d'un geste fait le rend non fait — à redéclarer.
+ */
+function majGestesFaits(precedents, gestes, { fait = [], pasFait = [] } = {}) {
+  const out = [];
+  const vus = new Set();
+  const ajouter = (id, texte) => {
+    if (vus.has(id)) return;
+    vus.add(id);
+    out.push({ id, texte });
+  };
+  for (const p of precedents) {
+    if (gestes.get(p.id) === p.texte && !pasFait.includes(p.id)) ajouter(p.id, p.texte);
+  }
+  for (const id of fait) {
+    if (gestes.has(id)) ajouter(id, gestes.get(id));
+  }
+  return out;
+}
+
+/**
+ * SKILL-262 (D1) : `aMaturer` est absent ou un tableau dont chaque entrée est
+ * une chaîne ÉGALE à un id (`ID_NU`) — toute autre forme lève une `Error` qui
+ * nomme `aMaturer`. Un id a un seul domicile dans le plan : une voie,
+ * `horsVagues` (un id qu'une entrée y cite) ou `aMaturer` (une seule fois) ;
+ * sinon une `Error` qui nomme l'id.
+ */
+function validerAMaturer(plan) {
+  const liste = plan.aMaturer;
+  if (liste === undefined) return;
+  if (!estTableau(liste)) throw new Error('plan invalide : `aMaturer` doit être un tableau d\'ids');
+  liste.forEach((id, i) => {
+    if (typeof id !== 'string' || !ID_NU.test(id)) {
+      throw new Error(`plan invalide : \`aMaturer\`, entrée n° ${i + 1} — un id nu est attendu (« NAV-60 »), rien d'autre`);
+    }
+  });
+  const ailleurs = new Map();
+  for (const vague of plan.vagues) {
+    for (const voie of vague.voies) {
+      for (const t of voie.tickets || []) ailleurs.set(t, `la voie ${voie.id}`);
+    }
+  }
+  for (const entree of plan.horsVagues || []) {
+    for (const m of String(entree).matchAll(MOTIF_ID)) if (!ailleurs.has(m[0])) ailleurs.set(m[0], '`horsVagues`');
+  }
+  const vus = new Set();
+  for (const id of liste) {
+    if (ailleurs.has(id)) {
+      throw new Error(`plan invalide : ${id} est dans \`aMaturer\` et dans ${ailleurs.get(id)} — un id n'a qu'un domicile`);
+    }
+    if (vus.has(id)) throw new Error(`plan invalide : ${id} est deux fois dans \`aMaturer\``);
+    vus.add(id);
+  }
+}
+
+/**
+ * Les ids de ticket du plan : ceux des voies, ceux cités dans `horsVagues`, et
+ * (SKILL-262) ceux de `aMaturer` — une entrée de `aMaturer` est AU plan : elle
+ * sort de `enAttente`, `--escalade` l'accepte, ses transitions sont
+ * rapportées et un ticket né d'un commit qui la cite est rattaché.
+ */
 export function idsDuPlan(plan) {
   const ids = new Set();
   for (const vague of plan.vagues || []) {
@@ -266,11 +511,56 @@ export function idsDuPlan(plan) {
   for (const entree of plan.horsVagues || []) {
     for (const m of String(entree).matchAll(MOTIF_ID)) ids.add(m[0]);
   }
+  for (const id of plan.aMaturer || []) ids.add(id);
   return ids;
+}
+
+/**
+ * SKILL-215 — le prédicat de P7 (`rules/page-plan-suivi.md`), calculé comme la
+ * page le calcule (`page.html`, « session à vérifier ») : les ids cités par le
+ * libellé (`MOTIF_ID`), dédupliqués dans l'ordre d'apparition, privés des
+ * `tickets` de la voie. Non vide → la session est à vérifier. Un libellé sans
+ * id ne l'est jamais ; une voie sans `tickets` n'en exclut aucun.
+ */
+export function etrangersALaVoie(libelle, tickets) {
+  const voie = new Set(tickets || []);
+  const cites = [...new Set(String(libelle).match(MOTIF_ID) || [])];
+  return cites.filter((id) => !voie.has(id));
 }
 
 function toutesLesVoies(plan) {
   return plan.vagues.flatMap((vague) => vague.voies.map((voie) => ({ vague, voie })));
+}
+
+/**
+ * SKILL-231 : pour chaque vague, l'ensemble des vagues qu'elle attend, DIRECTEMENT
+ * ou par transitivité. Un id d'`apres` se résout d'abord comme vague, sinon comme
+ * voie (celle de sa vague) — la même lecture que `satisfait` de `deriverEtat`.
+ * Sert à refuser un `--recouvre` qui ferait attendre une voie par la voie qui
+ * l'attend déjà (interblocage).
+ */
+function vaguesAttendues(plan) {
+  const idsVagues = new Set(plan.vagues.map((vg) => vg.id));
+  const vagueDeVoie = new Map(toutesLesVoies(plan).map(({ vague, voie }) => [voie.id, vague.id]));
+  const directes = new Map(
+    plan.vagues.map((vg) => [
+      vg.id,
+      (vg.apres || []).map((id) => (idsVagues.has(id) ? id : vagueDeVoie.get(id))).filter((id) => id !== undefined),
+    ])
+  );
+  const atteintes = new Map();
+  for (const vg of plan.vagues) {
+    const vus = new Set();
+    const pile = [...directes.get(vg.id)];
+    while (pile.length > 0) {
+      const id = pile.pop();
+      if (vus.has(id)) continue;
+      vus.add(id);
+      pile.push(...(directes.get(id) || []));
+    }
+    atteintes.set(vg.id, vus);
+  }
+  return atteintes;
 }
 
 // ---------------------------------------------------------------------------
@@ -307,7 +597,61 @@ export function lireEtatPrecedent(html) {
     enAttente: Array.isArray(d.enAttente) ? d.enAttente : [],
     faites: Array.isArray(d.faites) ? d.faites : [],
     ecartes: Array.isArray(d.ecartes) ? d.ecartes.filter((id) => typeof id === 'string') : [],
+    // SKILL-213 : l'ensemble de référence de `devenusLancables` et les dates de
+    // transition déjà lues. Absents (page d'avant le ticket) → `null` / `{}`.
+    lancables: listeDIds(d.lancables),
+    lancablesBorne: listeDIds(d.lancablesBorne),
+    datesWip: tableDeDates(d.datesWip),
+    datesFin: tableDeDates(d.datesFin),
+    // SKILL-214 : les gestes déclarés faits, en paires `{ id, texte }`. Absent
+    // (page d'avant le ticket) → `[]`.
+    gestesFaits: pairesDeGestes(d.gestesFaits),
+    // SKILL-231 : les voies arrêtées sur escalade, celles dont la disjonction est
+    // à refaire, et les recouvrements `{ voie, concurrentes }`. Absents (page
+    // d'avant le ticket) ou mal typés → `[]`.
+    escaladees: listeDIds(d.escaladees) ?? [],
+    aRevoir: listeDIds(d.aRevoir) ?? [],
+    recouvrements: pairesDeRecouvrement(d.recouvrements),
   };
+}
+
+/**
+ * SKILL-231 : `[{ voie, concurrentes }]` tel que lu dans une page — une entrée
+ * dont `voie` n'est pas une chaîne est écartée, les concurrentes non chaînes
+ * aussi, une entrée sans concurrente reste vide (le rendu l'élague) ; absent ou
+ * mauvais type → `[]`.
+ */
+function pairesDeRecouvrement(v) {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((p) => p && typeof p === 'object' && typeof p.voie === 'string' && Array.isArray(p.concurrentes))
+    .map((p) => ({ voie: p.voie, concurrentes: p.concurrentes.filter((c) => typeof c === 'string') }));
+}
+
+/**
+ * SKILL-214 : `[{ id, texte }]` tel que lu dans une page — une entrée dont `id`
+ * ou `texte` n'est pas une chaîne est écartée ; absent ou mauvais type → `[]`.
+ */
+function pairesDeGestes(v) {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((p) => p && typeof p === 'object' && typeof p.id === 'string' && typeof p.texte === 'string')
+    .map((p) => ({ id: p.id, texte: p.texte }));
+}
+
+/** Un tableau de chaînes tel que lu dans une page, ou `null` (absent, mauvais type). */
+function listeDIds(v) {
+  return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : null;
+}
+
+/** `{ <id>: <iso|null> }` tel que lu dans une page ; absent ou mauvais type → `{}`. */
+function tableDeDates(v) {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out = {};
+  for (const [id, date] of Object.entries(v)) {
+    if (date === null || typeof date === 'string') out[id] = date;
+  }
+  return out;
 }
 
 function memeCommit(a, b) {
@@ -333,8 +677,9 @@ export function bornePour(etatPrecedent, head) {
 // ---------------------------------------------------------------------------
 
 /**
- * Une seule lecture du backlog : `id → { statut, titre }` (SKILL-163 étend la
- * lecture au `title`, sans second parse), ou `null` sans backlog lisible.
+ * Une seule lecture du backlog : `id → { statut, titre, fichier }` (SKILL-163
+ * étend la lecture au `title`, SKILL-213 au `file`, sans second parse), ou `null`
+ * sans backlog lisible.
  */
 function ticketsDe(backlog) {
   if (!backlog) return null;
@@ -343,7 +688,14 @@ function ticketsDe(backlog) {
   const m = new Map();
   for (const t of tickets) {
     if (t && typeof t.id === 'string') {
-      m.set(t.id, { statut: t.status ?? null, titre: typeof t.title === 'string' ? t.title : null });
+      // SKILL-213 : `fichier` = le `file` du ticket, relatif à la racine de main
+      // (jamais composé depuis l'id : des dépôts rangent leurs specs ailleurs que
+      // `specs/<id>.md`), lu au même passage que `status` et `title`.
+      m.set(t.id, {
+        statut: t.status ?? null,
+        titre: typeof t.title === 'string' ? t.title : null,
+        fichier: typeof t.file === 'string' ? t.file : null,
+      });
     }
   }
   return m;
@@ -372,17 +724,108 @@ function commandeDe(voieRendue, sansEtats) {
 }
 
 /**
+ * SKILL-231 — au plus 3 voies ACTIVES à la fois, par plan : chaque `/send`
+ * délégué tient le verrou de `main` 10 à 25 min, et au-delà la file grossit plus
+ * vite qu'elle ne se vide (specs/skill-231.md, § Problème).
+ */
+export const VOIES_ACTIVES_MAX = 3;
+
+/**
+ * SKILL-231 — les raisons d'une commande inactive, dans leur ORDRE DE PRIORITÉ :
+ * la première qui s'applique gagne. Une table, pas une chaîne de `if` : l'ordre
+ * écrit dans `commands/suivi.md` (§ Étape 4, « Ordre des raisons ») est celui de
+ * `ORDRE_RAISONS`, gardé par `suivi-shape-coherence.test.js` (S49) — réordonner
+ * cette table réordonne ce que le test compare.
+ * `ctx` : `{ v, arretees, attenteDe, aRevoir, attendues, bridees, occupantes }`.
+ */
+const RAISONS = [
+  {
+    cle: 'escalade',
+    texte: ({ v, arretees }) => (arretees.has(v.id) ? `escalade ouverte sur ${arretees.get(v.id).join(', ')} — à arbitrer` : null),
+  },
+  {
+    cle: 'wip',
+    texte: ({ v }) => {
+      const enCours = v.tickets.filter((t) => t.statut === 'wip').map((t) => t.id);
+      return enCours.length > 0 ? `${enCours.join(', ')} en cours — la suite attend` : null;
+    },
+  },
+  {
+    cle: 'conversation',
+    texte: ({ v }) => (v.conversations.length > 0 ? `conversation « ${v.conversations.join(' », « ')} » en cours` : null),
+  },
+  {
+    cle: 'vague bloquée',
+    texte: ({ v, attenteDe }) => (attenteDe.get(v.vague).length > 0 ? `attend ${attenteDe.get(v.vague).join(', ')}` : null),
+  },
+  {
+    cle: 'disjonction à refaire',
+    texte: ({ v, aRevoir }) => (aRevoir.has(v.id) ? 're-maturée après escalade — disjonction à refaire' : null),
+  },
+  {
+    cle: 'recouvrement',
+    texte: ({ v, attendues }) => {
+      const a = attendues.get(v.id) || [];
+      return a.length > 0 ? `attend ${a.join(', ')} (recouvrement après re-maturation)` : null;
+    },
+  },
+  {
+    cle: "en attente d'une voie libre",
+    texte: ({ v, bridees, occupantes }) =>
+      bridees.has(v.id)
+        ? `en attente d'une voie libre (${occupantes.length > 0 ? occupantes.join(', ') : 'aucune'} en cours, au plus ${VOIES_ACTIVES_MAX})`
+        : null,
+  },
+];
+
+/** L'ordre de priorité des raisons, tel que `deriverEtat` l'applique (A85, S49). */
+export const ORDRE_RAISONS = RAISONS.map((r) => r.cle);
+
+/**
+ * SKILL-262 (D5, D6) : les entrées de `aMaturer` (enrichies) qui retiennent le
+ * plan — ni livrées, ni `wont`, ni `parked`. Sans états (`statut` à `null`),
+ * toute entrée retient. Le compteur de la page applique la même règle.
+ */
+function aMaturerRetenus(aMaturer) {
+  return aMaturer.filter((e) => !STATUTS_FINIS.has(e.statut) && e.statut !== 'wont' && e.statut !== 'parked');
+}
+
+/** Les ids de `liste` qui sont des voies du plan, dédupliqués, dans l'ordre reçu. */
+function voiesDuPlan(liste, dansPlan) {
+  return [...new Set(liste)].filter((id) => dansPlan.has(id));
+}
+
+/**
  * Règles de D2. `backlog` : tableau de tickets (`{ id, status }`), objet
  * `{ tickets }`, ou `null` (pas de `backlog.json` → rendu sans états).
  * `conversations` : `[{ voie, libelle }]`. `faites` : ids de voies déclarées faites.
+ *
+ * SKILL-231 — l'état de l'escalade et de la disjonction entre par :
+ * `escalationsLues` (l'agent atteste avoir lu `escalations` pour ce rendu),
+ * `escalades` (les tickets du plan qui y figurent), `escaladeesPrec` /
+ * `aRevoirPrec` / `recouvrementsPrec` (l'état reporté par la page précédente),
+ * `disjoint` (voies à lever) et `recouvre` (`[{ voie, concurrente }]`). Elle
+ * sort par `escaladees`, `aRevoir` et `recouvrements`.
  */
-export function deriverEtat({ plan, backlog, conversations = [], faites = [] }) {
+export function deriverEtat({
+  plan,
+  backlog,
+  conversations = [],
+  faites = [],
+  escalationsLues = false,
+  escalades = [],
+  escaladeesPrec = [],
+  aRevoirPrec = [],
+  recouvrementsPrec = [],
+  disjoint = [],
+  recouvre = [],
+}) {
   const index = ticketsDe(backlog);
   const sansEtats = index === null;
   const declarees = new Set(faites);
   const derives = [];
   const vus = new Set();
-  const lire = (id) => (sansEtats || !index.has(id) ? { statut: null, titre: null } : index.get(id));
+  const lire = (id) => (sansEtats || !index.has(id) ? { statut: null, titre: null, fichier: null } : index.get(id));
 
   const voies = toutesLesVoies(plan).map(({ vague, voie }) => {
     const tickets = (voie.tickets || []).map((id) => {
@@ -390,8 +833,8 @@ export function deriverEtat({ plan, backlog, conversations = [], faites = [] }) 
         derives.push(`${id} absent du backlog de main`);
         vus.add(id);
       }
-      const { statut, titre } = lire(id);
-      return { id, statut, titre };
+      const { statut, titre, fichier } = lire(id);
+      return { id, statut, titre, fichier };
     });
     const convs = conversations.filter((c) => c.voie === voie.id).map((c) => c.libelle);
     const aDesEtapes = estTableau(voie.etapes) && voie.etapes.length > 0;
@@ -457,18 +900,115 @@ export function deriverEtat({ plan, backlog, conversations = [], faites = [] }) 
   const debloquee = new Map(vagues.map((vg) => [vg.id, vg.debloquee]));
   const attenteDe = new Map(vagues.map((vg) => [vg.id, vg.attend]));
 
+  // SKILL-231 — escalade et disjonction (Portée 2 et 3). Une voie NON `✔` dont un
+  // ticket est passé en `--escalade` est ARRÊTÉE sur escalade ; ces voies ne
+  // comptent pas parmi les actives. `escaladees` n'est recalculée que si l'agent
+  // atteste avoir lu `escalations` pour ce rendu : sans cela elle est reportée
+  // telle quelle, et aucune voie n'entre en `aRevoir` — un succès ne se déduit
+  // pas d'une absence (le principe de `--pull-ok`).
+  const dansPlan = new Set(voies.map((v) => v.id));
+  const escaladeesAvant = voiesDuPlan(escaladeesPrec, dansPlan);
+  const idsEscalade = new Set(escalationsLues ? escalades : []);
+  const arretees = new Map();
+  for (const v of voies) {
+    if (v.marqueur === FAIT) continue;
+    const ids = v.tickets.map((t) => t.id).filter((id) => idsEscalade.has(id));
+    if (ids.length > 0) arretees.set(v.id, ids);
+    // Sans `--escalations-lues`, `escaladees` est reportée telle quelle ET ses voies
+    // restent arrêtées (elle EST « les voies arrêtées sur escalade ») : le rendu ne
+    // sait pas quel ticket porte l'escalade, la raison nomme donc les tickets non
+    // finis de la voie.
+    else if (!escalationsLues && escaladeesAvant.includes(v.id)) {
+      const ouverts = v.tickets.filter((t) => !STATUTS_FINIS.has(t.statut)).map((t) => t.id);
+      arretees.set(v.id, ouverts.length > 0 ? ouverts : v.tickets.map((t) => t.id));
+    }
+  }
+  const escaladees = escalationsLues ? [...arretees.keys()] : escaladeesAvant;
+  const aRevoir = new Set(voiesDuPlan(aRevoirPrec, dansPlan));
+  if (escalationsLues) {
+    for (const id of escaladeesAvant) {
+      if (!arretees.has(id) && parVoie.get(id).marqueur !== FAIT) aRevoir.add(id);
+    }
+  }
+  const recouvrements = new Map();
+  for (const { voie, concurrentes } of recouvrementsPrec) {
+    if (!dansPlan.has(voie) || parVoie.get(voie).marqueur === FAIT) continue;
+    const gardees = voiesDuPlan(concurrentes, dansPlan).filter((id) => id !== voie);
+    if (gardees.length > 0) recouvrements.set(voie, gardees);
+  }
+  // Les deux drapeaux qui lèvent l'état `aRevoir`, et seulement eux.
+  for (const id of [...disjoint, ...recouvre.map((r) => r.voie)]) {
+    if (!aRevoir.has(id)) {
+      throw new Refus(`${id} : pas de disjonction à refaire — la voie n'est pas en \`aRevoir\` (--disjoint / --recouvre ne lèvent que cet état)`);
+    }
+  }
+  for (const id of disjoint) {
+    aRevoir.delete(id);
+    recouvrements.delete(id);
+  }
+  const posees = new Map();
+  for (const { voie, concurrente } of recouvre) posees.set(voie, [...new Set([...(posees.get(voie) || []), concurrente])]);
+  for (const [voie, concurrentes] of posees) {
+    aRevoir.delete(voie);
+    recouvrements.set(voie, concurrentes);
+  }
+  for (const id of [...aRevoir]) if (parVoie.get(id).marqueur === FAIT) aRevoir.delete(id);
+  // Les concurrentes qu'une voie attend encore : celles qui ne sont pas `✔`.
+  const attendues = new Map();
+  for (const [voie, concurrentes] of recouvrements) {
+    attendues.set(voie, concurrentes.filter((id) => parVoie.get(id).marqueur !== FAIT));
+  }
+  // Interblocage : une voie qu'on vient de poser en attente de `c` ne doit pas être
+  // atteinte depuis `c` — par un recouvrement (direct ou en chaîne, posé à ce rendu
+  // ou à un précédent) ni par l'ordre des vagues (la voie attend alors la voie qui
+  // l'attend). Un cycle de plus de deux voies ne serait levé par aucun drapeau.
+  const vaguesDe = vaguesAttendues(plan);
+  const atteignables = (depart) => {
+    const vusV = new Set();
+    const pile = [depart];
+    while (pile.length > 0) {
+      const id = pile.pop();
+      if (vusV.has(id)) continue;
+      vusV.add(id);
+      pile.push(...(attendues.get(id) || []));
+      for (const vg of vaguesDe.get(parVoie.get(id).vague)) {
+        for (const w of voiesDeVague.get(vg)) if (w.marqueur !== FAIT) pile.push(w.id);
+      }
+    }
+    return vusV;
+  };
+  for (const [voie, concurrentes] of posees) {
+    for (const c of concurrentes) {
+      if (parVoie.get(c).marqueur !== FAIT && atteignables(c).has(voie)) {
+        throw new Refus(`--recouvre ${voie}=${c} : interblocage — ${c} attend, directement ou non, ${voie}`);
+      }
+    }
+  }
+
   // D2 de SKILL-163 : la commande de chaque voie, active seulement si la voie
-  // est libre — marqueur `○` dans une vague débloquée, le prédicat même qui
-  // compte `voiesLibres`.
+  // est libre — marqueur `○` dans une vague débloquée. SKILL-231 : et si elle
+  // n'est ni arrêtée sur escalade, ni à revoir, ni en attente d'une concurrente.
   for (const v of voies) {
     v.commande = commandeDe(v, sansEtats);
-    v.commandeActive = v.commande !== null && v.marqueur === A_FAIRE && debloquee.get(v.vague) === true;
+    const libre = v.commande !== null && v.marqueur === A_FAIRE && debloquee.get(v.vague) === true;
+    v.commandeActive = libre && !arretees.has(v.id) && !aRevoir.has(v.id) && (attendues.get(v.id) || []).length === 0;
+    v.bridee = false;
     v.raison = null;
+  }
+  // SKILL-231 — la limite. Actives : non humaines, `▶`, pas arrêtées sur escalade.
+  // Des voies lançables, seules les `places` premières (ordre du plan) le restent.
+  const occupantes = voies.filter((v) => !v.humain && v.marqueur === EN_COURS && !arretees.has(v.id)).map((v) => v.id);
+  const places = Math.max(0, VOIES_ACTIVES_MAX - occupantes.length);
+  const bridees = new Set();
+  for (const v of voies.filter((x) => x.commandeActive).slice(places)) {
+    v.commandeActive = false;
+    v.bridee = true;
+    bridees.add(v.id);
+  }
+  const contexte = { arretees, attenteDe, aRevoir, attendues, bridees, occupantes };
+  for (const v of voies) {
     if (v.commande !== null && !v.commandeActive) {
-      const enCours = v.tickets.filter((t) => t.statut === 'wip').map((t) => t.id);
-      if (enCours.length > 0) v.raison = `${enCours.join(', ')} en cours — la suite attend`;
-      else if (v.conversations.length > 0) v.raison = `conversation « ${v.conversations.join(' », « ')} » en cours`;
-      else if (attenteDe.get(v.vague).length > 0) v.raison = `attend ${attenteDe.get(v.vague).join(', ')}`;
+      v.raison = RAISONS.map((r) => r.texte({ v, ...contexte })).find((t) => t !== null) ?? null;
     }
   }
 
@@ -478,8 +1018,13 @@ export function deriverEtat({ plan, backlog, conversations = [], faites = [] }) 
   const horsVagues = (plan.horsVagues || []).map((entree) => {
     const texte = String(entree);
     const cite = texte.match(new RegExp(MOTIF_ID.source));
-    const { statut, titre } = cite ? lire(cite[0]) : { statut: null, titre: null };
-    return { id: texte, statut, titre };
+    const { statut, titre, fichier } = cite ? lire(cite[0]) : { statut: null, titre: null, fichier: null };
+    return { id: texte, statut, titre, fichier };
+  });
+  // SKILL-262 : `aMaturer` enrichi, par la même lecture — l'entrée EST l'id.
+  const aMaturer = (plan.aMaturer || []).map((id) => {
+    const { statut, titre, fichier } = lire(id);
+    return { id, statut, titre, fichier };
   });
 
   const maintenant = [];
@@ -490,7 +1035,14 @@ export function deriverEtat({ plan, backlog, conversations = [], faites = [] }) 
     else if (debloquee.get(v.vague)) maintenant.push(v.id);
     else puis.push(v.id);
   }
-  const voiesLibres = maintenant.filter((id) => parVoie.get(id).marqueur === A_FAIRE).length;
+  // SKILL-231 : les voies LANÇABLES après la limite, plus les voies humaines
+  // libres — sinon la ligne d'état annoncerait des voies que « À lancer » ne
+  // montre pas. Sans `backlog.json` aucune commande n'existe, la limite ne
+  // s'applique pas : la règle d'avant (voies `○` des vagues débloquées) demeure.
+  const voiesLibres = sansEtats
+    ? maintenant.filter((id) => parVoie.get(id).marqueur === A_FAIRE).length
+    : voies.filter((v) => v.commandeActive).length +
+      maintenant.filter((id) => parVoie.get(id).humain && parVoie.get(id).marqueur === A_FAIRE).length;
 
   let progression = null;
   if (!sansEtats) {
@@ -513,7 +1065,16 @@ export function deriverEtat({ plan, backlog, conversations = [], faites = [] }) 
     derives,
     sansEtats,
     horsVagues,
-    termine: voies.length > 0 && voies.every((v) => v.marqueur === FAIT),
+    aMaturer,
+    // SKILL-262 (D6) : un plan dont `aMaturer` retient encore une entrée n'est
+    // pas terminé — sans états, toute entrée de `aMaturer` retient.
+    termine: voies.length > 0 && voies.every((v) => v.marqueur === FAIT) && aMaturerRetenus(aMaturer).length === 0,
+    // SKILL-231 : l'état de l'escalade et de la disjonction, dans l'ordre du plan.
+    escaladees,
+    aRevoir: voies.map((v) => v.id).filter((id) => aRevoir.has(id)),
+    recouvrements: voies
+      .filter((v) => recouvrements.has(v.id))
+      .map((v) => ({ voie: v.id, concurrentes: recouvrements.get(v.id) })),
   };
 }
 
@@ -542,8 +1103,23 @@ function ecartCompte(avant, apres) {
   return { ajoutes, retires };
 }
 
+/**
+ * SKILL-214 : la clé d'une alerte intègre sa `nature` RÉSOLUE (écrire une
+ * `nature` égale à la déduite n'est pas un mouvement) et sa `gravite` (absente
+ * → `null`) : changer l'une ou l'autre compte `+1 −1`, comme changer `voies`.
+ */
 function cleAlerte(a) {
-  return typeof a === 'string' ? JSON.stringify([a, []]) : JSON.stringify([a && a.texte, (a && a.voies) || []]);
+  if (typeof a === 'string') return JSON.stringify([a, [], 'regle', null]);
+  return JSON.stringify([a && a.texte, (a && a.voies) || [], natureAlerte(a), (a && a.gravite) ?? null]);
+}
+
+/**
+ * SKILL-214 : la clé d'un geste humain est son `texte`, quelle que soit sa
+ * forme — donner un `id` à un geste en chaîne (`--replan`) n'est pas un
+ * mouvement ; déclarer un geste fait non plus (c'est un état, pas le plan).
+ */
+function cleGeste(g) {
+  return g && typeof g === 'object' ? String(g.texte) : String(g);
 }
 
 function voiesAvecVague(plan) {
@@ -564,7 +1140,8 @@ function voiesAvecVague(plan) {
  *   2. voies, dans l'ordre de `planApres` : créée (et ses tickets placés) ;
  *      déplacée ; titre ; `humain` ; `etapes` ; tickets ajoutés, retirés,
  *      réordonnés ; `fichiers` — puis voies retirées (ordre de `planAvant`) ;
- *   3. `horsVagues` ajoutés / retirés ; gestes humains et alertes, comptés.
+ *   3. `horsVagues` ajoutés / retirés ; `aMaturer` ajoutés / retirés
+ *      (SKILL-262) ; gestes humains, alertes et maquettes (SKILL-207), comptés.
  * `planAvant` nul (création) → une ligne `plan créé : n vagues, m voies`.
  */
 export function mouvements(planAvant, planApres) {
@@ -626,18 +1203,37 @@ export function mouvements(planAvant, planApres) {
   }
   for (const [id] of voiesAvant) if (!voiesApres.has(id)) out.push(`${id} : retirée`);
 
-  // 3. Hors vagues, gestes humains, alertes.
+  // 3. Hors vagues, à maturer, gestes humains, alertes.
   const hv0 = (planAvant.horsVagues || []).map(String);
   const hv1 = ((planApres && planApres.horsVagues) || []).map(String);
   const hvPlus = hv1.filter((x) => !hv0.includes(x));
   const hvMoins = hv0.filter((x) => !hv1.includes(x));
   if (hvPlus.length > 0) out.push(`hors vagues : + ${hvPlus.join(', ')}`);
   if (hvMoins.length > 0) out.push(`hors vagues : − ${hvMoins.join(', ')}`);
-  const g = ecartCompte((planAvant.gestesHumains || []).map(String), ((planApres && planApres.gestesHumains) || []).map(String));
+  // SKILL-262 : `aMaturer`, juste après `horsVagues`, avant les gestes humains.
+  const am0 = (planAvant.aMaturer || []).map(String);
+  const am1 = ((planApres && planApres.aMaturer) || []).map(String);
+  const amPlus = am1.filter((x) => !am0.includes(x));
+  const amMoins = am0.filter((x) => !am1.includes(x));
+  if (amPlus.length > 0) out.push(`à maturer : + ${amPlus.join(', ')}`);
+  if (amMoins.length > 0) out.push(`à maturer : − ${amMoins.join(', ')}`);
+  const g = ecartCompte((planAvant.gestesHumains || []).map(cleGeste), ((planApres && planApres.gestesHumains) || []).map(cleGeste));
   if (g.ajoutes > 0 || g.retires > 0) out.push(`gestes humains : +${g.ajoutes} −${g.retires}`);
   const a = ecartCompte((planAvant.alertes || []).map(cleAlerte), ((planApres && planApres.alertes) || []).map(cleAlerte));
   if (a.ajoutes > 0 || a.retires > 0) out.push(`alertes : +${a.ajoutes} −${a.retires}`);
+  // SKILL-207 : clé = `titre` + `chemin` des entrées BRUTES — un chemin
+  // remplacé sous le même titre compte +1 −1 ; un réordonnancement seul, rien.
+  const m = ecartCompte(maquettesBrutes(planAvant).map(cleMaquette), maquettesBrutes(planApres).map(cleMaquette));
+  if (m.ajoutes > 0 || m.retires > 0) out.push(`maquettes : +${m.ajoutes} −${m.retires}`);
   return out;
+}
+
+function maquettesBrutes(plan) {
+  return plan && estTableau(plan.maquettes) ? plan.maquettes : [];
+}
+
+function cleMaquette(e) {
+  return JSON.stringify([e && e.titre, e && e.chemin]);
 }
 
 /** Changements de statut entre deux backlogs, restreints aux tickets du plan. */
@@ -742,8 +1338,8 @@ export function ticketsNes(sortieGitLog, lireFrontmatter, idsPlan) {
 
 /**
  * La liste `enAttente` reportée d'un rendu au suivant : un ticket rattaché ou
- * signalé y entre, y reste, et n'en sort que quand il est au plan (voie ou
- * `horsVagues`) ou écarté.
+ * signalé y entre, y reste, et n'en sort que quand il est au plan (voie,
+ * `horsVagues` ou `aMaturer`) ou écarté.
  */
 export function majEnAttente(precedente, { rattaches = [], signales = [], ecartes = [], idsPlan = new Set() } = {}) {
   const out = (precedente || []).map((e) => ({ ...e }));
@@ -846,6 +1442,189 @@ export function ligneDepuis({ borne, shaMort, transitions: trans = [], ouverts =
   return `depuis le dernier point (${borne.slice(0, 8)}) : ${parts.length > 0 ? parts.join(' · ') : 'rien de neuf'}`;
 }
 
+/**
+ * La cause d'un `pull` en échec (SKILL-213), lue dans le stderr que l'agent a posé
+ * dans un fichier : la PREMIÈRE ligne qui commence par `fatal:` ou `error:`, sinon
+ * la dernière ligne non vide — la première ligne d'un `pull` en échec est souvent
+ * `From <remote>`, qui ne dit rien de la cause. `null` pour un texte vide. Le
+ * texte de git tel quel, jamais un diagnostic rédigé.
+ */
+export function causeDuPull(texte) {
+  if (typeof texte !== 'string') return null;
+  const lignes = texte.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+  if (lignes.length === 0) return null;
+  return lignes.find((l) => l.startsWith('fatal:') || l.startsWith('error:')) ?? lignes[lignes.length - 1];
+}
+
+// ---------------------------------------------------------------------------
+// Dates de transition (SKILL-213)
+// ---------------------------------------------------------------------------
+
+const STATUT_WIP = new Set(['wip']);
+
+/**
+ * `{ id, statut }` du frontmatter d'une spec (jamais une ligne du corps ; `null`
+ * pour un champ absent ou un bloc non fermé).
+ */
+function champsDuFrontmatter(texte) {
+  const fm = lireFrontmatter(texte);
+  const champs = fm !== null && fm.ferme ? fm.champs : {};
+  return {
+    id: typeof champs.id === 'string' ? champs.id : null,
+    statut: typeof champs.status === 'string' ? champs.status : null,
+  };
+}
+
+/**
+ * La date de passage d'un ticket à un statut `cherches` (`Set`), lue dans
+ * l'historique git de `main` pour la spec `fichier`. Les hooks du cycle écrivent
+ * le statut dans le frontmatter, un commit par transition.
+ *
+ * Candidats : `git log --follow --diff-filter=M -G'^status: '` — `--follow`
+ * traverse les déplacements de la spec, `--diff-filter=M` écarte le commit qui la
+ * CRÉE (migration en masse) ou la déplace. Un candidat n'est RETENU que si le
+ * statut du frontmatter, lu par `git show <sha>:<chemin à ce commit>`, est dans
+ * `cherches` et n'y était pas déjà au premier parent (comparaison à l'ENSEMBLE,
+ * pas au statut exact : `merged` → `shipped` n'est pas un passage) : une ligne `status:` du
+ * corps d'une spec ne fait pas un passage. `wip` : le retenu le plus récent ;
+ * `merged`/`shipped` : le plus ancien (le PREMIER passage à une fin).
+ *
+ * ⚠️ Constaté au codage : `--follow` détecte aussi les COPIES (git lui impose
+ * `find_copies_harder`) — le log d'une spec fraîchement créée, de contenu proche
+ * de celui d'une spec voisine, remonte dans l'historique de cette voisine. Un
+ * candidat dont le frontmatter porte l'`id` d'un AUTRE ticket que `id` est donc
+ * écarté : sa date serait celle d'un autre ticket.
+ *
+ * `{ ok, date }` : `ok: false` si un appel git échoue (la date est alors `null`
+ * et l'appelant ne la reporte pas : elle sera relue) ; `ok: true` avec `date:
+ * null` quand aucun candidat n'est retenu (transition antérieure à une
+ * migration) — une absence constatée, qui se reporte.
+ */
+function lireDateTransition(run, main, id, fichier, cherches) {
+  const echec = { ok: false, date: null };
+  const log = gitLecture(run, main, [
+    'log',
+    '--follow',
+    '--diff-filter=M',
+    '--format=%x1e%H%x1f%cI',
+    '--name-only',
+    '-G^status: ',
+    '--',
+    fichier,
+  ]);
+  if (!log.ok) return echec;
+  const retenus = [];
+  for (const bloc of log.stdout.split('\x1e')) {
+    if (bloc.trim() === '') continue;
+    const lignes = bloc.split(/\r?\n/);
+    const [sha, date] = lignes[0].split('\x1f');
+    const chemin = lignes.slice(1).map((l) => l.trim()).find((l) => l !== '');
+    if (!sha || !date || !chemin) return echec;
+    const apres = gitLecture(run, main, ['show', `${sha}:${chemin}`]);
+    if (!apres.ok) return echec;
+    const { id: idLu, statut } = champsDuFrontmatter(apres.stdout);
+    if (idLu !== null && idLu !== id) continue;
+    if (!cherches.has(statut)) continue;
+    const avant = gitLecture(run, main, ['show', `${sha}^:${chemin}`]);
+    if (!avant.ok) return echec;
+    // Le parent est comparé à l'ENSEMBLE cherché, pas au statut exact du commit :
+    // `merged` → `shipped` n'est pas un passage à une fin (le premier passage à
+    // `merged` est antérieur à l'historique lisible → `null`, jamais une date fausse).
+    if (cherches.has(champsDuFrontmatter(avant.stdout).statut)) continue;
+    retenus.push(date);
+  }
+  if (retenus.length === 0) return { ok: true, date: null };
+  return { ok: true, date: cherches === STATUT_WIP ? retenus[0] : retenus[retenus.length - 1] };
+}
+
+const instant = (iso) => Date.parse(iso);
+
+/** La plus ancienne (`sens` = -1) ou la plus récente (`sens` = 1) de dates ISO ; `null` sans date. */
+function extremeDe(dates, sens) {
+  let meilleure = null;
+  for (const d of dates) {
+    if (meilleure === null || (instant(d) - instant(meilleure)) * sens > 0) meilleure = d;
+  }
+  return meilleure;
+}
+
+/**
+ * Les dates de transition de la page (SKILL-213), posées sur `etat` : `enCoursDepuis`
+ * sur chaque voie, `finieLe` sur chaque vague. `precedent` : `datesWip` / `datesFin`
+ * de la page précédente — une entrée reportée n'est PAS relue (coût borné : un
+ * `git log` par ticket sur la vie du plan, ~0,2 s sur un gros dépôt). `lire(id,
+ * fichier, cherches)` : `lireDateTransition`. Rend ce qu'il faut reporter : `datesWip`
+ * (gardé tant que le ticket est `wip`) et `datesFin` (tant qu'il est `merged` ou
+ * `shipped`) ; une entrée n'est écrite qu'après une lecture réussie.
+ *
+ * `datesFin` n'est lue que pour les tickets d'une vague `faite` sans voie à
+ * `etapes` : seuls ceux-là servent un `finieLe`.
+ */
+function appliquerDates(etat, precedent, lire) {
+  const parId = new Map();
+  for (const v of etat.voies) for (const t of v.tickets) if (!parId.has(t.id)) parId.set(t.id, t);
+  const aDesEtapes = (v) => estTableau(v.etapes) && v.etapes.length > 0;
+  const reportee = (table, id) => Object.prototype.hasOwnProperty.call(table, id);
+
+  const datesWip = {};
+  const wip = new Map();
+  for (const [id, t] of parId) {
+    if (t.statut !== 'wip') continue;
+    if (reportee(precedent.datesWip, id)) {
+      datesWip[id] = precedent.datesWip[id];
+      wip.set(id, precedent.datesWip[id]);
+    } else if (t.fichier === null) {
+      wip.set(id, null);
+    } else {
+      const r = lire(id, t.fichier, STATUT_WIP);
+      wip.set(id, r.date);
+      if (r.ok) datesWip[id] = r.date;
+    }
+  }
+  for (const v of etat.voies) {
+    const dates = v.marqueur === EN_COURS ? v.tickets.filter((t) => t.statut === 'wip').map((t) => wip.get(t.id)) : [];
+    // Un ticket `wip` sans date retenue rend la voie `null` : jamais la date d'un
+    // autre ticket (plus récente) affichée comme début du travail — même choix que `finieLe`.
+    v.enCoursDepuis = dates.length > 0 && dates.every((d) => typeof d === 'string') ? extremeDe(dates, -1) : null;
+  }
+
+  const servis = new Set();
+  const idsDeVague = new Map();
+  for (const vg of etat.vagues) {
+    const voies = etat.voies.filter((v) => v.vague === vg.id);
+    const ids = [...new Set(voies.flatMap((v) => v.tickets.map((t) => t.id)))];
+    idsDeVague.set(vg.id, ids);
+    if (vg.etat === 'faite' && !voies.some(aDesEtapes)) for (const id of ids) servis.add(id);
+  }
+  const datesFin = {};
+  const fin = new Map();
+  for (const [id, t] of parId) {
+    if (!STATUTS_FINIS.has(t.statut)) continue;
+    if (reportee(precedent.datesFin, id)) {
+      datesFin[id] = precedent.datesFin[id];
+      fin.set(id, precedent.datesFin[id]);
+    } else if (!servis.has(id)) {
+      continue;
+    } else if (t.fichier === null) {
+      fin.set(id, null);
+    } else {
+      const r = lire(id, t.fichier, STATUTS_FINIS);
+      fin.set(id, r.date);
+      if (r.ok) datesFin[id] = r.date;
+    }
+  }
+  for (const vg of etat.vagues) {
+    vg.finieLe = null;
+    if (vg.etat !== 'faite') continue;
+    const voies = etat.voies.filter((v) => v.vague === vg.id);
+    if (voies.some(aDesEtapes)) continue;
+    const dates = idsDeVague.get(vg.id).map((id) => fin.get(id) ?? null);
+    if (dates.length === 0 || dates.some((d) => typeof d !== 'string')) continue;
+    vg.finieLe = extremeDe(dates, 1);
+  }
+  return { datesWip, datesFin };
+}
+
 // ---------------------------------------------------------------------------
 // Possibilités (SKILL-169)
 // ---------------------------------------------------------------------------
@@ -872,7 +1651,7 @@ function nomNormalise(s) {
 
 /**
  * Les sections `## <Nom>` d'un fichier de configuration. Grammaire du parseur
- * de `## Deploy` (`commands/send.md`, Étape 4.6) pour la FORME : valeur sur la
+ * de `## Deploy` (`commands/deploy.md`, Étape 0.1) pour la FORME : valeur sur la
  * ligne de titre après un `:` facultatif, sinon première ligne non vide en
  * dessous, avant le prochain `## `. Le nom se compare sans casse ni accent ; la
  * valeur est rognée et gardée TELLE QUELLE — jamais abaissée, contrairement au
@@ -923,11 +1702,12 @@ export function configPossibilites(texte) {
   const invalide = (erreur) => ({ dossier: null, filtre: null, erreur });
   const brut = poss.valeur;
   const dossier = brut.replace(/[\\/]+$/, '');
-  if (dossier === '' || path.posix.isAbsolute(brut) || path.win32.isAbsolute(brut) || /^[A-Za-z]:/.test(brut)) {
+  // Garde partagée avec les maquettes (SKILL-207) ; les messages restent ceux-ci.
+  const hors = dossier === '' ? 'absolu' : cheminHorsDepot(brut);
+  if (hors === 'absolu') {
     return invalide(`## Possibilités : « ${brut} » est un chemin absolu — un chemin relatif au dépôt est attendu`);
   }
-  const normalise = path.posix.normalize(dossier.replace(/\\/g, '/'));
-  if (normalise === '..' || normalise.startsWith('../')) {
+  if (hors === 'sort du dépôt') {
     return invalide(`## Possibilités : « ${brut} » sort du dépôt — un chemin relatif au dépôt est attendu`);
   }
   let filtre = null;
@@ -1238,12 +2018,14 @@ export function rapport({
   enAttente = [],
   aJuger = [],
   derives = [],
+  sessionsAVerifier = [],
   ligne,
   lien,
   depuis = null,
   faitesGardees = [],
   mouvements: mvts = null,
   annulation = null,
+  aRevoir = [],
 }) {
   return {
     mouvements: mvts,
@@ -1262,6 +2044,10 @@ export function rapport({
     enAttente: enAttente.map((e) => ({ id: e.id, commit: e.commit ?? null, rattachement: e.rattachement })),
     aJuger: aJuger.map((t) => ({ id: t.id, commit: t.commit, sujet: t.sujet })),
     derives,
+    // SKILL-215 : les sessions dont le libellé cite un ticket étranger à leur voie.
+    sessionsAVerifier: sessionsAVerifier.map((s) => ({ voie: s.voie, libelle: s.libelle, etrangers: s.etrangers })),
+    // SKILL-231 : les voies dont la disjonction est à refaire (ligne « disjonction à refaire »).
+    aRevoir,
     faitesGardees,
   };
 }
@@ -1279,7 +2065,26 @@ const DRAPEAUX_PAGE = {
   '--ecarter': { cle: 'ecarter', valeur: true, repete: true },
   '--fait': { cle: 'fait', valeur: true, repete: true },
   '--pas-fait': { cle: 'pasFait', valeur: true, repete: true },
+  // SKILL-214 : un geste humain objet déclaré fait, ou plus fait — par son
+  // `id`, reporté par la page (`gestesFaits`), jamais écrit dans le plan.
+  // Distincts de `--fait`, qui ne vise que des voies.
+  '--geste-fait': { cle: 'gesteFait', valeur: true, repete: true },
+  '--geste-pas-fait': { cle: 'gestePasFait', valeur: true, repete: true },
+  // SKILL-213 : l'état du `pull` de l'Étape 0 a trois valeurs — réussi, échoué,
+  // inconnu (aucun des deux drapeaux) —, car un succès ne se déduit pas d'une
+  // absence (P5). La cause vient d'un FICHIER (le stderr de git porte apostrophes
+  // et guillemets), jamais d'un argument shell : même choix que `--ligne-depuis`.
+  '--pull-ok': { cle: 'pullOk', valeur: false },
   '--pull-echoue': { cle: 'pullEchoue', valeur: false },
+  '--pull-cause-fichier': { cle: 'pullCauseFichier', valeur: true },
+  // SKILL-231 : l'agent atteste avoir lancé `escalations` pour CE rendu, puis
+  // nomme les tickets du plan qui y figurent ; `--disjoint` / `--recouvre` lèvent
+  // l'état « disjonction à refaire » d'une voie. Hérités par `promouvoir`,
+  // `annuler` et `fermer`.
+  '--escalations-lues': { cle: 'escalationsLues', valeur: false },
+  '--escalade': { cle: 'escalade', valeur: true, repete: true },
+  '--disjoint': { cle: 'disjoint', valeur: true, repete: true },
+  '--recouvre': { cle: 'recouvre', valeur: true, repete: true },
   '--rapport': { cle: 'rapport', valeur: false },
   '--home': { cle: 'home', valeur: true },
 };
@@ -1298,6 +2103,32 @@ const DRAPEAUX_DEPOSER = {
   '--plan': { cle: 'plan', valeur: true },
   '--empreinte': { cle: 'empreinte', valeur: true },
 };
+
+/**
+ * SKILL-273 — la liste FERMÉE du verbe `voie`, en lecture seule. Hors de la
+ * liste, en particulier, les drapeaux de `page` qui CHANGENT l'état que la page
+ * enregistre (`--fait`, `--pas-fait`, `--disjoint`, `--recouvre`, `--signaler`,
+ * `--ecarter`, `--geste-fait`, `--geste-pas-fait`) et `--rapport` : un verbe qui
+ * n'écrit rien ne doit pas calculer sur un état que rien n'enregistre.
+ * Exportée : `commands/go.md` est gardé contre elle (G1, suivi-voie-coherence).
+ */
+export const DRAPEAUX_VOIE = Object.freeze([
+  '--plan',
+  '--voie',
+  '--main',
+  '--conv',
+  '--conv-orpheline',
+  '--escalations-lues',
+  '--escalade',
+  '--pull-ok',
+  '--pull-echoue',
+  '--pull-cause-fichier',
+  '--home',
+]);
+
+const DRAPEAUX_VERBE_VOIE = Object.fromEntries(
+  DRAPEAUX_VOIE.map((nom) => [nom, nom === '--voie' ? { cle: 'voie', valeur: true } : DRAPEAUX_PAGE[nom]])
+);
 
 const VERBES = {
   page: { drapeaux: DRAPEAUX_PAGE, requis: ['--plan', '--main'] },
@@ -1318,6 +2149,9 @@ const VERBES = {
   // SKILL-165 : mêmes drapeaux que `page` SAUF `--rapport` — le rapport est le
   // contrat d'absorption (Étape 3ter), sans objet à la fermeture.
   fermer: { drapeaux: DRAPEAUX_FERMER, requis: ['--plan', '--main'] },
+  // SKILL-273 : l'état d'UNE voie, en lecture seule (`verbeVoie`) — liste fermée
+  // `DRAPEAUX_VOIE`.
+  voie: { drapeaux: DRAPEAUX_VERBE_VOIE, requis: ['--plan', '--voie', '--main'] },
   // SKILL-169 : listes fermées propres — ni `--home` (aucun registre touché),
   // ni les drapeaux de rendu. La phrase du verdict vient d'un FICHIER
   // (`--ligne-depuis`), jamais d'un argument shell.
@@ -1368,6 +2202,15 @@ export function parseArgs(argv) {
   for (const r of requis) {
     if (opts[drapeaux[r].cle] === undefined) throw new Error(`${r} est requis pour \`${verbe}\``);
   }
+  if (opts.pullOk === true && opts.pullEchoue === true) {
+    throw new Error('--pull-ok et --pull-echoue s’excluent : le pull a réussi ou échoué, pas les deux');
+  }
+  if (opts.pullCauseFichier !== undefined && opts.pullEchoue !== true) {
+    throw new Error('--pull-cause-fichier exige --pull-echoue : une cause n’existe que pour un pull en échec');
+  }
+  if (opts.escalade !== undefined && opts.escalade.length > 0 && opts.escalationsLues !== true) {
+    throw new Error('--escalade exige --escalations-lues : une escalade ne se déclare que sur la lecture de `escalations` pour ce rendu');
+  }
   if (opts.replanDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(opts.replanDate)) {
     throw new Error(`--replan-date attend AAAA-MM-JJ, reçu « ${opts.replanDate} »`);
   }
@@ -1386,6 +2229,12 @@ function defaultRun(cmd, args) {
 }
 
 class Refus extends Error {}
+
+/**
+ * SKILL-273 : la voie demandée n'est pas dans un plan qui, lui, se rend — code
+ * de sortie 2, distinct du 1 de tout autre refus (`main`).
+ */
+class VoieIntrouvable extends Error {}
 
 /** Lecture git. Le seul appel en écriture de l'outil est `gitCommitOnly` (SKILL-169). */
 function gitLecture(run, main, args) {
@@ -1445,6 +2294,28 @@ function lienFichier(chemin) {
   return pathToFileURL(chemin).href;
 }
 
+/** `enfant` est `parent` lui-même ou vit dessous (comparaison de chemins résolus). */
+function contientChemin(parent, enfant) {
+  const rel = path.relative(parent, enfant);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/**
+ * Les worktrees du dépôt AUTRES que `main` (SKILL-207, Décision 3), lus par
+ * `git worktree list --porcelain`. Un worktree peut être rangé SOUS `main`
+ * (`.claude/worktrees/<nom>`) : un chemin relatif sans `..` y entre alors, et
+ * seul ce constat l'écarte. Lecture en échec → aucun (rien n'est écarté).
+ */
+function worktreesHorsMain(run, main) {
+  const r = gitLecture(run, main, ['worktree', 'list', '--porcelain']);
+  if (!r.ok) return [];
+  return r.stdout
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith('worktree '))
+    .map((l) => path.resolve(l.slice('worktree '.length)))
+    .filter((wt) => path.relative(main, wt) !== '');
+}
+
 /**
  * Tout le calcul d'un rendu, SANS aucune écriture : un refus ici laisse le
  * disque intact (c'est ce qui rend `promouvoir` sûr à rater).
@@ -1477,8 +2348,60 @@ function preparerRendu({ opts, planTexte, cheminPlan, brouillon, fsx, run, home,
   for (const id of [...conversations.map((c) => c.voie), ...opts.fait, ...opts.pasFait]) {
     if (!idsVoies.has(id)) throw new Refus(`voie inconnue du plan : ${id}`);
   }
+  // SKILL-215 : un libellé qui cite un ticket étranger à sa voie est signalé à
+  // l'agent (jamais refusé : le rattachement reste fait).
+  const ticketsDeVoie = new Map(toutesLesVoies(plan).map(({ voie }) => [voie.id, voie.tickets || []]));
+  const sessionsAVerifier = [];
+  for (const c of conversations) {
+    const tickets = ticketsDeVoie.get(c.voie);
+    const etrangers = etrangersALaVoie(c.libelle, tickets);
+    if (etrangers.length > 0) sessionsAVerifier.push({ voie: c.voie, libelle: c.libelle, etrangers, porte: tickets });
+  }
   for (const id of opts.fait) {
     if (opts.pasFait.includes(id)) throw new Refus(`--fait et --pas-fait sur la même voie : ${id}`);
+  }
+  // SKILL-214 : un id de `--geste-fait` / `--geste-pas-fait` désigne un geste
+  // OBJET du plan (même régime que « voie inconnue du plan » de `--fait`).
+  const gesteFait = opts.gesteFait || [];
+  const gestePasFait = opts.gestePasFait || [];
+  const gestesDuPlan = gestesObjets(plan);
+  for (const id of [...gesteFait, ...gestePasFait]) {
+    if (!gestesDuPlan.has(id)) throw new Refus(`geste inconnu du plan : ${id}`);
+  }
+  for (const id of gesteFait) {
+    if (gestePasFait.includes(id)) throw new Refus(`--geste-fait et --geste-pas-fait sur le même geste : ${id}`);
+  }
+
+  // SKILL-231 : `--escalade` désigne un ticket DU PLAN (même régime que « voie
+  // inconnue du plan ») ; `--disjoint` et `--recouvre` ne visent que des voies
+  // du plan, et jamais une voie contre elle-même ni contre une concurrente qui
+  // l'attend déjà par l'ordre des vagues (interblocage).
+  const idsPlan = idsDuPlan(plan);
+  const escalades = opts.escalade || [];
+  for (const id of escalades) {
+    if (!idsPlan.has(id)) throw new Refus(`--escalade : ticket inconnu du plan : ${id}`);
+  }
+  const disjoint = opts.disjoint || [];
+  const recouvre = (opts.recouvre || []).map((s) => {
+    const i = s.indexOf('=');
+    if (i <= 0 || i === s.length - 1) throw new Refus(`--recouvre attend voie=concurrente, reçu « ${s} »`);
+    return { voie: s.slice(0, i), concurrente: s.slice(i + 1) };
+  });
+  for (const id of [...disjoint, ...recouvre.flatMap((r) => [r.voie, r.concurrente])]) {
+    if (!idsVoies.has(id)) throw new Refus(`voie inconnue du plan : ${id}`);
+  }
+  for (const r of recouvre) {
+    if (r.voie === r.concurrente) throw new Refus(`--recouvre ${r.voie}=${r.concurrente} : la concurrente est la voie elle-même`);
+    if (disjoint.includes(r.voie)) throw new Refus(`--disjoint et --recouvre sur la même voie : ${r.voie}`);
+  }
+  const attenduesParVague = vaguesAttendues(plan);
+  const vagueDeVoie = new Map(toutesLesVoies(plan).map(({ vague, voie }) => [voie.id, vague.id]));
+  for (const r of recouvre) {
+    if (attenduesParVague.get(vagueDeVoie.get(r.concurrente)).has(vagueDeVoie.get(r.voie))) {
+      throw new Refus(
+        `--recouvre ${r.voie}=${r.concurrente} : interblocage — la vague de ${r.concurrente} attend, directement ou non, la vague de ${r.voie}`
+      );
+    }
   }
 
   const base = baseDuPlan(cheminPlan);
@@ -1496,10 +2419,21 @@ function preparerRendu({ opts, planTexte, cheminPlan, brouillon, fsx, run, home,
       enAttente: etatRestaure.enAttente,
       faites: etatRestaure.faites,
       ecartes: etatRestaure.ecartes,
+      // SKILL-213 : comme `sha` et `borne`, ces quatre-là restent ceux de la page
+      // COURANTE — `lancablesBorne` est lié à la borne, qui est reprise d'elle.
+      lancables: etatPrec ? etatPrec.lancables : null,
+      lancablesBorne: etatPrec ? etatPrec.lancablesBorne : null,
+      datesWip: etatPrec ? etatPrec.datesWip : {},
+      datesFin: etatPrec ? etatPrec.datesFin : {},
+      // SKILL-214 : comme `faites`, l'état d'AVANT le geste.
+      gestesFaits: etatRestaure.gestesFaits,
+      // SKILL-231 : de même, l'état d'AVANT le geste.
+      escaladees: etatRestaure.escaladees,
+      aRevoir: etatRestaure.aRevoir,
+      recouvrements: etatRestaure.recouvrements,
     };
   }
 
-  const idsPlan = idsDuPlan(plan);
   let borne = bornePour(etatPrec, shaHead);
   let shaMort = null;
   if (borne && !gitLecture(run, main, ['cat-file', '-e', `${borne}^{commit}`]).ok) {
@@ -1562,11 +2496,83 @@ function preparerRendu({ opts, planTexte, cheminPlan, brouillon, fsx, run, home,
   const faitesPrec = etatPrec ? etatPrec.faites : [];
   const faitesGardees = faitesPrec.filter((id) => idsVoies.has(id) && !opts.pasFait.includes(id));
   const faites = [...new Set([...faitesGardees, ...opts.fait])].filter((id) => idsVoies.has(id));
+  // SKILL-214 : `faites` reste voies seulement ; les gestes ont leur propre état.
+  const gestesFaits = majGestesFaits(etatPrec ? etatPrec.gestesFaits : [], gestesDuPlan, {
+    fait: gesteFait,
+    pasFait: gestePasFait,
+  });
 
-  const etat = deriverEtat({ plan, backlog, conversations, faites });
+  const etat = deriverEtat({
+    plan,
+    backlog,
+    conversations,
+    faites,
+    escalationsLues: opts.escalationsLues === true,
+    escalades,
+    escaladeesPrec: etatPrec ? etatPrec.escaladees : [],
+    aRevoirPrec: etatPrec ? etatPrec.aRevoir : [],
+    recouvrementsPrec: etatPrec ? etatPrec.recouvrements : [],
+    disjoint,
+    recouvre,
+  });
   const derives = [...etat.derives];
   for (const titre of opts.convOrpheline) derives.push(`conversation non rattachée : « ${titre} »`);
   if (shaMort) derives.push(`SHA mort : la page précédente portait ${shaMort}, inconnu du dépôt — premier point`);
+
+  // SKILL-213 : l'état du pull (`ok` / `echec` / `null` = inconnu) et sa cause,
+  // reçus de l'agent. Un fichier de cause illisible est une dérive, pas un refus.
+  let pull = null;
+  if (opts.pullOk === true) pull = 'ok';
+  else if (opts.pullEchoue === true) pull = 'echec';
+  let pullCause = null;
+  if (opts.pullCauseFichier !== undefined) {
+    const texteCause = lireSiExiste(fsx, path.resolve(opts.pullCauseFichier));
+    if (texteCause === null) derives.push(`cause du pull illisible : ${opts.pullCauseFichier}`);
+    else pullCause = causeDuPull(texteCause);
+  }
+
+  // SKILL-213 : les voies lançables, et celles qui le sont devenues depuis le
+  // dernier point. La référence est liée à la borne : nulle quand la borne l'est
+  // (premier point, SHA mort, page d'avant le ticket) ; `HEAD` inchangé depuis le
+  // rendu précédent → SA référence (la branche de `bornePour` qui réutilise la
+  // borne) ; sinon les lançables de ce rendu-là.
+  const lancables = etat.voies.filter((v) => v.commandeActive).map((v) => v.id);
+  let lancablesBorne = null;
+  if (borne !== null && etatPrec) {
+    lancablesBorne = (memeCommit(etatPrec.sha, shaHead) ? etatPrec.lancablesBorne : etatPrec.lancables) ?? null;
+  }
+  const devenusLancables = lancablesBorne === null ? null : lancables.filter((id) => !lancablesBorne.includes(id));
+
+  // SKILL-213 : dates de transition, lues dans l'historique git de `main` et
+  // reportées par la page (cf. `appliquerDates`).
+  const { datesWip, datesFin } = appliquerDates(
+    etat,
+    { datesWip: etatPrec ? etatPrec.datesWip : {}, datesFin: etatPrec ? etatPrec.datesFin : {} },
+    (id, fichier, cherches) => lireDateTransition(run, main, id, fichier, cherches)
+  );
+
+  // SKILL-207 : une maquette n'est rendue que si c'est un FICHIER de `main` —
+  // pas d'un worktree rangé sous `main`, dont le lien mourrait avec lui ;
+  // sinon, et pour chaque entrée invalide, une dérive — jamais un refus.
+  const { valides: maquettesValides, invalides: maquettesInvalides } = maquettesDuPlan(plan);
+  const maquettes = [];
+  const worktrees = maquettesValides.length > 0 ? worktreesHorsMain(run, main) : [];
+  for (const { titre, chemin } of maquettesValides) {
+    const absolu = path.resolve(main, chemin);
+    if (worktrees.some((wt) => contientChemin(wt, absolu))) {
+      derives.push(`maquette pas encore sur main : ${chemin}`);
+      continue;
+    }
+    let fichier = false;
+    try {
+      fichier = fsx.statSync(absolu).isFile();
+    } catch {
+      fichier = false;
+    }
+    if (fichier) maquettes.push({ titre, lien: lienFichier(absolu) });
+    else derives.push(`maquette introuvable : ${chemin}`);
+  }
+  derives.push(...maquettesInvalides);
 
   const ouverts = [...nes.rattaches, ...nes.aJuger]
     .map((t) => t.id)
@@ -1597,8 +2603,19 @@ function preparerRendu({ opts, planTexte, cheminPlan, brouillon, fsx, run, home,
     genere,
     brouillon,
     pullEchoue: opts.pullEchoue === true,
+    pull,
+    pullCause,
+    // SKILL-213 : le chemin absolu du checkout main, en barres obliques.
+    racine: main.replace(/\\/g, '/'),
     sansEtats: etat.sansEtats,
     depuis,
+    // La ligne différentielle en structure (les valeurs mêmes de `ligneDepuis`).
+    depuisDetail: { borne, shaMort, transitions: trans, ouverts },
+    lancables,
+    lancablesBorne,
+    devenusLancables,
+    datesWip,
+    datesFin,
     ligne,
     progression: etat.progression,
     vagues: etat.vagues,
@@ -1609,8 +2626,13 @@ function preparerRendu({ opts, planTexte, cheminPlan, brouillon, fsx, run, home,
     voiesLibres: etat.voiesLibres,
     termine: etat.termine,
     horsVagues: etat.horsVagues,
-    gestesHumains: plan.gestesHumains || [],
+    // SKILL-262 : `[{ id, statut, titre, fichier }]`, `[]` sans la clé.
+    aMaturer: etat.aMaturer,
+    // SKILL-214 : `[{ texte, id, fait }]` et `[{ texte, voies, nature, gravite }]`.
+    gestesHumains: (plan.gestesHumains || []).map((g) => normaliserGeste(g, gestesFaits)),
     alertes: (plan.alertes || []).map(normaliserAlerte),
+    // SKILL-207 : `{ titre, lien }` des maquettes présentes dans `main` ; `[]` sans la clé.
+    maquettes,
     // Posée par `promouvoir` seul, tant que le geste d'écriture est ouvert
     // (D1 de SKILL-163) ; tout autre rendu la laisse à `null` et clôt le geste.
     modification: null,
@@ -1619,16 +2641,24 @@ function preparerRendu({ opts, planTexte, cheminPlan, brouillon, fsx, run, home,
     derives,
     faites,
     ecartes,
+    // SKILL-214 : reporté d'un rendu au suivant, comme `faites`.
+    gestesFaits,
+    // SKILL-231 : reportés d'un rendu au suivant, comme `faites`.
+    escaladees: etat.escaladees,
+    aRevoir: etat.aRevoir,
+    recouvrements: etat.recouvrements,
     index: lienFichier(indexHtml),
   };
 
   return {
     avertissements,
     etat,
+    aRevoir: etat.aRevoir,
     donnees,
     enAttente,
     aJuger,
     derives,
+    sessionsAVerifier,
     ligne,
     depuis,
     genere,
@@ -1699,10 +2729,12 @@ function sortie(r, { rapportDemande, stdout, lien, promotion, mvts = null, prevP
           enAttente: r.enAttente,
           aJuger: r.aJuger,
           derives: r.derives,
+          sessionsAVerifier: r.sessionsAVerifier,
           ligne: r.ligne,
           lien,
           depuis: r.depuis,
           faitesGardees: promotion ? r.faitesGardees : [],
+          aRevoir: r.aRevoir,
           mouvements: mvts,
           annulation: mvts === null ? null : ANNULATION,
         })
@@ -1712,6 +2744,12 @@ function sortie(r, { rapportDemande, stdout, lien, promotion, mvts = null, prevP
   }
   const lignes = [r.ligne, `  ${lien}`];
   if (r.aJuger.length > 0) lignes.push(`à juger : ${r.aJuger.map((t) => t.id).join(', ')}`);
+  for (const s of r.sessionsAVerifier) {
+    const porte = s.porte.length > 0 ? `la voie porte ${s.porte.join(', ')}` : 'la voie ne porte aucun ticket';
+    lignes.push(`session à vérifier : « ${s.libelle} » (${s.voie}) nomme ${s.etrangers.join(', ')}, ${porte}`);
+  }
+  // SKILL-231 : une ligne par voie dont la disjonction est à refaire.
+  for (const id of r.aRevoir) lignes.push(`disjonction à refaire : ${id}`);
   if (r.derives.length > 0) lignes.push(`dérives : ${r.derives.join(' · ')}`);
   if (promotion && r.faitesGardees.length > 0) lignes.push(`voies faites gardées : ${r.faitesGardees.join(', ')}`);
   if (prevPerdue) {
@@ -1755,6 +2793,19 @@ function parserSiPossible(texte) {
  * `creation` reportés ; les mouvements sont recalculés contre la `.prev`
  * (diff CUMULÉ du geste).
  */
+/**
+ * SKILL-231 : les trois données d'escalade et de disjonction, pour `etatAvant`,
+ * SEULEMENT quand elles ne sont pas vides — un `etatAvant` d'avant le ticket, ou
+ * sans escalade en cours, reste octet pour octet celui que SKILL-214 écrivait.
+ */
+function disjonctionAvant({ escaladees, aRevoir, recouvrements }) {
+  const o = {};
+  if (escaladees.length > 0) o.escaladees = escaladees;
+  if (aRevoir.length > 0) o.aRevoir = aRevoir;
+  if (recouvrements.length > 0) o.recouvrements = recouvrements;
+  return o;
+}
+
 function gestePromotion({ fsx, cheminPlan, planApres, pageDefinitive }) {
   const prev = `${baseDuPlan(cheminPlan)}.prev.json`;
   const htmlPage = lireSiExiste(fsx, pageDefinitive);
@@ -1767,6 +2818,14 @@ function gestePromotion({ fsx, cheminPlan, planApres, pageDefinitive }) {
       enAttente: Array.isArray(ea.enAttente) ? ea.enAttente : [],
       faites: Array.isArray(ea.faites) ? ea.faites : [],
       ecartes: Array.isArray(ea.ecartes) ? ea.ecartes : [],
+      // SKILL-214 : reporté par l'amendement, comme `faites`.
+      gestesFaits: pairesDeGestes(ea.gestesFaits),
+      // SKILL-231 : de même ; absents quand ils sont vides (`disjonctionAvant`).
+      ...disjonctionAvant({
+        escaladees: listeDIds(ea.escaladees) ?? [],
+        aRevoir: listeDIds(ea.aRevoir) ?? [],
+        recouvrements: pairesDeRecouvrement(ea.recouvrements),
+      }),
     };
     // `.prev` illisible alors que le geste la suppose : pas de diff inventé
     // (`null`), et la sortie ne promet pas l'annulation (`prevPerdue`) —
@@ -1782,6 +2841,10 @@ function gestePromotion({ fsx, cheminPlan, planApres, pageDefinitive }) {
     enAttente: precedent ? precedent.enAttente : [],
     faites: precedent ? precedent.faites : [],
     ecartes: precedent ? precedent.ecartes : [],
+    // SKILL-214 : l'état des gestes d'avant le geste d'écriture.
+    gestesFaits: precedent ? precedent.gestesFaits : [],
+    // SKILL-231 : l'état de l'escalade et de la disjonction d'avant le geste.
+    ...disjonctionAvant(precedent || { escaladees: [], aRevoir: [], recouvrements: [] }),
   };
   const mvts = creation ? null : mouvements(parserSiPossible(octetsPlan.toString('utf8')) || { vagues: [] }, planApres);
   return { premiere: true, prev, creation, etatAvant, mvts, octetsPlan };
@@ -1841,6 +2904,84 @@ function verbeRendu(verbe, opts, ctx) {
 }
 
 /**
+ * SKILL-273 — `voie` : l'état d'UNE voie, tel que `page` le rendrait sur ces
+ * drapeaux, en une ligne JSON. Lecture seule : aucune page, aucune `.prev`,
+ * aucun registre ni index — `preparerRendu` ne fait aucune écriture, et ce verbe
+ * n'appelle jamais `ecrireRendu`.
+ *
+ * Le calcul est CELUI de `preparerRendu`, page précédente comprise (`faites`,
+ * `aRevoir`, `recouvrements`, `escaladees`, lus par `lireEtatPrecedent`) : aucun
+ * prédicat de `commandeActive` / `raison` n'est recodé ici, et `deriverEtat` seul
+ * perdrait l'état reporté par la page.
+ *
+ * Les drapeaux de `page` qui changent l'état sont hors de la liste fermée : leurs
+ * clés sont posées vides, comme si `page` était lancé sans eux.
+ *
+ * L'id de voie se compare sans tenir compte de la casse ; la sortie rend l'id
+ * canonique, tel que le plan l'écrit. Voie introuvable dans un plan qui se rend
+ * → `VoieIntrouvable` (code 2), message qui liste les ids de voie du plan.
+ */
+function verbeVoie(opts, ctx) {
+  const { fsx, stdout, stderr } = ctx;
+  const cheminPlan = path.resolve(opts.plan);
+  if (!cheminPlan.endsWith('.json')) throw new Refus(`--plan attend un fichier .json : ${cheminPlan}`);
+  refuserPrev('voie', cheminPlan);
+  if (cheminPlan.endsWith('.draft.json')) {
+    throw new Refus(`voie refuse un brouillon .draft.json — on ne lance pas une voie d'un brouillon : ${cheminPlan}`);
+  }
+  const planTexte = lireSiExiste(fsx, cheminPlan);
+  if (planTexte === null) throw new Refus(`plan introuvable : ${cheminPlan}`);
+
+  const optsRendu = {
+    ...opts,
+    fait: [],
+    pasFait: [],
+    signaler: [],
+    ecarter: [],
+    gesteFait: [],
+    gestePasFait: [],
+    disjoint: [],
+    recouvre: [],
+  };
+  const r = preparerRendu({ opts: optsRendu, planTexte, cheminPlan, brouillon: false, fsx, run: ctx.run, home: ctx.home, now: ctx.now });
+  for (const a of r.avertissements) stderr(`avertissement : ${a}\n`);
+
+  const voies = r.etat.voies;
+  const cherche = opts.voie.toLowerCase();
+  let v = voies.find((x) => x.id === opts.voie);
+  if (!v) {
+    const parCasse = voies.filter((x) => x.id.toLowerCase() === cherche);
+    if (parCasse.length > 1) {
+      throw new Refus(`--voie ${opts.voie} : ambiguë sans la casse — ${parCasse.map((x) => x.id).join(', ')}`);
+    }
+    v = parCasse[0];
+  }
+  if (!v) {
+    const ids = voies.map((x) => x.id);
+    throw new VoieIntrouvable(
+      `voie introuvable dans ${path.basename(cheminPlan)} : ${opts.voie} — voies du plan : ${ids.length > 0 ? ids.join(', ') : 'aucune'}`
+    );
+  }
+
+  const titre = typeof v.titre === 'string' && v.titre.trim() !== '' ? v.titre : null;
+  const ligne = {
+    plan: path.basename(baseDuPlan(cheminPlan)),
+    sujet: r.sujet,
+    voie: v.id,
+    titre,
+    vague: v.vague,
+    marqueur: v.marqueur,
+    humain: v.humain,
+    tickets: v.tickets.map((t) => ({ id: t.id, statut: t.statut })),
+    fichiers: v.fichiers,
+    commande: v.commande,
+    lancable: v.commandeActive === true,
+    raison: v.raison,
+  };
+  stdout(`${JSON.stringify(ligne)}\n`);
+}
+
+/**
  * `annuler` (D1 de SKILL-163) : défait TOUT le geste d'écriture ouvert. Exige
  * que la page courante porte `modification` — c'est elle, pas la `.prev` sur
  * disque, qui dit que le geste est ouvert. Refusé aussi sur un `--plan` en
@@ -1887,6 +3028,12 @@ function verbeAnnuler(opts, ctx) {
     enAttente: Array.isArray(ea.enAttente) ? ea.enAttente : [],
     faites: Array.isArray(ea.faites) ? ea.faites : [],
     ecartes: Array.isArray(ea.ecartes) ? ea.ecartes.filter((id) => typeof id === 'string') : [],
+    // SKILL-214 : les gestes faits d'avant le geste, comme `faites`.
+    gestesFaits: pairesDeGestes(ea.gestesFaits),
+    // SKILL-231 : l'escalade et la disjonction d'avant le geste, comme `faites`.
+    escaladees: listeDIds(ea.escaladees) ?? [],
+    aRevoir: listeDIds(ea.aRevoir) ?? [],
+    recouvrements: pairesDeRecouvrement(ea.recouvrements),
   };
   const r = preparerRendu({
     opts,
@@ -1957,6 +3104,16 @@ function verbeFermer(opts, ctx) {
     now: ctx.now,
   });
   if (r.etat.sansEtats || !r.etat.termine) {
+    // SKILL-262 (D6) : des voies toutes `✔` ne suffisent pas — tant que
+    // `aMaturer` retient une entrée, le plan n'est pas terminé ; le refus les nomme.
+    const voiesFaites = r.etat.voies.length > 0 && r.etat.voies.every((v) => v.marqueur === FAIT);
+    const retenus = aMaturerRetenus(r.etat.aMaturer).map((e) => e.id);
+    if (!r.etat.sansEtats && voiesFaites && retenus.length > 0) {
+      throw new Refus(
+        `plan non terminé : ${retenus.length} à maturer avant placement : ${retenus.join(', ')} — ` +
+          'fermer ne range un plan qu\'une fois ces tickets placés, ou sortis par un --replan'
+      );
+    }
     const detail = r.etat.sansEtats
       ? 'états indisponibles (pas de backlog.json dans --main)'
       : `${r.etat.progression.faits}/${r.etat.progression.total}`;
@@ -2285,7 +3442,11 @@ function verbeDeposer(opts, { fsx, stdout, stderr, platform }) {
 
 /**
  * Codes de sortie : 0 succès ; 1 refus (arguments, plan invalide, `--main` hors
- * git, id inconnu, brouillon déjà présent, garde de suffixe…).
+ * git, id inconnu, brouillon déjà présent, garde de suffixe…) ; 2 — verbe
+ * `voie` seulement (SKILL-273) — voie introuvable dans un plan qui se rend.
+ * Le 2 est distinct du 1 : `/go` ne doit pas prendre un plan qui ne se rend pas
+ * pour un plan qui ne porte pas la voie. Une voie trouvée sort en 0, même non
+ * lançable : c'est son champ `lancable` qui le dit.
  */
 export function main(argv = process.argv.slice(2), deps = {}) {
   const fsx = deps.fs || fs;
@@ -2312,11 +3473,12 @@ export function main(argv = process.argv.slice(2), deps = {}) {
     else if (verbe === 'fermer') verbeFermer(opts, ctx);
     else if (verbe === 'possibilites') verbePossibilites(opts, ctx);
     else if (verbe === 'verdict') verbeVerdict(opts, ctx);
+    else if (verbe === 'voie') verbeVoie(opts, ctx);
     else verbeRendu(verbe, opts, ctx);
     return 0;
   } catch (err) {
     stderr(`render.mjs : ${err.message}\n`);
-    return 1;
+    return err instanceof VoieIntrouvable ? 2 : 1;
   }
 }
 

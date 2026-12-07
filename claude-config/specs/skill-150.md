@@ -130,6 +130,9 @@ déjà pour le cas 0 vaut désormais pour tous les cas). La lecture a posteriori
 [SKILL-151](specs/skill-151.md), déjà livrée (`tools/review-log/challenges.mjs`,
 verbe `summary`).
 
+> ⚠️ **Supersédé par SKILL-236** : borné à la dernière ligne du tableau — le prédicat
+> reste, l'issue change : sans `--repo`, `resolve` échoue au lieu d'armer une gate.
+
 **D2 — Le signal (i) change de prédicat : il s'arme sur un dépôt DEVINÉ, jamais sur un
 dépôt différent.** Arbitrage utilisateur du 2026-09-25 (§ Matière) : « on pose une gate si
 le repo a été deviné ». Forme 1 de la matière, la seule qui couvre la collision silencieuse :
@@ -148,6 +151,9 @@ chaque `SKILL-NN` lancé depuis un worktree de `claude-config`. La distinction r
 critère que `determineMode` applique déjà (`git rev-parse --git-common-dir`,
 `tools/sdd/preflight.mjs`).
 
+> ⚠️ **Supersédé par SKILL-236** : borné à « la gate qui reste » — elle disparaît ; l'id
+> résolu dans deux dépôts reste une `anomalie`, portée par l'échec de `resolve`.
+
 **D3 — La gate qui reste est une ANOMALIE, plus une barrière.** Selon le prédicat D2 de
 [SKILL-149](specs/skill-149.md) (`tools/sdd/points-d-arret.json`, `natures`), un id résolu
 dans deux dépôts est un fait contraire à une précondition du chemin nominal (un id désigne
@@ -159,10 +165,16 @@ aucune entrée `barriere` ne subsiste** dans l'inventaire, et c'est testé. La n
 de barrière (T9d), et une barrière réintroduite arrêterait la passe comme les autres — son
 retrait est une décision de spec, jamais une traversée par l'orchestrateur.
 
+> ⚠️ **Supersédé par SKILL-236** : la section « La gate » disparaît des deux skills ; le
+> bandeau reste seul, sans question.
+
 **D4 — La section « La gate » survit dans les deux skills**, avec une liste fermée d'**un**
 signal. Pas de mécanisme sans déclencheur (réserve du § Matière).
 
 ## Portée
+
+> ⚠️ **Supersédé par SKILL-236** : borné au champ `ambiguous` (item 1) et aux gates
+> qu'il armait (items 2 à 6) — le champ quitte le JSON, `resolve` échoue à sa place.
 
 1. **`tools/sdd/preflight.mjs`** :
    - `resolveTargetRoot(sessionRoot, id, repoFlag)` reste une **fonction pure** (lecture
@@ -247,6 +259,9 @@ signal. Pas de mécanisme sans déclencheur (réserve du § Matière).
 - Un sélecteur interactif « session ou harnais » en cas d'ambiguïté : `--repo` existe déjà.
 
 ## Tests
+
+> ⚠️ **Supersédé par SKILL-236** : borné à P1 (inversé : code 1), aux assertions sur
+> `ambiguous` (P2 à P7, retirées avec le champ), et aux tests de la gate (R2, R3, G2).
 
 Convention du dépôt : chaque `it` neuf ou réécrit porte son commentaire `⚠️ Mutation
 témoin :`, rejouée.

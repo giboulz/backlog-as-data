@@ -26,6 +26,13 @@ const fmOf = async () => parseTicketFile(await readFile(file(), "utf8")).frontma
 const snapshot = async () =>
   JSON.parse(await readFile(path.join(root, "backlog.json"), "utf8"));
 
+// BLG-20 — remplace chaque ligne-placeholder du corps par du texte, pour que
+// `mature` ne refuse pas un corps scaffoldé par `new`. Aucune assertion retirée.
+const fillPlaceholders = async (f: string = file()) => {
+  const raw = await readFile(f, "utf8");
+  await writeFile(f, raw.replace(/^[ \t]*_\(à remplir\)_[ \t]*$/gm, "Rédigé."), "utf8");
+};
+
 describe("backlog CLI", () => {
   // C1 — new crée un ticket maturing à corps vide + régénère backlog.json.
   it("C1 — new crée un ticket maturing", async () => {
@@ -58,6 +65,7 @@ describe("backlog CLI", () => {
   // C3 — mature écrit exec et passe maturing → todo.
   it("C3 — mature passe maturing → todo", async () => {
     await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders();
     const r = await runBacklogCommand(
       [
         "mature",
@@ -240,6 +248,7 @@ describe("backlog CLI", () => {
   // INFRA-30 — mature --review deep écrit la ligne et passe maturing → todo.
   it("INFRA-30 — mature --review deep écrit exec.review", async () => {
     await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders();
     const r = await runBacklogCommand(
       [
         "mature",
@@ -312,6 +321,7 @@ describe("backlog CLI", () => {
   // distinct du test unitaire de serializeTicketFile).
   it("INFRA-30 — set status=wip conserve exec.review", async () => {
     await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders();
     await runBacklogCommand(
       [
         "mature",
@@ -454,11 +464,9 @@ describe("backlog CLI", () => {
 
   // EFFORT-COMPAT — `mature` avec un effort legacy en entrée écrit l'OFFICIEL dans
   // le .md (normalisation à la validation) : le disque ne porte jamais de legacy neuf.
-  // BLG-06 — model opus (pas sonnet) : think-hard normalise en `high`, qui exige le
-  // plancher opus (sinon ce test se heurterait au contrôle de cohérence, testé à
-  // part ci-dessous).
   it("EC2 — mature --effort think-hard écrit l'officiel high dans le .md", async () => {
     await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders();
     const r = await runBacklogCommand(
       [
         "mature",
@@ -983,9 +991,10 @@ describe("backlog CLI — valeurs de flag (INFRA-33)", () => {
   });
 });
 
-// BLG-06 — mature valide la cohérence du triplet (effort high|xhigh|max ⇒ opus),
-// avec override explicite --override-coherence (geste, pas de justification écrite).
-describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
+// BLG-15 — mature accepte tout couple model × effort (le plancher effort → modèle
+// de BLG-06 est retiré). `--override-coherence` reste un drapeau booléen accepté,
+// obsolète : sans effet, avec un avertissement sur stderr.
+describe("backlog CLI — mature accepte tout couple model × effort (BLG-15)", () => {
   let root: string;
   const file = () => path.join(root, "specs", "infra-99.md");
   const fmOf = async () => parseTicketFile(await readFile(file(), "utf8")).frontmatter;
@@ -996,6 +1005,7 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
     root = await mkdtemp(path.join(os.tmpdir(), "backlog-cli-coherence-"));
     await mkdir(path.join(root, "specs"), { recursive: true });
     await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders(file());
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
@@ -1007,70 +1017,60 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
       { root },
     );
 
-  // BC1 — les trois paliers du plancher (high/xhigh/max) refusent sonnet.
+  // BC1 — high/xhigh/max acceptent sonnet : plus aucun plancher effort → modèle.
   for (const effort of ["high", "xhigh", "max"]) {
-    it(`BC1 — --effort ${effort} --model sonnet refusé, ticket intact`, async () => {
+    it(`BC1 — --effort ${effort} --model sonnet accepté`, async () => {
       const r = await mature(["--model", "sonnet", "--effort", effort]);
-      expect(r.code).not.toBe(0);
-      expect(r.stderr).toMatch(/sonnet/i);
-      expect(r.stderr).toMatch(/opus/i);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe("");
       const fm = await fmOf();
-      expect(fm.status).toBe("maturing");
-      expect(fm.exec).toBeUndefined();
+      expect(fm.status).toBe("todo");
+      expect(fm.exec?.model).toBe("sonnet");
+      expect(fm.exec?.effort).toBe(effort);
     });
   }
 
-  // BC2 — high + opus : accepté (satisfait le plancher).
+  // BC2 — high + opus : accepté.
   it("BC2 — --effort high --model opus accepté", async () => {
     const r = await mature(["--model", "opus", "--effort", "high"]);
     expect(r.code).toBe(0);
     expect((await fmOf()).exec?.model).toBe("opus");
   });
 
-  // BC3 — low + opus : accepté, la réciproque n'est jamais contrôlée (D1).
-  it("BC3 — --effort low --model opus accepté (réciproque non contrôlée)", async () => {
+  // BC3 — low + opus : accepté.
+  it("BC3 — --effort low --model opus accepté", async () => {
     const r = await mature(["--model", "opus", "--effort", "low"]);
     expect(r.code).toBe(0);
     expect((await fmOf()).exec?.model).toBe("opus");
   });
 
-  // BC4 — medium + sonnet : accepté, aucun plancher à cet effort.
+  // BC4 — medium + sonnet : accepté.
   it("BC4 — --effort medium --model sonnet accepté", async () => {
     const r = await mature(["--model", "sonnet", "--effort", "medium"]);
     expect(r.code).toBe(0);
     expect((await fmOf()).exec?.model).toBe("sonnet");
   });
 
-  // BC5 — le contrôle voit l'effort NORMALISÉ, pas la chaîne brute legacy (D1) :
-  // think-hard vaut high, donc sonnet est refusé exactement comme --effort high.
-  it("BC5 — --effort think-hard --model sonnet refusé (normalisé en high)", async () => {
+  // BC5 — l'alias legacy think-hard est normalisé en high, et sonnet est accepté.
+  it("BC5 — --effort think-hard --model sonnet accepté (normalisé en high)", async () => {
     const r = await mature(["--model", "sonnet", "--effort", "think-hard"]);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toMatch(/sonnet/i);
+    expect(r.code).toBe(0);
     const fm = await fmOf();
-    expect(fm.status).toBe("maturing");
-    expect(fm.exec).toBeUndefined();
+    expect(fm.status).toBe("todo");
+    expect(fm.exec?.effort).toBe("high");
+    expect(await readFile(file(), "utf8")).toContain("effort: high");
   });
 
-  // BC6 — fable n'est pas classé dans l'échelle (D3) : refusé sous le plancher,
-  // avec un message DISTINCT de celui de sonnet (below-floor vs unclassified).
-  it("BC6 — --effort high --model fable refusé, message distinct de sonnet", async () => {
-    const rFable = await mature(["--model", "fable", "--effort", "high"]);
-    expect(rFable.code).not.toBe(0);
-    const rSonnet = await mature(["--model", "sonnet", "--effort", "high"]);
-    expect(rSonnet.code).not.toBe(0);
-    expect(rFable.stderr).not.toBe(rSonnet.stderr);
-    expect(rFable.stderr).toMatch(/fable/i);
-    // messages distincts : fable est « non classé », sonnet est « sous le plancher ».
-    expect(rFable.stderr).toMatch(/class/i);
-    expect(rSonnet.stderr).not.toMatch(/class/i);
-    const fm = await fmOf();
-    expect(fm.status).toBe("maturing");
-    expect(fm.exec).toBeUndefined();
+  // BC6 — fable à high est accepté (auparavant refusé comme « non classé »).
+  it("BC6 — --effort high --model fable accepté", async () => {
+    const r = await mature(["--model", "fable", "--effort", "high"]);
+    expect(r.code).toBe(0);
+    expect((await fmOf()).exec?.model).toBe("fable");
   });
 
-  // BC7 — --override-coherence fait passer chacun des cas refusés, et écrit le ticket.
-  it("BC7 — --override-coherence fait passer un triplet incohérent", async () => {
+  // BC7 — --override-coherence est obsolète : le ticket est écrit comme sans le
+  // drapeau, exit 0, et stderr porte un avertissement d'obsolescence.
+  it("BC7 — --override-coherence : écrit le ticket, avertit que le drapeau est obsolète", async () => {
     const r = await mature([
       "--model",
       "sonnet",
@@ -1079,6 +1079,8 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
       "--override-coherence",
     ]);
     expect(r.code).toBe(0);
+    expect(r.stderr).toContain("--override-coherence");
+    expect(r.stderr).toContain("obsolète");
     const fm = await fmOf();
     expect(fm.status).toBe("todo");
     expect(fm.exec).toEqual({
@@ -1089,9 +1091,8 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
     });
   });
 
-  // BC7b — --override-coherence fait passer AUSSI le cas unclassified (fable),
-  // pas seulement below-floor (sonnet) — D4 ne distingue pas les deux raisons.
-  it("BC7b — --override-coherence fait passer le cas fable (unclassified)", async () => {
+  // BC7b — même chose avec fable.
+  it("BC7b — --override-coherence avec fable : écrit le ticket, avertit", async () => {
     const r = await mature([
       "--model",
       "fable",
@@ -1100,6 +1101,8 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
       "--override-coherence",
     ]);
     expect(r.code).toBe(0);
+    expect(r.stderr).toContain("--override-coherence");
+    expect(r.stderr).toContain("obsolète");
     const fm = await fmOf();
     expect(fm.status).toBe("todo");
     expect(fm.exec).toEqual({
@@ -1110,9 +1113,8 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
     });
   });
 
-  // BC8 — --override-coherence sur un triplet DÉJÀ cohérent est accepté sans effet
-  // (pas d'erreur « override inutile »).
-  it("BC8 — --override-coherence sur triplet cohérent n'échoue pas", async () => {
+  // BC8 — l'avertissement ne dépend pas du couple : opus + high le porte aussi.
+  it("BC8 — --override-coherence sur opus + high : exit 0 et avertissement", async () => {
     const r = await mature([
       "--model",
       "opus",
@@ -1121,7 +1123,17 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
       "--override-coherence",
     ]);
     expect(r.code).toBe(0);
+    expect(r.stderr).toContain("--override-coherence");
+    expect(r.stderr).toContain("obsolète");
     expect((await fmOf()).exec?.model).toBe("opus");
+  });
+
+  // BC12 — sans le drapeau, un mature réussi n'écrit rien sur stderr : l'avertissement
+  // est lié à la seule présence de --override-coherence.
+  it("BC12 — sans --override-coherence, stderr reste vide", async () => {
+    const r = await mature(["--model", "opus", "--effort", "high"]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe("");
   });
 
   // BC9 — le drapeau ne prend pas de valeur : mal formé comme tout flag booléen.
@@ -1152,8 +1164,8 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
   // BC10 — `--override-coherence` est booléen : il ne consomme JAMAIS le token
   // suivant. `false` derrière lui devient donc un positionnel superflu — un
   // opérateur qui tape `--override-coherence false` pour dire « non » doit être
-  // REFUSÉ, pas voir son intention inversée en silence (l'override s'activerait
-  // quand même puisque le flag est présent).
+  // REFUSÉ, pas voir son intention inversée en silence (le drapeau, obsolète mais
+  // présent, ne doit jamais avaler un token).
   it("BC10 — --override-coherence suivi d'un token positionnel échoue, ticket intact", async () => {
     const r = await runBacklogCommand(
       [
@@ -1179,12 +1191,11 @@ describe("backlog CLI — mature cohérence du triplet (BLG-06)", () => {
     expect(fm.exec).toBeUndefined();
   });
 
-  // BC11 — périmètre RÉEL du contrôle (portée BLG-06 : « propre à `mature` ») :
-  // un `.md` déjà maturé avec un triplet incohérent (écrit à la main, ticket
-  // historique) traverse `snapshot` sans être rejeté, ET le `.md` sur disque
+  // BC11 — non-régression de lecture : un `.md` déjà maturé en sonnet + high
+  // (écrit à la main, ticket historique) traverse `snapshot` sans être rejeté, ET le `.md` sur disque
   // reste OCTET POUR OCTET intact — pas seulement « validateTicket ne throw
   // pas », mais le chemin CLI réel emprunté par /deploy en routine.
-  it("BC11 — snapshot d'un .md déjà maturé au triplet incohérent : accepté, .md intact", async () => {
+  it("BC11 — snapshot d'un .md déjà maturé en sonnet + high : accepté, .md intact", async () => {
     const legacy =
       "---\nid: INFRA-99\ntype: ticket\nstatus: todo\nepic: e\nexec:\n  model: sonnet\n  effort: high\n  matured: 2026-05-01\n---\n\n# INFRA-99\n";
     await writeFile(file(), legacy, "utf8");
@@ -1279,6 +1290,64 @@ describe("backlog CLI — new scaffolde le squelette (INFRA-42)", () => {
     const parsed = parseTicketFile(raw);
     expect(parsed.frontmatter.id).toBe("FOO-04");
     expect(serializeTicketFile(parsed.frontmatter, parsed.body)).toBe(raw);
+  });
+});
+
+// BLG-20 — `mature` refuse un corps qui porte encore un placeholder de section.
+describe("backlog CLI — mature refuse un placeholder de section (BLG-20)", () => {
+  const matureArgs = [
+    "mature",
+    "INFRA-99",
+    "--model",
+    "sonnet",
+    "--effort",
+    "medium",
+    "--review",
+    "light",
+    "--date",
+    "2026-11-19",
+  ];
+
+  it("10 — corps scaffoldé : refus code 1, fichier et backlog.json intacts", async () => {
+    await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    const before = await readFile(file(), "utf8");
+    const snapBefore = await readFile(path.join(root, "backlog.json"), "utf8");
+    const r = await runBacklogCommand(matureArgs, { root });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Problème");
+    expect(r.stderr).toContain("Vérification");
+    expect(r.stderr).toContain("Sans objet");
+    expect(r.stderr).toContain("_(à remplir)_");
+    expect(await readFile(file(), "utf8")).toBe(before);
+    expect(await readFile(path.join(root, "backlog.json"), "utf8")).toBe(snapBefore);
+    expect((await fmOf()).status).toBe("maturing");
+  });
+
+  it("11 — sections rédigées : maturing → todo", async () => {
+    await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders();
+    const r = await runBacklogCommand(matureArgs, { root });
+    expect(r.code).toBe(0);
+    expect((await fmOf()).status).toBe("todo");
+  });
+
+  it("12 — ticket todo dont une section est revenue au placeholder : refus", async () => {
+    await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await fillPlaceholders();
+    expect((await runBacklogCommand(matureArgs, { root })).code).toBe(0);
+    const raw = await readFile(file(), "utf8");
+    await writeFile(file(), raw.replace("## Tests\n\nRédigé.", "## Tests\n\n_(à remplir)_"), "utf8");
+    const r = await runBacklogCommand(matureArgs, { root });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Tests");
+  });
+
+  it("13 — parked au corps scaffoldé : refus de l'invariant exec, pas du placeholder", async () => {
+    await runBacklogCommand(["new", "INFRA-99", "--epic", "e"], { root });
+    await runBacklogCommand(["set", "INFRA-99", "status=parked"], { root });
+    const r = await runBacklogCommand(matureArgs, { root });
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).not.toContain("placeholder");
   });
 });
 

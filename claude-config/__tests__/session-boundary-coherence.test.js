@@ -9,8 +9,9 @@
 // laisse à la charge de l'orchestrateur d'une session qui s'allonge — au
 // premier chef l'Étape 6.8, qui écrit sur disque et dont l'erreur est
 // irrattrapable et silencieuse. La doctrine (§ Décision de specs/skill-28.md)
-// vit dans `commands/sdd-run-ticket.md`, § « Note sur les agents parallèles »
-// (conforme à C4 de l'épic) — jamais dans le `CLAUDE.md` global, payé par tous
+// vivait dans `commands/sdd-run-ticket.md`, § « Note sur les agents parallèles »
+// (conforme à C4 de l'épic) ; SKILL-170 l'a sortie du skill, elle vit désormais
+// dans `docs/sdd-run-ticket.md` (même section, même sous-section, verbatim) — jamais dans le `CLAUDE.md` global, payé par tous
 // les projets.
 //
 // ⚠️ Chaque test ci-dessous documente, en commentaire, la mutation qui doit
@@ -105,6 +106,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 
 const SKILL_FILE = 'commands/sdd-run-ticket.md';
+// SKILL-170 : la Note sur les agents parallèles (donc la Doctrine) vit ici.
+const DOC_FILE = 'docs/sdd-run-ticket.md';
 const CEILING_FILE = '__tests__/skill-size-ceiling-coherence.test.js';
 
 const DOCTRINE_HEADING = '### Doctrine de frontière de session';
@@ -143,11 +146,11 @@ function readEtape68() {
 // SKILL-28). Scoper à `### Doctrine de frontière de session` élimine ce
 // paragraphe préexistant de toute assertion ci-dessous.
 function readDoctrine() {
-  const raw = readSkill();
+  const raw = readNormalized(REPO_ROOT, DOC_FILE);
   const body = extractSection(raw, DOCTRINE_HEADING_RE);
   if (body === null) {
     throw new Error(
-      `${SKILL_FILE} : sous-section "${DOCTRINE_HEADING}" introuvable — la ` +
+      `${DOC_FILE} : sous-section "${DOCTRINE_HEADING}" introuvable — la ` +
         `doctrine de frontière de session ne peut être vérifiée nulle part.`
     );
   }
@@ -176,7 +179,7 @@ function readRetraitTrigger() {
   const idx = doctrine.indexOf(RETRAIT_TRIGGER_ANCHOR);
   if (idx === -1) {
     throw new Error(
-      `${SKILL_FILE} : le déclencheur de retrait ("${RETRAIT_TRIGGER_ANCHOR}") ` +
+      `${DOC_FILE} : le déclencheur de retrait ("${RETRAIT_TRIGGER_ANCHOR}") ` +
         `est introuvable dans la sous-section "${DOCTRINE_HEADING}".`
     );
   }

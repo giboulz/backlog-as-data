@@ -5,15 +5,16 @@ ce qui est parallélisable, ce qui est séquentiel, ce qui tourne, ce qui bloque
 Les conversations d'implémentation (`/mature`, `/sdd-run-ticket`) restent limitées
 à 3–5 tickets ; celle-ci les regarde d'au-dessus.
 
-Cinq modes, et aucun autre :
+Six modes, et aucun autre :
 
 | Invocation | Ce qu'elle fait |
 |---|---|
-| `/suivi init` | construit le plan et l'**écrit** aussitôt ; la page le montre, l'annulation reste offerte. Premier des trois gestes qui écrivent le plan |
+| `/suivi init` | construit le plan et l'**écrit** aussitôt ; la page le montre, l'annulation reste offerte. Premier des quatre gestes qui écrivent le plan |
 | `/suivi` | met à jour l'**état** et le rendu. **Ne rejoue pas l'analyse** de disjonction des fichiers ; **absorbe** les tickets en attente par un patch du plan, promu aussitôt, annulable (Étape 3ter). Ce rendu clôt le geste d'écriture précédent |
 | `/suivi --replan` | refait cette analyse, sur demande explicite, et réécrit le plan aussitôt, annulable |
-| `/suivi --annuler` | défait le dernier geste d'écriture (`init`, `--replan` ou absorption) tant que la page en porte le bandeau (Étape 3quater) |
+| `/suivi --annuler` | défait le dernier geste d'écriture (`init`, `--replan`, absorption ou `--maquette`) tant que la page en porte le bandeau (Étape 3quater) |
 | `/suivi --fermer` | range un plan terminé dans `_termines/` ; refusé tant qu'il ne l'est pas — et recueille, ou reprend, le verdict facultatif sur la possibilité du plan (Étape 3quinquies) |
+| `/suivi --maquette <chemin> [--titre "<t>"]` | rattache ou remplace la maquette du plan (Étape 3sexies) ; quatrième geste d'écriture, promu aussitôt, annulable |
 
 **L'invariant qui commande tout le reste : le plan est écrit une fois, l'état est
 dérivé à chaque appel.** Le fichier de plan ne porte aucun statut de ticket — le
@@ -24,8 +25,9 @@ Ce qui est **dérivable** (statut d'un ticket, dépendances `blockedBy`, tickets
 nouvellement apparus, conversations ouvertes) est recalculé. Ce qui ne l'est pas
 (**la disjonction des fichiers entre voies**, le découpage en vagues, les gestes
 humains) est du **jugement** : il vit dans le plan, et n'y entre que par l'un des
-trois **gestes d'écriture** — `init`, `--replan`, absorption. Aucun n'attend de
-« ok » : l'utilisateur valide en lisant la page, de toute façon. Le filet, c'est
+quatre **gestes d'écriture** — `init`, `--replan`, absorption, `--maquette`.
+Aucun n'attend de « ok » : l'utilisateur valide en lisant la page, de toute
+façon. Le filet, c'est
 que la version précédente du plan est gardée (`<slug>.prev.json`) et que la page
 nomme l'annulation, `/suivi --annuler`, tant que le geste n'est pas clos.
 
@@ -64,7 +66,9 @@ valeurs exactes `tenu`, `partiel`, `pas tenu`, `trop tôt` ; `<phrase>` — le c
 d'écriture de fichiers dans le même dossier hors dépôt que `<copie>`, jamais
 passée en argument shell ; `<ID>` — un id : celui d'un ticket sous `--ecarter`
 (Étapes 3ter et 3quater), celui d'une possibilité à l'Étape 3quinquies — tel
-que `possibilites` l'imprime en tête de ligne, ou que `fermer` le nomme.
+que `possibilites` l'imprime en tête de ligne, ou que `fermer` le nomme ;
+`<VOIE>` — un id de voie du plan, tel que le plan l'écrit, dans le titre d'une
+conversation lancée par `/go` (Étape 4, « Conversations ouvertes »).
 
 Libellé et nom de fichier sont deux choses, et l'un se dérive de l'autre dans un seul
 sens : `<slug>` se dérive de `<sujet>`, jamais l'inverse, et toujours par la même
@@ -154,13 +158,20 @@ git -C "<chemin_main>" pull --ff-only
 git -C "<chemin_main>" rev-parse --short HEAD
 ```
 
+Retiens si le `pull` a **réussi** ou **échoué** (son code de sortie) : l'Étape 4 le
+passe à l'outil de rendu, `--pull-ok` ou `--pull-echoue`.
+
 Le SHA court rendu ici est celui que la page affichera (Étape 5). Si le `pull` est
 un no-op parce que `main` est déjà à jour, ce n'est pas une raison de s'arrêter : le
 rendu est régénéré quand même.
 
 Si le `pull` échoue (pas de remote, réseau absent, avance locale non poussée),
 continue avec l'état local et **dis-le** dans la ligne d'état : un chiffre présenté
-sans réserve est présumé frais.
+sans réserve est présumé frais. Écris alors le stderr du `pull`, **tel quel**, avec
+`Write`, dans un fichier `pull-stderr.txt` du dossier scratchpad de `<copie>` —
+jamais sous `<chemin_main>` — et retiens son chemin absolu natif : l'outil de rendu
+le recevra avec `--pull-echoue` (Étape 4). La cause affichée sur la page est le
+texte de l'erreur git, jamais un diagnostic que tu rédiges.
 
 ---
 
@@ -283,8 +294,22 @@ les **Étapes 4 à 7**.
    numérotées, voies `V1-a` / `V1-b` / `V1-c`, ordre entre vagues, hors-vagues,
    gestes humains, alertes — toute alerte qui ne concerne qu'une ou quelques voies
    s'écrit en objet `{ texte, voies }` (§ Gabarit du plan), pour être rendue dans
-   la carte de sa vague. D'abord le dossier et son `.gitignore` (Étape 5, point 1),
-   **avant** toute écriture ; puis écris la proposition, au gabarit du plan, dans
+   la carte de sa vague. Tout geste humain s'écrit en objet `{ id, texte }` :
+   `id` = `G` + le plus petit entier libre parmi les ids de gestes du plan,
+   constaté à l'écriture. Une alerte reçoit `nature` quand la déduction serait
+   fausse — une alerte sans voie qui demande une action (`"nature": "alerte"`),
+   une règle qui concerne une voie (`"nature": "regle"`) —, et
+   `"gravite": "haute"` quand elle bloque une voie ou un déploiement. Quand une maquette du sujet est connue — citée par la
+   conversation —, le plan la porte en `maquettes` (§ Gabarit du plan), sous le
+   constat du point 1 de l'Étape 3sexies, pas en texte d'alerte. **Consigne de
+   méthode — maturer toute la vague avant les runs** (sans mécanisme) : avant de
+   lancer les voies d'une vague, ses tickets `maturing` se maturent en un seul
+   `/mature`, puis la maturation est amenée sur `main` par la procédure de commit
+   sous verrou de `commands/sdd-run-lot.md`, Étape 2 (SKILL-230). En cours de vague,
+   seule la re-maturation qui répond à une escalade reste permise, par la même
+   procédure ; la dérivation des commandes (statuts `todo` et `maturing`) n'est pas
+   modifiée. D'abord le
+   dossier et son `.gitignore` (Étape 5, point 1), **avant** toute écriture ; puis écris la proposition, au gabarit du plan, dans
    `<copie>` avec l'outil d'écriture de fichiers (Étape 5, point 3), puis
    dépose-la — première création, sans `--empreinte` :
 
@@ -340,14 +365,17 @@ les **Étapes 4 à 7**.
 met à jour **l'état et le rendu**, et rien d'autre.
 
 ⛔ Il **ne rejoue pas l'analyse** de disjonction des fichiers ; il place au plus
-les tickets en attente (Étape 3ter). La recalculer à chaque appel serait coûteux,
+les tickets en attente et les entrées de `aMaturer` devenues plaçables (Étape
+3ter). La recalculer à chaque appel serait coûteux,
 et surtout **instable d'une fois sur l'autre** — ce qui détruirait l'uniformité
 entre sessions que ce skill existe pour obtenir.
 
 Enchaîne : Étape 0 (résoudre, vérifier la branche, `pull`), Étape 1 (localiser le
 plan), Étape 4 (dériver l'état — l'outil, avec ce que toi seul peux lui fournir),
-Étape 5 (la page qu'il écrit), Étape 3ter (absorber les tickets en attente, s'il
-y en a), Étape 7 (sortie).
+Étape 5 (la page qu'il écrit), Étape 3ter (absorber les tickets en attente et les
+entrées de `aMaturer` devenues plaçables, convertir l'ancienne forme, retirer de
+`aMaturer` les entrées `wont` — chacun de ces gestes la fait jouer à lui seul),
+Étape 7 (sortie).
 
 L'appel de rendu de ce mode passe `--rapport` : c'est de ce JSON que l'Étape 3ter
 tire ses candidats. Ajoute-lui les drapeaux de l'Étape 4 :
@@ -357,9 +385,31 @@ node "$HOME/.claude/tools/suivi/render.mjs" page --plan "<chemin_main>/.claude/s
 ```
 
 Le JSON n'est pas une sortie à relayer : ses champs `ligne` et `lien` sont la
-ligne d'état et le lien de l'Étape 7, ses `aJuger` et `derives` ses deux lignes
-facultatives, mises sous la même forme que sans `--rapport` (« à juger : A, B »,
-« dérives : … »).
+ligne d'état et le lien de l'Étape 7, ses `aJuger`, `sessionsAVerifier`, `aRevoir`
+et `derives` ses lignes facultatives, mises sous la même forme que sans `--rapport`
+(« à juger : A, B », « session à vérifier : … », « disjonction à refaire : V1-b »,
+« dérives : … »). Le rejugement
+des sessions à vérifier (Étape 4) s'y applique.
+
+**Escalades, à chaque rendu de ce mode** (SKILL-231). Lance d'abord, depuis
+`<chemin_main>`, `node "$HOME/.claude/tools/backlog/backlog.mjs" escalations`, puis
+passe `--escalations-lues` et un `--escalade <ID>` par ticket **du plan** qui y
+figure (table de l'Étape 4). Une voie arrêtée sur escalade libère sa place dans
+la limite de 3 voies actives ; une escalade refermée par une re-maturation rend
+sa voie « à revoir ».
+
+**Disjonction à refaire.** Le rendu imprime `disjonction à refaire : <voie>`
+(champ `aRevoir` du JSON) pour chaque voie dont l'escalade vient d'être refermée :
+la nouvelle § Portée a pu toucher les fichiers d'une voie encore active, et la
+disjonction du départ est peut-être fausse. Le jugement reste à toi — pour chaque
+ligne, ouvre la § Portée re-maturée du ticket porteur **et**, si l'escalade a été
+fermée par un ticket traitant (marqueur `→ Traitée par <ID>` de la spec porteuse),
+la § Portée de ce traitant ; compare-les aux `fichiers` de toutes les voies non `✔`
+du plan, bridées comprises ; puis relance le rendu avec `--disjoint <voie>` (aucun
+recouvrement) ou `--recouvre <voie>=<concurrente>` (répétable : la voie attend la
+fin de ses concurrentes). Un traitant hors plan entre par le mécanisme existant des
+tickets « en attente » (Étape 3ter). Ce n'est pas un `--replan` : le plan ne change
+pas.
 
 Ce rendu **clôt** le geste d'écriture précédent, s'il y en avait un ouvert : la
 page perd son bandeau « plan modifié », et `/suivi --annuler` n'est plus offert —
@@ -392,7 +442,18 @@ refuse un fichier modifié depuis sa dernière lecture. La nouvelle analyse s'y
 écrit par **éditions ciblées** de `<copie>`, jamais par réécriture complète ; toute
 alerte qui ne concerne qu'une ou quelques voies s'y écrit en objet
 `{ texte, voies }` — c'est au `--replan` que les alertes en chaîne d'un plan
-existant se rattachent. Puis dépose, et promeus sans attendre :
+existant se rattachent. Gestes et alertes y suivent les règles du point 4 de
+l'Étape 2 (geste en objet `{ id, texte }`, `nature` quand la déduction serait
+fausse, `"gravite": "haute"` quand l'alerte bloque une voie ou un déploiement) ;
+les gestes **en chaîne** d'un plan existant y reçoivent leur `id`, sans que ce
+soit un mouvement (le texte d'un geste est sa clé). Quand une maquette du sujet est connue — citée par la
+conversation, ou par une alerte du plan —, le plan la porte en `maquettes`, sous
+le constat du point 1 de l'Étape 3sexies, pas en texte d'alerte : l'alerte en
+chaîne qui la citait est retirée. Une entrée de `aMaturer` peut y être placée
+dans une voie, ou rangée en `horsVagues` : retire-la alors de `aMaturer` dans le
+même geste — un id n'a qu'un domicile, l'outil refuse sinon le plan. Hors du
+retrait d'une entrée `wont` (Étape 3ter), c'est la seule façon de sortir une
+entrée de `aMaturer` sans la placer. Puis dépose, et promeus sans attendre :
 
 ```bash
 node "$HOME/.claude/tools/suivi/render.mjs" deposer --depuis "<copie>" --plan "<chemin_main>/.claude/suivi/<slug>.draft.json" --empreinte "<empreinte>"
@@ -424,7 +485,10 @@ l'Étape 3ter, qui ne redécoupe rien.
 Les conversations d'implémentation font naître des tickets qui appartiennent au
 sujet. La mise à jour (Étape 3) les **place par un patch** du plan, après le
 rendu : une édition locale, pas un redécoupage, promue sans attendre et
-annulable. Sans candidat, cette étape ne fait rien.
+annulable. Sans candidat, sans entrée de l'ancienne forme (conversion
+ci-dessous) et sans entrée `wont` dans `aMaturer`, cette étape ne fait rien : la
+conversion et le retrait `wont`, qui ne sont pas des candidats, se jouent même
+quand il n'y en a aucun.
 
 **1. Les candidats** — tirés du `--rapport` de l'Étape 3, jamais d'une relecture de
 la page ni d'un recalcul :
@@ -434,16 +498,16 @@ la page ni d'un recalcul :
   patch annulé ou jamais promu ne perd pas le ticket, il redevient candidat au
   `/suivi` suivant — et, l'absorption promouvant sans attendre, il y est
   **replacé d'office**. Seul `--ecarter` (Étape 4) l'en sort pour de bon ;
-- les entrées de `horsVagues` qui portent, dans `alertes`, « à maturer avant
-  placement » (posée par le cas 1 ci-dessous) et dont la spec a **désormais** un
-  § Portée rédigé — le texte d'une alerte objet `{ texte, voies }` est son
-  `texte` : c'est sur lui que porte cette recherche. Le `--rapport` ne porte ni
-  `horsVagues` ni `alertes` : lis-les,
+- les entrées de `aMaturer` (posées par le cas 1 ci-dessous) dont la spec a
+  **désormais** un § Portée rédigé (même critère unique, point 3) et dont le
+  statut n'est ni `wont` ni `parked` — plus, une seule fois par plan, les
+  entrées de l'ancienne forme (conversion ci-dessous). Le `--rapport` ne porte ni
+  `aMaturer`, ni `horsVagues`, ni `alertes` : lis-les,
   avec les `apres` des vagues, dans le fichier de plan lui-même — c'est du jugement
   écrit, pas de l'état, et tu l'éditeras de toute façon par sa copie de travail (`<copie>`).
 
-Un ticket **déjà au plan** — dans une voie, ou dans `horsVagues` sans cette
-alerte — n'est jamais candidat.
+Un ticket **déjà au plan** — dans une voie, dans `horsVagues` hors de l'ancienne
+forme, ou dans `aMaturer` sans § Portée rédigé — n'est jamais candidat.
 
 **2. L'analyse est locale.** L'agent n'ouvre que les specs des tickets candidats.
 Pour chacun, lis **sa** spec et relève les fichiers qu'il touche (son § Portée).
@@ -459,15 +523,31 @@ du ticket. C'est le critère unique de rédaction.
 
 | # | Cas | Placement proposé |
 |---|---|---|
-| 1 | § Portée non rédigé | `horsVagues`, avec une entrée `alertes` « ANALYTICS-13 : à maturer avant placement » |
+| 1 | § Portée non rédigé | `aMaturer` (ex. ANALYTICS-13), aucune entrée `alertes` |
 | 2 | ses fichiers recoupent une seule voie non ✔ | ajouté en queue de ses `tickets` (avant un ticket existant si un `blockedBy` l'impose) ; ses fichiers unis aux `fichiers` de la voie |
 | 3 | ils ne recoupent aucune voie non ✔ | nouvelle voie dans la première vague non entièrement ✔ que les `blockedBy` du ticket ne contredisent pas ; sinon nouvelle vague en fin de plan, `apres` = la dernière vague |
 | 4 | ils recoupent des voies de plusieurs vagues, toutes ordonnées entre elles (chacune atteignable depuis l'autre par la chaîne des `apres`) | ajouté à la voie recoupée de la vague la plus tardive |
 | 5 | ils recoupent deux voies d'une même vague, ou des voies de vagues non ordonnées entre elles | pas de patch : la disjonction est cassée, c'est un redécoupage — une ligne propose `--replan`, le ticket reste en attente |
 
 Plusieurs candidats liés par `blockedBy` vont dans la même voie, ordonnés par
-`blockedBy`. Une entrée de `horsVagues` rédigée entre-temps est **retirée** de
-`horsVagues`, et son alerte d'`alertes`, au moment où elle est placée.
+`blockedBy`. Une entrée de `aMaturer` rédigée entre-temps est **retirée** de
+`aMaturer` au moment où elle est placée (cas 2 à 4) ; en cas 5, elle **reste**
+dans `aMaturer`, avec sa ligne « pas de patch, --replan proposé ». Deux autres
+sorties, sans § Portée à juger : une entrée dont le statut est `wont` est
+**retirée de `aMaturer`** par l'absorption, avec sa ligne au fil
+(`SKILL-255 → retiré de aMaturer (wont)`) ; une entrée `parked` **reste**,
+affichée avec sa pastille, jamais placée, jamais comptée.
+
+**Conversion de l'ancienne forme** (plans écrits avant SKILL-262). L'ancienne
+forme est une entrée de `horsVagues` égale à un id nu `X`, **et** une alerte dont
+le texte commence par `X : à maturer avant placement` — alerte en chaîne, ou
+objet par son `texte`. Chacune est candidate comme une entrée de `aMaturer`,
+mêmes exclusions de statut : § Portée rédigé → placée selon la table (son entrée
+`horsVagues` et son alerte retirées) ; sinon, en cas 5, ou `parked` →
+**convertie** : retirée de `horsVagues`, son alerte retirée d'`alertes`, l'id
+ajouté en queue de `aMaturer` ; `wont` → entrée et alerte retirées. La
+conversion est un placement : elle ouvre le brouillon à elle seule (point 4) et
+a sa ligne au fil (`SKILL-252 → aMaturer (ancienne forme convertie)`).
 
 **Nommage des voies et vagues créées** — déterministe, tiré du plan seul (le
 brouillon est exclusif : l'outil refuse un second brouillon, donc aucune
@@ -485,8 +565,10 @@ Un id créé ne coïncide ainsi avec aucun id existant, de vague ni de voie — 
 peut porter une vague `V1` et une voie `V1`.
 
 **4. Le patch passe par le brouillon, jamais par une réécriture.** Le brouillon
-n'est ouvert que s'il y a au moins un placement à proposer (cas 1 à 4) ; les
-lignes par candidat, elles, sont dues dans tous les cas (voir plus bas). Copie le
+n'est ouvert que s'il y a au moins un placement à proposer (cas 1 à 4), une
+conversion de l'ancienne forme ou un retrait `wont` — chacun l'ouvre à lui
+seul ; les lignes du fil — par candidat, par conversion, par retrait —, elles,
+sont dues dans tous les cas (voir plus bas). Copie le
 plan — **sans**
 `--replan-date` : une absorption n'est pas un redécoupage, `replan` garde sa date,
 puis tire la copie de travail :
@@ -500,7 +582,9 @@ Relis `<copie>` (`Read`) juste après : le shell vient de la réécrire, et `Edi
 refuse un fichier modifié depuis sa dernière lecture. Applique une **édition
 ciblée** de `<copie>` par ticket placé — une alerte que tu écris et qui ne
 concerne qu'une ou quelques voies prend la forme objet `{ texte, voies }`, et
-c'est ici que les alertes en chaîne d'un plan existant se rattachent —, dépose,
+c'est ici que les alertes en chaîne d'un plan existant se rattachent ; un geste
+humain ou une alerte que tu écris suit les règles du point 4 de l'Étape 2 (geste
+en objet `{ id, texte }`, `nature`, `gravite`) —, dépose,
 puis promeus sans attendre, avec les mêmes drapeaux qu'à `page` (Étape 4) :
 
 ```bash
@@ -508,14 +592,15 @@ node "$HOME/.claude/tools/suivi/render.mjs" deposer --depuis "<copie>" --plan "<
 node "$HOME/.claude/tools/suivi/render.mjs" promouvoir --plan "<chemin_main>/.claude/suivi/<slug>.draft.json" --main "<chemin_main>" --empreinte "<empreinte>"
 ```
 
-Le fil reçoit **une ligne par candidat** (Étape 7), même sans brouillon — quand
+Le fil reçoit **une ligne par candidat** (Étape 7), même sans brouillon, plus une
+par entrée de l'ancienne forme convertie et une par entrée `wont` retirée — quand
 tous les candidats relèvent du cas 5, aucun brouillon n'est ouvert, mais chacun a
 sa ligne « pas de patch, --replan proposé » — plus ce que `promouvoir` imprime s'il
 y a eu un patch (les lignes `modifié : …` et `annuler : …`) ; jamais le plan :
 
 ```
 BLG-14 → V2-b, après BLG-12
-ANALYTICS-13 → horsVagues, à maturer
+ANALYTICS-13 → aMaturer
 NAV-20 → pas de patch, --replan proposé
 ```
 
@@ -544,8 +629,8 @@ Seul le cas 5 est un redécoupage, donc seul lui renvoie à `--replan` (Étape 3
 ## Étape 3quater — `--annuler`
 
 `/suivi --annuler` défait **tout** le dernier geste d'écriture — `init`,
-`--replan` ou absorption, amendements compris — tant que la page en porte le
-bandeau « plan modifié ». Le prochain `/suivi` simple clôt le geste : le bandeau
+`--replan`, absorption ou `--maquette`, amendements compris — tant que la page
+en porte le bandeau « plan modifié ». Le prochain `/suivi` simple clôt le geste : le bandeau
 disparaît, l'annulation n'est plus offerte, et revenir en arrière est alors un
 `--replan` (Étape 3bis).
 
@@ -581,7 +666,9 @@ Il refuse — et tu relaies le refus **tel quel**, sans contourner :
 ## Étape 3quinquies — `--fermer`
 
 `/suivi --fermer` range un plan **terminé** — le rendu dit « plan terminé », toutes
-ses voies faites — dans `<chemin_main>/.claude/suivi/_termines/` : plan, copie
+ses voies faites et plus aucune entrée de `aMaturer` qui le retienne (une entrée
+livrée — `merged`, `shipped` —, `wont` ou `parked` ne le retient pas ; sans
+états, toute entrée le retient) — dans `<chemin_main>/.claude/suivi/_termines/` : plan, copie
 précédente éventuelle et page. L'outil met l'entrée du registre global à jour et
 réécrit l'index, où le plan fermé reste grisé, avec son lien vers la page
 déplacée.
@@ -615,7 +702,10 @@ ligne (`pas encore en production : …`) — relaie-la, elle ne bloque rien.
 
 Il refuse — et tu relaies le refus **tel quel**, sans contourner :
 
-- « plan non terminé » : rien à forcer, le plan reste en place ;
+- « plan non terminé » : rien à forcer, le plan reste en place — y compris
+  « plan non terminé : N à maturer avant placement : <ids> », quand toutes les
+  voies sont faites : il ne se ferme qu'une fois ces tickets placés, ou sortis
+  par un `--replan` ;
 - une cible existe déjà en `_termines/` : ne l'écrase pas, dis-le ;
 - un brouillon `<slug>.draft.json` est présent : l'Étape 1 le tranche d'abord ;
 - le plan est déjà fermé (sur un plan de `_termines/`, c'est la reprise
@@ -671,6 +761,97 @@ puis lancer `/suivi` réécrit la page et l'entrée de registre, et l'entrée de
 
 ---
 
+## Étape 3sexies — `--maquette`
+
+`/suivi --maquette <chemin> [--titre "<t>"]` rattache une maquette — typiquement
+produite par `/refonte-ecran` — à un plan **déjà écrit**, sans rejouer
+`--replan` : le plan la porte dans sa clé `maquettes` (§ Gabarit du plan), et la
+page la rend en lien dans son en-tête. C'est le quatrième geste d'écriture : même
+brouillon, promu sans attendre, annulable par `/suivi --annuler` tant que la page
+porte le bandeau « plan modifié ».
+
+Enchaîne : Étape 0 (résoudre, vérifier la branche, `pull`), Étape 1 (localiser le
+plan), puis les cinq points ci-dessous.
+
+1. **Constater le fichier**, par l'outil `Glob` — jamais par un argument shell :
+   `<chemin>` vient de l'utilisateur, le shell n'a pas à le voir.
+   - **d'abord, le worktree** : `<chemin>` — absolu, ou relatif résolu depuis
+     `<chemin_main>` — qui tombe sous un autre checkout du même dépôt, un
+     worktree que le `git worktree list` de l'Étape 0 nomme, → **arrêt** :
+     « la maquette n'est pas encore sur main — `/send` d'abord ». Y compris un
+     worktree rangé **sous** `<chemin_main>`
+     (`<chemin_main>/.claude/worktrees/<nom>/…`) : c'est le checkout **le plus
+     profond** qui contient le chemin qui décide, jamais le seul préfixe
+     `<chemin_main>`. Le lien pointe dans `<chemin_main>`, qui survit aux
+     worktrees ; l'outil refait ce constat au rendu (dérive
+     `maquette pas encore sur main : …`, § Étape 4) ;
+   - `<chemin>` absolu sous `<chemin_main>`, hors de tout worktree → ramené en
+     relatif à `<chemin_main>`, en barres obliques `/` ;
+   - absolu ailleurs, ou relatif qui sort du dépôt (`..`) → **arrêt** : la
+     maquette doit vivre dans le dépôt ;
+   - relatif absent de `<chemin_main>` → **arrêt**, avec le même message
+     « `/send` d'abord » s'il existe dans le checkout de la session, sinon
+     « maquette introuvable : <chemin> ».
+
+   Aucun arrêt n'écrit rien : ni brouillon, ni page.
+2. **Copier le plan en brouillon** — **sans** `--replan-date` : rattacher une
+   maquette n'est pas un redécoupage, `replan` garde sa date —, puis tirer la
+   copie de travail :
+
+   ```bash
+   node "$HOME/.claude/tools/suivi/render.mjs" brouillon --plan "<chemin_main>/.claude/suivi/<slug>.json"
+   node "$HOME/.claude/tools/suivi/render.mjs" extraire --plan "<chemin_main>/.claude/suivi/<slug>.draft.json" --vers "<copie>"
+   ```
+
+   Relis `<copie>` (`Read`) juste après : le shell vient de la réécrire, et `Edit`
+   refuse un fichier modifié depuis sa dernière lecture. Un brouillon déjà
+   présent fait refuser `brouillon` : c'est le régime « brouillon en attente » de
+   l'Étape 1.
+3. **Appliquer les éditions ciblées** de `<copie>`, par `Edit`, jamais une
+   réécriture complète. Le titre est celui de `--titre`, rogné, et vaut
+   `référence` sans lui :
+   - ce titre est déjà porté par une entrée de `maquettes` → son `chemin` est
+     remplacé : la maquette refaite ne laisse pas une périmée à côté, et garder
+     plusieurs maquettes exige un `--titre` à chacune ;
+   - sinon l'entrée `{ "titre": …, "chemin": … }` s'ajoute en fin de
+     `maquettes`, clé créée si absente ;
+   - une alerte en **chaîne** dont le texte cite ce même `<chemin>` est retirée
+     d'`alertes` : elle doublerait le lien ;
+   - même titre **et** même `chemin`, sans alerte à retirer → rien à faire :
+     abandonne le brouillon, dis-le en une ligne, et ne promeus **pas**.
+
+   Le titre s'écrit dans `<copie>` par `Edit`, jamais par un argument shell ; un
+   titre de plusieurs mots se passe entre guillemets, `--titre "page deck v2"`.
+   L'abandon, quand il n'y a rien à faire :
+
+   ```bash
+   node "$HOME/.claude/tools/suivi/render.mjs" abandonner --plan "<chemin_main>/.claude/suivi/<slug>.draft.json"
+   ```
+
+4. **Déposer, puis promouvoir sans attendre**, avec les mêmes drapeaux qu'à
+   `page` (Étape 4) :
+
+   ```bash
+   node "$HOME/.claude/tools/suivi/render.mjs" deposer --depuis "<copie>" --plan "<chemin_main>/.claude/suivi/<slug>.draft.json" --empreinte "<empreinte>"
+   node "$HOME/.claude/tools/suivi/render.mjs" promouvoir --plan "<chemin_main>/.claude/suivi/<slug>.draft.json" --main "<chemin_main>" --empreinte "<empreinte>"
+   ```
+
+5. **Étape 7** — les lignes `modifié : …` et `annuler : /suivi --annuler`, telles
+   que l'outil les imprime ; jamais le plan.
+
+**Geste déjà ouvert : `--maquette` l'amende.** Lancé pendant qu'un geste
+d'écriture est ouvert — après un `init`, un `--replan` ou une absorption, avant
+un `/suivi` simple —, `--maquette` amende ce geste : c'est déjà la règle du point
+6 de l'Étape 2 (même geste, diff cumulé). Coût assumé : la sortie relaie alors
+**tous** les mouvements du geste, pas la seule maquette — après un `init`,
+`modifié : plan créé : …` —, et `/suivi --annuler` défait le tout : après un
+`init`, le plan entier.
+
+⛔ **Pas d'Étape 6** : le titre de la conversation ne se rejoue pas au
+rattachement d'une maquette.
+
+---
+
 ## Étape 4 — Dériver l'état depuis `main`
 
 Tout ce qui suit se lit dans `<chemin_main>`, jamais dans le plan. Le calcul est
@@ -692,23 +873,52 @@ L'outil ne voit pas le harnais, et il ne juge pas. Tout le reste, il le calcule.
 | `--signaler` (répétable) | un ticket « à juger » que tu rattaches au sujet | `--signaler ANALYTICS-13` |
 | `--ecarter` (répétable) | un ticket « à juger » ou en attente que tu écartes | `--ecarter PRICE-16` |
 | `--fait` / `--pas-fait` (répétables) | une voie que l'utilisateur déclare faite, ou plus faite | `--fait V1-a` |
-| `--pull-echoue` | le `pull` de l'Étape 0 a échoué : la ligne d'état dira « état local » | |
+| `--geste-fait` / `--geste-pas-fait` (répétables) | un geste humain (par son `id`) que l'utilisateur déclare fait, ou plus fait — comme `--fait` pour une voie humaine | `--geste-fait G1` |
+| `--escalations-lues` | tu as lancé `node "$HOME/.claude/tools/backlog/backlog.mjs" escalations` depuis `<chemin_main>` **pour ce rendu** ; sans lui, l'outil ne bascule rien (une escalade fermée ne se déduit pas d'une absence de drapeau) | |
+| `--escalade` (répétable) | un ticket **du plan** qui figure dans cette sortie — son id est le premier champ de la ligne, jusqu'au premier ` · ` ; exige `--escalations-lues` | `--escalations-lues --escalade BREW-47` |
+| `--disjoint` / `--recouvre` (répétables) | lève « disjonction à refaire » d'une voie, après le jugement de l'Étape 3 : `--disjoint <voie>` (aucun recouvrement), ou `--recouvre <voie>=<concurrente>` (la voie attend la fin de sa concurrente) | `--recouvre V1-b=V1-c` |
+| `--pull-ok` | le `pull` de l'Étape 0 a **réussi** ; à passer à tout verbe de rendu qui suit l'Étape 0 | |
+| `--pull-echoue` | le `pull` de l'Étape 0 a échoué : la ligne d'état dira « état local » ; à passer à tout verbe de rendu qui suit l'Étape 0 | |
+| `--pull-cause-fichier` | le fichier où l'Étape 0 a écrit le stderr du `pull` échoué : l'outil en lit la ligne `fatal:` / `error:` ; exige `--pull-echoue`, refusé avec `--pull-ok` ; à passer à tout verbe de rendu qui suit l'Étape 0 | `--pull-echoue --pull-cause-fichier "/chemin/vers/pull-stderr.txt"` |
 | `--rapport` | un JSON unique à la place des lignes (Étape 7) | |
 
-**Conversations ouvertes** — via l'outil `list_sessions` du harnais. Le
+Sans `--pull-ok` ni `--pull-echoue`, l'état du `pull` est **inconnu** et la page le
+dit : un succès ne se déduit pas d'une absence de drapeau — passe l'un des deux dès
+que tu as joué l'Étape 0.
+
+**Conversations ouvertes** — via l'outil `list_sessions` du harnais. Une règle
+**certaine** passe d'abord : une conversation lancée par `/go` (SKILL-273) est
+titrée exactement `<VOIE> · <sujet>`, où `<VOIE>` est un id de voie de ce plan
+et `<sujet>` le sujet de ce plan ; le titre fait au plus 59 caractères, le sujet
+coupé à droite si besoin, sans points de suspension (la règle de l'Étape 6 de
+`/go`). Elle va en `--conv`, la voie puis le titre entier :
+`--conv "V3-a=V3-a · menu + bandes cast-rate"`. Une conversation titrée sur un
+id de voie de ce plan mais un **autre** sujet (ni ce sujet, ni sa coupe)
+appartient à un autre plan : elle est **écartée** de ce rendu, ni `--conv` ni
+`--conv-orpheline`, et l'heuristique qui suit ne la reprend pas, même si son
+titre nomme une voie de ce plan. Pour les conversations qu'aucune de ces deux règles ne traite, le
 rattachement d'une conversation à une voie est une **heuristique** fondée sur le
 titre de session : elle capte `SDD run ticket PARTNER-12`, elle rate
 `Escalades hors lot signalées`. Ne présente jamais ce rattachement comme certain :
 une conversation rattachée va en `--conv`, une conversation qui ne l'a pas pu en
 `--conv-orpheline` (§ Régimes).
 
+**Session à vérifier** (SKILL-215) — quand le libellé d'une `--conv` cite au moins
+un id de ticket étranger à la voie, l'outil le dit sur une ligne « session à
+vérifier : « <libellé> » (<voie>) nomme <ids>, la voie porte <ids> » (ou « la voie
+ne porte aucun ticket »). Ce n'est pas un refus : le rattachement reste fait, et la
+page marque la session. **Rejuge-le** : la session appartient à une autre voie →
+relance avec la bonne ; à aucune → `--conv-orpheline` ; légitime (un lot qui couvre
+plusieurs voies) → garde-la, la page la marquera. Ne la retire jamais en silence.
+
 **À juger** — un ticket né dans la plage, que rien ne rattache au sujet. L'outil le
 liste sur **une** ligne de sa sortie (« à juger : A, B, C ») et ne le met pas sur la
 page. Trancher est du jugement : pose la question à l'utilisateur, puis relance
 avec `--signaler` ou `--ecarter`.
 
-Un id inconnu — voie absente du plan, ticket absent du backlog — fait échouer la
-commande en le nommant : corrige l'argument, ne le retire pas en silence.
+Un id inconnu — voie absente du plan, geste sans cet `id` au plan, ticket absent
+du backlog — fait échouer la commande en le nommant : corrige l'argument, ne le
+retire pas en silence.
 
 ### Ce que l'outil calcule — son contrat
 
@@ -744,6 +954,34 @@ commande en le nommant : corrige l'argument, ne le retire pas en silence.
   tickets **du plan** : c'est le `→ merged` de la ligne différentielle.
 - **Voies déclarées faites** — reportées d'un rendu au suivant par la page
   elle-même, jusqu'à un `--pas-fait`.
+- **Gestes déclarés faits** — reportés de même, jusqu'à un `--geste-pas-fait`,
+  par la paire (`id`, `texte`) : un geste retiré du plan sort de la liste, un
+  geste neuf qui reprendrait son `id` n'hérite pas de son état, et corriger le
+  texte d'un geste fait le rend non fait — à redéclarer.
+- **Limite : au plus 3 voies actives** (`VOIES_ACTIVES_MAX`, **par plan** : deux
+  plans sur un même dépôt ont chacun leurs 3). Chaque `/send` délégué tient le
+  verrou de `main` 10 à 25 min : au-delà, la file grossit plus vite qu'elle ne se
+  vide. Une voie est *active* quand elle est non humaine, `▶`, et pas arrêtée sur
+  escalade ; les voies humaines ne comptent pas. Des voies lançables, seules les
+  places libres (3 moins les actives), **dans l'ordre du plan**, gardent leur
+  commande active : les autres sont « en attente d'une voie libre », et la raison
+  nomme les voies qui occupent les places — un `wip` résiduel se voit. Sans
+  `backlog.json`, aucune commande n'existe : pas de limite.
+- **Voie arrêtée sur escalade.** Une voie non `✔` dont un ticket est passé en
+  `--escalade` est arrêtée : sa commande est inactive (« escalade ouverte sur
+  <ID> — à arbitrer »), et elle libère sa place. Une voie `✔` ne l'est jamais :
+  son escalade relève d'un ticket traitant, pas de la voie.
+- **Disjonction à refaire.** L'outil reporte, de page en page, trois données :
+  `escaladees` (les voies arrêtées), `aRevoir` (celles dont la disjonction est à
+  refaire) et `recouvrements` (les paires voie → concurrentes), filtrées sur les
+  voies du plan — `escaladees` n'est recalculée qu'avec `--escalations-lues` ;
+  sans lui, elle est reportée telle quelle et ses voies restent arrêtées (la
+  raison nomme alors les tickets non finis de la voie).
+  Une voie arrêtée au rendu précédent, plus arrêtée avec `--escalations-lues` et
+  pas `✔`, entre en `aRevoir` : l'outil imprime `disjonction à refaire :
+  <voie>` et sa commande reste inactive jusqu'à `--disjoint` ou `--recouvre`
+  (Étape 3). Un recouvrement tient tant qu'une concurrente n'est pas `✔` ; une
+  concurrente retirée du plan est oubliée.
 
 **Marqueurs de voie**, dérivés et non stockés. Une voie porte des `tickets`, des
 `etapes`, ou les deux :
@@ -765,8 +1003,9 @@ son `attend` liste les ids de `apres` non satisfaits. Son **état**, première r
 qui s'applique : `faite` (au moins une voie, toutes `✔`) · `bloquee` (`attend` non
 vide) · `ouverte`. Elle porte aussi ses tickets faits / total — les siens : un
 ticket présent dans deux vagues compte dans chacune ; le score de la page reste
-celui des tickets uniques du plan. « Voies libres » = voies `○` des vagues
-débloquées, voies humaines comprises. Les listes `maintenant` / `puis` / `fait`
+celui des tickets uniques du plan. « Voies libres » = voies lançables après la
+limite, plus les voies humaines `○` des vagues débloquées (sans `backlog.json`, la
+règle d'avant : voies `○` des vagues débloquées, humaines comprises). Les listes `maintenant` / `puis` / `fait`
 restent dans les données ; la page, elle, rend par vagues (§ Gabarit du rendu).
 
 **Commande par voie.** Pour chaque voie non humaine, l'outil dérive la commande
@@ -774,15 +1013,27 @@ restent dans les données ; la page, elle, rend par vagues (§ Gabarit du rendu)
 `todo` ou `maturing` — `merged`, `shipped`, `wont`, `parked`, `wip` et un id absent
 du backlog en sont exclus. Aucun id restant, voie humaine, ou plan sans états → pas
 de commande. La commande est **active** seulement si la voie est libre (`○`, vague
-débloquée) ; sinon la page l'affiche grisée, sans bouton, avec sa **raison**, la
-première qui s'applique : « X en cours — la suite attend » (un ticket `wip`),
-« conversation « … » en cours », « attend V2-a » (vague bloquée). Une commande par
-voie, jamais par vague : `/sdd-run-lot` est séquentiel, une voie parallèle = une
-session.
+débloquée), ni arrêtée sur escalade, ni à revoir, ni en recouvrement, et qu'une
+place reste dans la limite de 3 voies actives ; la page ne montre que les commandes
+actives, dans « À lancer » de Maintenant, chacune avec son bouton Copier (§ Gabarit
+du rendu). Une commande non active n'est affichée nulle part : la carte de la voie,
+dans « Vagues », porte à sa place sa **raison**, la première qui s'applique :
+« escalade ouverte sur <ID> — à arbitrer », « X en cours — la suite attend » (un
+ticket `wip`), « conversation « … » en cours », « attend V2-a » (vague bloquée),
+« re-maturée après escalade — disjonction à refaire », « attend <concurrentes>
+(recouvrement après re-maturation) », et en dernier « en attente d'une voie libre
+(<voies actives> en cours, au plus 3) » — qui ne vaut que pour une voie lançable
+sans la limite, et que la page ne range pas parmi les voies bloquées.
+**Ordre des raisons** : `escalade` · `wip` · `conversation` · `vague bloquée` · `disjonction à refaire` · `recouvrement` · `en attente d'une voie libre`.
+Une commande par voie, jamais par vague : `/sdd-run-lot` est
+séquentiel, une voie parallèle = une session.
 
 **Dérives à signaler** (jamais à corriger tout seul) : un ticket du plan absent de
 `main`, un ticket nouveau rattachable au sujet, une conversation non rattachable, un
-SHA mort. L'outil les imprime sur une ligne.
+SHA mort, une maquette introuvable, invalide ou restée dans un worktree rangé sous
+`<chemin_main>` (`maquette introuvable : …`, `maquette invalide : …`,
+`maquette pas encore sur main : …` — le plan se rend quand même, sans son lien).
+L'outil les imprime sur une ligne.
 
 ---
 
@@ -821,8 +1072,8 @@ pilotage jetable.
 
 **2. Le plan** — `<chemin_main>/.claude/suivi/<slug>.json`, au gabarit ci-dessous.
 Il n'est jamais écrit directement : il naît du **renommage** d'un brouillon, promu
-dès son dépôt (`promouvoir`, Étape 2, point 5), à l'`init`, au `--replan` et à
-l'absorption (Étape 3ter) seulement. Le fichier
+dès son dépôt (`promouvoir`, Étape 2, point 5), à l'`init`, au `--replan`, à
+l'absorption (Étape 3ter) et au `--maquette` (Étape 3sexies) seulement. Le fichier
 est nommé par le **slug** ; le **libellé** vit à l'intérieur, dans sa clé `sujet`
 (§ Substitutions).
 
@@ -839,9 +1090,9 @@ en cours (Étape 2). Il n'est plus écrit directement par l'agent : à l'`init`,
 l'agent écrit la proposition dans `<copie>`, hors du dépôt, avec l'outil
 d'écriture de fichiers, pas par un heredoc shell — un plan contient des
 apostrophes et des accolades qu'un heredoc mange en silence —, puis l'outil
-(`deposer`) la dépose dans le brouillon. Au `--replan` et à l'absorption,
-c'est l'outil qui copie le plan en brouillon (`brouillon`), puis en `<copie>`
-(`extraire`) pour l'amendement (Étapes 3bis et 3ter). Sa page,
+(`deposer`) la dépose dans le brouillon. Au `--replan`, à l'absorption et au
+`--maquette`, c'est l'outil qui copie le plan en brouillon (`brouillon`), puis en
+`<copie>` (`extraire`) pour l'amendement (Étapes 3bis, 3ter et 3sexies). Sa page,
 `<slug>.draft.html`, porte le bandeau « PROPOSITION — rien
 n'est figé » ; elle lit `<slug>.html` comme page précédente, sans jamais l'écrire.
 
@@ -855,10 +1106,11 @@ page laissée sur un écran est présumée vraie.
 Elle porte donc, toujours :
 
 - l'horodatage de génération et le SHA court de `main` ;
-- un compteur d'âge calculé **côté client**, qui avance seul et signale visuellement
-  le vieillissement (neutre sous 15 min, atténué au-delà, franchement marqué au-delà
-  d'une heure), écrit dans son **propre** élément — jamais sur l'en-tête, qu'il
-  effacerait ;
+- un compteur d'âge calculé **côté client**, qui avance seul et marque le
+  vieillissement d'un plan **actif** rendu il y a plus d'une heure — jamais sur un
+  plan terminé, qui n'a pas d'alerte de fraîcheur (P5), ni en rouge, réservé au
+  cassé (P4) —, écrit dans son
+  **propre** élément — jamais sur l'en-tête, qu'il effacerait ;
 - un rechargement périodique. Il ne rend pas la page plus fraîche — seul un appel au
   skill la met à jour — mais le compteur, lui, continue de dire la vérité ;
 - un lien vers l'index global des plans.
@@ -914,15 +1166,19 @@ obliques) :
   file:///C:/Users/…/whereismycard/.claude/suivi/menu-bandes-cast-rate.html
 ```
 
-L'outil ajoute **au plus une** ligne « à juger : A, B, C » et **au plus une** ligne
-de dérives, et seulement si elles portent quelque chose (Étape 4). Tu ajoutes, toi,
-au plus une ligne : un renommage refusé (Étape 6). Quand l'Étape 3ter a au moins
-un candidat, ses lignes — **une par candidat**, même sans patch (un candidat du
-cas 5 seul a sa ligne « pas de patch, --replan proposé ») — s'ajoutent à ces
-lignes-là : elles disent où chaque ticket a été placé par un patch **déjà
+L'outil ajoute **au plus une** ligne « à juger : A, B, C », **une** ligne « session
+à vérifier » par conversation concernée, **une** ligne « disjonction à refaire :
+<voie> » par voie concernée (Étape 3) et **au plus une** ligne de dérives — dans
+cet ordre —, et seulement si elles portent quelque chose (Étape 4). Tu ajoutes, toi,
+au plus une ligne : un renommage refusé (Étape 6). Quand l'Étape 3ter a quelque
+chose à traiter — un candidat, une entrée de l'ancienne forme à convertir, une
+entrée `wont` à retirer de `aMaturer` —, ses lignes — **une par candidat**, même
+sans patch (un candidat du cas 5 seul a sa ligne « pas de patch, --replan
+proposé »), plus une par conversion de l'ancienne forme et une par retrait
+`wont` — s'ajoutent à ces lignes-là : elles disent où chaque ticket a été placé par un patch **déjà
 promu** — la page définitive en montre le résultat, il n'y a pas de brouillon à
 relayer — et, pour le cas 5, le `--replan` qui reste à décider. Après une
-promotion (Étapes 2, 3bis, 3ter), le fil reçoit aussi, **telles que l'outil les
+promotion (Étapes 2, 3bis, 3ter, 3sexies), le fil reçoit aussi, **telles que l'outil les
 imprime**, les lignes `modifié : …` — une par mouvement du geste, calculées par
 l'outil, jamais rédigées par toi — puis la ligne `annuler : …`, qui nomme
 `/suivi --annuler` (si la copie précédente a disparu en cours de geste, l'outil
@@ -947,14 +1203,14 @@ reste vraie pour ce qu'elle décrit.
 
 Avec `--rapport`, l'outil imprime **à la place** un JSON unique — voies (id, vague,
 marqueur, tickets, étapes, fichiers), tickets en attente, tickets à juger, dérives,
-ligne d'état, lien, et, après une promotion, `mouvements` et `annulation` (leurs
+sessions à vérifier (`sessionsAVerifier`), voies à revoir (`aRevoir`), ligne d'état, lien, et, après une promotion, `mouvements` et `annulation` (leurs
 équivalents des lignes `modifié : …` et `annuler : …`, `null` hors promotion — et
 aussi sous une promotion dont la copie précédente a disparu : rien de calculable,
 rien d'annulable).
 C'est le contrat de l'outil pour un consommateur programmatique
 — l'Étape 3ter —, pas une sortie à relayer : n'en recopie jamais le JSON dans le
-fil. Seuls ses champs `ligne` et `lien`, et ses `aJuger` et `derives` mis en
-lignes, en passent (Étape 3) — et, sous une promotion, ses `mouvements` et son
+fil. Seuls ses champs `ligne` et `lien`, et ses `aJuger`, `sessionsAVerifier`,
+`aRevoir` et `derives` mis en lignes, en passent (Étape 3) — et, sous une promotion, ses `mouvements` et son
 `annulation`, mis sous la même forme.
 
 ---
@@ -971,6 +1227,7 @@ clé `sujet` porte le **libellé** ; le nom du fichier en est le slug (§ Substi
   "cree": "2026-09-06",
   "replan": "2026-09-06",
   "possibilite": "COMBO",
+  "maquettes": [{ "titre": "référence", "chemin": "design-preview/deck-page-02-maquette.html" }],
   "vagues": [
     {
       "id": "V1",
@@ -994,13 +1251,23 @@ clé `sujet` porte le **libellé** ; le nom du fichier en est le slug (§ Substi
     }
   ],
   "horsVagues": ["GROWTH-15", "PRICE-16"],
-  "gestesHumains": ["POST /api/admin/recompute-cast-rate-all — après déploiement de PRICE-15"],
+  "aMaturer": ["ANALYTICS-13"],
+  "gestesHumains": [{ "id": "G1", "texte": "POST /api/admin/recompute-cast-rate-all — après déploiement de PRICE-15" }],
   "alertes": [
     "ANALYTICS-12 : prémisse fausse (analyzeDeck est pip-agnostique), re-qualifier avant de maturer",
-    { "texte": "V1-b : PRECON-06 touche le cache des précons, relancer la purge après livraison", "voies": ["V1-b"] }
+    { "texte": "V1-b : PRECON-06 touche le cache des précons, relancer la purge après livraison", "voies": ["V1-b"] },
+    { "texte": "Gel des déploiements : rien en prod avant la bascule des prix", "nature": "alerte", "gravite": "haute" }
   ]
 }
 ```
+
+Un geste humain est une chaîne, ou un objet `{ id, texte }` : `id` non vide et
+**unique** parmi les gestes du plan, `texte` non vide ; toute autre forme fait
+échouer l'outil en nommant le geste. Un geste en chaîne reste valide, sans
+migration — son état n'est pas dit. L'**état** d'un geste (fait ou non) n'est
+**pas** dans le plan : l'`id` est une clé de structure, et c'est
+`--geste-fait <id>` (Étape 4) qui déclare un geste fait, reporté ensuite de page
+en page — comme `--fait` pour une voie humaine.
 
 `possibilite` est facultative ; absente = plan non rattaché. Ne la recopie dans un
 plan que sur une réponse de l'Étape 2 — la valeur du gabarit n'est qu'un exemple.
@@ -1008,21 +1275,65 @@ Elle porte l'**id** d'une possibilité (son `id:` de frontmatter), jamais un nom
 fichier ; elle ne sert qu'au verdict de la fermeture (Étape 3quinquies). Une
 valeur qui n'est pas une chaîne non vide est ignorée, avec un avertissement.
 
+`maquettes` est facultative ; absente = aucune maquette, sans migration. Chaque
+entrée est `{ titre, chemin }` : `chemin` est **relatif** à `<chemin_main>`, sans
+en sortir ; `titre` est unique dans le plan (comparé rogné). La page rend chaque
+maquette en lien dans son en-tête. Une entrée invalide (forme, chemin absolu ou
+hors du dépôt, titre en double), un fichier absent de `<chemin_main>` ou un
+fichier d'un worktree rangé sous `<chemin_main>` (`.claude/worktrees/<nom>/…`)
+n'est **pas** rendu et devient une dérive — jamais un échec : le plan se rend, se
+promeut et se ferme quand même. La valeur du gabarit n'est qu'un **exemple, à ne
+pas recopier** : la clé ne s'écrit que sur une maquette constatée (Étape 3sexies,
+point 1).
+
+`horsVagues` et `aMaturer` ne portent pas la même population. `horsVagues` :
+ce que l'`init` ou un `--replan` a jugé **hors du découpage** — on le connaît, on
+ne le planifie pas ici. `aMaturer` : les tickets **rattachés au plan et à
+faire**, que l'absorption n'a pas pu placer faute de § Portée rédigé (Étape
+3ter, cas 1) ; la page les montre sous « À maturer avant placement », et un plan
+n'est pas terminé tant qu'il y reste une entrée ni livrée, ni `wont`, ni
+`parked` (sans états, toute entrée le retient). Chaque entrée de `aMaturer` est un **id nu**
+(`"SKILL-252"`, rien d'autre) ; toute autre forme fait échouer l'outil en
+nommant `aMaturer`. Un id a **un seul domicile** dans le plan — une voie,
+`horsVagues` ou `aMaturer` — : l'outil refuse un plan qui en donne deux, en
+nommant l'id. `aMaturer` est facultative ; absente = vide, sans migration.
+
 `tickets` est **ordonné** : c'est la séquence interne à la voie. `apres` porte la
 dépendance **entre** vagues. Une voie sans `tickets` mais avec `etapes` est une
 entrée non-ticket ; `humain: true` marque celles que seul l'utilisateur peut faire.
 
-Une alerte est une chaîne, ou un objet `{ texte, voies }` dont `voies` cite au
-moins une **voie** du plan. L'alerte objet est rendue dans la carte de la vague de
-chacune de ses voies — une seule fois par vague ; l'alerte chaîne reste dans la
-section globale « Alertes », numérotée. Le rattachement se lit dans cette
-donnée, jamais en cherchant un id dans le texte. Toute autre forme fait échouer
-l'outil en nommant l'alerte ; les plans aux alertes toutes en chaîne restent
-valides sans migration.
+Une alerte est une chaîne, ou un objet `{ texte, voies, nature, gravite }` dont
+seul `texte` est requis : `voies`, présent, cite au moins une **voie** du plan ;
+`nature` vaut `alerte` (elle demande une action) ou `regle` (elle se consulte) ;
+`gravite` vaut `haute` ou `normale`. Toute autre forme fait échouer l'outil en
+nommant l'alerte ; les plans aux alertes toutes en chaîne restent valides sans
+migration. `nature` absente se **déduit** : `voies` non vide → `alerte`, sinon
+`regle` — une chaîne est une règle. Une `gravite` sur une règle, nature écrite
+ou déduite, fait échouer l'outil : une règle n'a pas de gravité, écris
+`"nature": "alerte"` si elle demande une action. La page range une alerte selon
+sa nature. Une `alerte` à voies vit dans la carte d'**une seule** vague : celle
+de sa **première voie** (`voies[0]`), ou la vague en attente (⏸) que son texte
+nomme par son id — le seul cas où la page lit un id dans le texte pour la
+ranger ; ses autres voies ne la répètent pas. Elle y est active, en clair, ou
+historique — sa voie est faite, ou son texte nomme un ticket clos — et alors
+repliée derrière « ▸ N alertes sur du travail fait » ; l'index des alertes,
+sous Maintenant, renvoie à sa voie. Une `alerte` sans voie ne vit que dans
+l'index des alertes, libellé sans lien, comptée par ⚠ tant qu'elle est active.
+Parmi les actives, d'une carte comme de l'index, une `haute` passe d'abord,
+précédée de « prioritaire ». Une `regle`, avec ou sans voies, est une **règle
+du plan** : neutre, repliée en bas de page sous « Règles du plan », hors des
+cartes et de l'index. Une alerte en chaîne n'apparaît donc ni dans une
+carte de vague ni dans l'index des alertes.
 
 ---
 
 ## Gabarit du rendu
+
+Règles de l'écran : `rules/suivi.md` (principes de la famille) et
+`rules/page-plan-suivi.md` (principes de la page d'un plan) — à **ouvrir** avant
+de toucher `tools/suivi/page.html`. Elles sont path-scopées sur `tools/suivi/**`
+et `tools/suivi/page.html` : elles ne s'injectent pas d'elles-mêmes hors d'une
+session lancée dans `~/.claude`.
 
 La structure que le gabarit fixe `tools/suivi/page.html` rend, pour la page
 définitive comme pour la page d'un brouillon ; la page en est la seule sortie
@@ -1030,95 +1341,180 @@ complète. Tenue identique au gabarit par le groupe A19 bis de
 `__tests__/suivi-render-coherence.test.js`.
 
 ```
-◆ SUIVI — menu + bandes cast-rate                                          3 / 12
-whereismycard · main 3726cfef · 06/09 08:14 · il y a 4 min · index des plans
-███ ░░░░ ░░░ ░░░   V0 · V1 · V2 · V3 — un segment par vague, largeur ∝ ses tickets
+← index des plans
+menu + bandes cast-rate   actif                                            9 / 14
+whereismycard · à jour avec main 3726cfef · pull OK · généré à 08:14 (il y a 4 min) · maquette : référence
+✋ 5 à toi · ○ 1 à lancer · ▶ 1 en cours · ⊘ 1 bloquée · ⏸ 3 attendent · ⚠ 2 alertes
+Depuis le dernier point (9b1e0c42) : 1 livré · 2 ouverts ▾        tickets livrés dans les vagues
 depuis le dernier point (9b1e0c42) : PARTNER-12 → merged · ANALYTICS-13, PRICE-16 ouverts
+              hors vagues : 1 todo · 1 à maturer · à maturer avant placement : 1 · en attente : 2
 
-  ↻ plan modifié le 2026-09-06
-    V1-b : + PRECON-07
-    hors vagues : + PRICE-16
-    Pas d'accord ? /suivi --annuler — possible tant que ce bandeau est affiché
+  Dérive. maquette introuvable : design-preview/ancienne.html
+    Signalée, jamais corrigée seule.
+  Dérive. conversation non rattachée : « Escalades hors lot signalées »
+    Signalée, jamais corrigée seule.
 
-À LANCER   2 voies libres · une session par voie
-  V1-c  nav
+MAINTENANT
+À TOI   ✋ gestes que personne ne fera à ta place
+  V1-a  calibration deux passes                                    → débloque V2
+        /relais-calibration --deux-passes                               [Copier]
+        avec puis sans manaCost
+  ✋    POST /api/admin/recompute-cast-rate-all, après PRICE-15   de tout le plan
+  ✋    vérifier le cron de purge en prod                         de tout le plan
+  ✋    relire la page tarifs                                     de tout le plan
+        + 1 autre ↓
+À LANCER   1 voie · une session par voie
+  V1-c  nav                                          → débloque V3 · 1 fichier
         /sdd-run-lot NAV-13                                             [Copier]
-  V1-a  calibration deux passes                          ← TOI, geste humain
-  V1-b  précons                          ▶ PRECON-06 en cours — la suite attend
-        /sdd-run-lot PRECON-07                              grisée, sans bouton
+EN COURS
+  V1-b  précons   PRECON-05 ✓ · PRECON-06 ▶ wip · PRECON-07 todo · ▶ depuis 2 j · session « Précons »
+
+  ↻ modifié le 06/09 · 1 voie · 1 autre mouvement          détail  /suivi --annuler
+
+ALERTES   2 alertes actives                (grand écran ; en deçà : « ▸ ⚠ 2 alertes actives », replié)
+  prioritaire Gel des déploiements                                   sans voie : sans lien
+  PRECON-06 touche le cache des précons, relancer la purge…          → lien vers V1-b
+  ▸ 1 alerte sur du travail fait
 
 VAGUES   4 vagues · 1 faite
-  ▸ déplier les vagues faites
-  ● V0  quick wins — sans prérequis                                 faite · 3/3
-  ● V1  parallèle complet — sans prérequis · 3 voies ∥          en cours · 0/3
-      V1-a  calibration deux passes                                           ○
-            ✋ relais calibration avec puis sans manaCost
-            ← TOI, geste humain
-      V1-b  précons                                                           ▶
-            PRECON-06 ▶ wip → PRECON-07 todo
-            /sdd-run-lot PRECON-07                          grisée, sans bouton
-            PRECON-06 en cours — la suite attend
-            conv « Précons »
-      V1-c  nav                                                               ○
+  ███ ██░░░░░░ ░░░░ ░░░░   un segment cliquable par vague, largeur ∝ ses tickets
+  V0 ✓  V1 ▶     V2 ⏸  V3 ⏸   étiquette d'une vague faite omise si trop étroite, jamais coupée
+  ▸ tout déplier
+  ▸ V0  ✓ quick wins · 3 tickets · finie il y a 2 j
+  ◉ V1  parallèle complet — sans prérequis · 4 voies ∥, fichiers disjoints   ▶ en cours · 1/5
+      ▬▬▬▬▬▬▬▬▬▬▬░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ jauge de 4 px
+      V1-a  calibration deux passes                                    ✋ à toi
+            → débloque V2
+      V1-b  précons                                                 ▶ en cours
+            PRECON-05 ✓ → PRECON-06 ▶ wip → PRECON-07 todo
+            → débloque V3
+      V1-c  nav                                                     ○ à lancer
             NAV-13 todo
-            /sdd-run-lot NAV-13                                         [Copier]
+            → débloque V3
             ▸ 1 fichier
-      ⚠ V1-b : PRECON-06 touche le cache des précons, relancer la purge après livraison
-  ○ V2  analytics — après V1-a · 2 voies ∥                          attend V1-a
-      V2-a  analytics                                                         ○
+      V1-d  tarifs                                                  ⊘ bloquée
+            PRICE-15 todo
+            aucune commande générée
+      ⚠ PRECON-06 touche le cache des précons, relancer la purge après livraison
+      ▸ 1 alerte sur du travail fait
+  ⏸ V2  analytics — attend V1-a · 2 voies ∥, fichiers disjoints               ⏸ attend
+      V2-a  analytics                                                  ⏸ attend
             ANALYTICS-13 todo → ANALYTICS-10 todo
-            /sdd-run-lot ANALYTICS-13 ANALYTICS-10          grisée, sans bouton
-            attend V1-a
-      V2-b  seo                                                               ○
+      V2-b  seo                                                        ⏸ attend
             SEO-53 todo
-            /sdd-run-lot SEO-53                             grisée, sans bouton
-            attend V1-a
-  ○ V3  nav suite — après V1-b, V1-c                          attend V1-b, V1-c
-      V3-a  nav suite                                                         ○
+  ⏸ V3  nav suite — attend V1-b, V1-c                                         ⏸ attend
+      V3-a  nav suite                                                  ⏸ attend
             NAV-17 todo → NAV-18 todo → NAV-04 todo
-            /sdd-run-lot NAV-17 NAV-18 NAV-04               grisée, sans bouton
-            attend V1-b, V1-c
 
-ALERTES   1 · règles transverses du plan
-  1  ANALYTICS-12 : prémisse fausse (analyzeDeck est pip-agnostique)
+⚠ GESTE HUMAIN   de tout le plan, au-delà des trois de « À toi »
+  ✋ prévenir le support avant la bascule des prix
+
+GESTES FAITS   1 geste · déclarés faits                                     ▸ replié
+  ✓ fait  purger les données de recette
 
 EN ATTENTE   nés depuis un point précédent, rattachés au sujet — pas encore placés
   NAV-30 (4f2a9c1) · PRICE-40 (e5d2a07) — signalé
 
+À MATURER AVANT PLACEMENT   rattachés au sujet — pas encore dans une voie
+  SEO-61 à maturer
+
 HORS VAGUES
   GROWTH-15 todo · PRICE-16 à maturer
 
-⚠ GESTE HUMAIN   personne ne peut le faire à ta place
-  POST /api/admin/recompute-cast-rate-all — après déploiement de PRICE-15
+RÈGLES DU PLAN   1 règle · à consulter                                        ▸ replié
+  ANALYTICS-12 : prémisse fausse (analyzeDeck est pip-agnostique)
 
-DÉRIVES   signalées, jamais corrigées seules
-  conversation non rattachée : « Escalades hors lot signalées »
-
-○ pas commencé   ▶ en cours   ✔ fait          Aucun fichier suivi par git n'a été modifié.
+○ à lancer · ▶ en cours · ✓ fait · ⏸ attend · ⊘ bloquée · ✋ à toi · ⚠ alerte     Aucun fichier suivi par git n'a été modifié.
 ```
 
-La page s'ouvre sur l'en-tête — sujet, dépôt, SHA, âge, lien vers l'index, et le
-score des tickets livrés — puis la **barre segmentée** : un segment par vague,
-dans l'ordre du plan, large en proportion de ses tickets, rempli de ses tickets
-faits (absente sans états). **À lancer** vient en tête : une carte par voie libre
-à commande active, avec son bouton Copier ; une carte par voie humaine libre, sans
-commande ; puis les voies en cours, leur suite grisée, sans bouton, avec sa
-raison. **Vagues** est une frise verticale, une carte par vague dans l'ordre du
-plan, avec sa pastille `faite · n/m`, `en cours · n/m` ou `attend …` ; une vague
-faite est repliée en une ligne (un bouton déplie toutes les vagues faites) ; les
-voies d'une vague ouverte à plusieurs voies sont côte à côte, marquées ∥. Par
-voie : ses tickets en pastilles colorées par statut — le titre du ticket en
-survol —, sa commande (active ou grisée), ses conversations et « ← TOI, geste
-humain » en notes, ses `fichiers` repliés. Une alerte `{ texte, voies }` est
-rendue **dans** la carte de sa vague — une seule fois par vague, cachée quand une
-vague faite est repliée ; une alerte chaîne reste dans **Alertes**, numérotée.
-Une section vide n'est pas rendue. Selon le cas, un bandeau suit la ligne
-différentielle — « PROPOSITION — rien n'est figé » (brouillon), « état local »
-(`--pull-echoue`), « sans états » (pas de `backlog.json`), « ✔ Plan terminé »
-quand toutes les voies sont `✔`, et « plan modifié le … » tant qu'un geste
-d'écriture est ouvert, avec ses mouvements et `/suivi --annuler` recopiable. La
-page ne porte que ce que l'outil dérive ou reçoit en drapeau : ni âge de
-conversation, ni date de fin de voie, ni annotation de jugement sur une voie.
+La page répond d'abord à « que dois-je faire maintenant ? » (P1). L'**en-tête**
+porte le fil d'Ariane vers l'index, le sujet et son mot d'état (« actif »,
+« terminé », « terminé · reste hors vagues » — jamais « terminé » tant qu'une
+entrée de `aMaturer` retient le plan ; « PROPOSITION — rien n'est figé »
+sur un brouillon), la **ligne d'état** explicite — « à jour avec main `<sha>` ·
+pull OK » (`--pull-ok`), « pull en échec · état local `<sha>` »
+(`--pull-echoue`), « état du pull inconnu » sans l'un ni l'autre —, l'heure de
+génération (date complète au survol, âge entre parenthèses), « régénère avant de
+décider : `/suivi` » sur un plan actif rendu il y a plus d'une heure, un lien
+`maquette : <titre>` par maquette du plan présente dans `main` (aucun sans la
+clé) ; puis la ligne de **compteurs** par état, chacun lien vers sa section et
+gris à 0, le grand compteur « N / M tickets livrés dans les vagues » (jamais de
+pourcentage) avec le reste du sujet par statut, et « Depuis le dernier point »
+résumé par transition, la phrase complète dépliable, suivi de « → devenu
+lançable : … » quand le générateur le sait. Au-dessus de **Maintenant**, et
+seulement là, le **bandeau d'anomalies**, rouge : pull en échec (avec la cause
+quand `--pull-cause-fichier` l'a transmise, et le remède), plan sans états (pas
+de `backlog.json`), chaque dérive avec les voies qu'elle bloque — il n'y a plus
+de section « Dérives » en bas. **Maintenant** est toujours présent, trois
+groupes dans cet ordre : **À toi** (les voies humaines débloquées avec ce
+qu'elles débloquent et leurs étapes — une étape `/…` copiable —, les gestes
+humains qui nomment une voie ouverte, puis jusqu'à trois gestes de tout le plan
+en clair et « + N autres ↓ »), **À lancer** (les voies lançables seules, celles
+qui débloquent une vague suivante d'abord, chacune avec sa commande et son
+bouton Copier — leur seul domicile), **En cours** (une ligne par voie : ses
+tickets, « ▶ depuis <durée> » quand la donnée existe, en ambre au-delà d'un
+jour, puis sa session, marquée « session à vérifier » quand elle cite un ticket
+étranger à la voie) ; un groupe vide dit pourquoi (« Rien à lancer : … », « Rien
+en cours », « Rien à toi »). Sur un plan terminé, le bloc devient le bandeau
+« ✓ Plan terminé · … », qui garde les trois gestes de tout le plan. Le
+**bandeau de modification**, tant qu'un geste d'écriture est ouvert, tient en
+une ligne neutre : le résumé compté, « détail » (les mouvements regroupés par
+voie, repliés) et `/suivi --annuler`, sans bouton. Une copie affiche « Copié ✓ »
+et laisse « copiée à HH:MM » sur la ligne atténuée jusqu'à la génération
+suivante (stockage local du navigateur). L'**index des alertes** suit : en grand
+écran, les alertes actives en clair puis « ▸ N alertes sur du travail fait »
+replié ; en portable et demi, un index compact replié (« ⚠ N alertes actives ») ;
+sur un plan terminé, tout replié ; chaque libellé est un lien vers la voie de
+l'alerte, sans en répéter l'identifiant — sauf pour une alerte de nature
+`alerte` **sans voie**, qui ne vit que là : libellé sans lien, et le compteur ⚠
+mène à la première active qui a une voie. Parmi les actives, de l'index comme
+d'une carte, une alerte de gravité `haute` passe d'abord, précédée de
+« prioritaire » ; à gravité égale, l'ordre du plan ; l'historique ignore la
+gravité. Au-delà de ~1500 px de large, ces blocs
+forment une colonne de gauche, collante si elle tient dans l'écran, et le reste
+la colonne de droite ; une seule colonne en deçà et sur un plan terminé.
+**Vagues** s'ouvre sur la frise (absente sans états) : un segment cliquable par
+vague, largeur proportionnelle à ses tickets, rempli à sa fraction, et dessous
+l'identifiant et le symbole d'état de la vague, le même que sa pastille — ▶ en
+cours, ○ à lancer, ✋ à toi, ⊘ bloquée (raison au survol), ⏸ attend (ses
+prérequis directs non faits), ✓ faite ; une étiquette trop étroite est omise,
+jamais coupée, et jamais celle d'une vague non faite ni de la dernière. Les
+segments suivent dans la barre collante. Une note dit l'ordre d'exécution quand
+un `apres` cite une vague de numéro supérieur. Puis la ligne de vie, dans l'ordre
+du plan : une carte par vague non faite — la vague courante (la première non
+faite) a son point plus gros, cerclé de la couleur de son état —, avec sa
+pastille d'état et son compte, et une jauge de 4 px quand elle est ouverte ; une
+vague faite tient en une ligne `<details>` (« V0 ✓ titre · 3 tickets », « finie
+il y a … » quand la donnée existe), dépliable seule, sous « tout déplier / tout
+replier » ; ses tickets restent dans la page, trouvables par Ctrl+F. Une ancre
+vers une vague repliée (frise, compteur, index) l'ouvre ; ce qui est déplié
+survit à la régénération (stockage local du navigateur). Les voies d'une vague
+sont en grille : une colonne sous ~720 px de contenu, deux jusqu'à ~1100 px,
+trois au-delà. Une carte de voie est compacte : identifiant, titre, libellé
+d'état (lien vers sa ligne de Maintenant quand elle y figure), ses tickets en
+pastilles colorées par statut — le titre du ticket en survol, et un lien
+`vscode://file/<racine>/<fichier>` vers le fichier du ticket quand la page
+connaît la racine du checkout et le `file` du ticket —, « → débloque Vn », la
+raison d'une voie bloquée (avec un renvoi au bandeau quand c'est une dérive),
+ses `fichiers` repliés ; ni commande ni session, qui vivent dans Maintenant ;
+les étapes d'une voie faite, et les gestes non faits qui la nomment, repliés
+dans sa carte. Une alerte de nature `alerte` à voies vit dans la carte de la
+vague de sa première voie (ou de la vague bloquée que son texte nomme) : active,
+en clair, accroche en gras ; historique — sa voie est faite, ou elle nomme un
+ticket clos —, repliée derrière « ▸ N alertes sur du travail fait ». Le bas de
+page suit un ordre fixe : **⚠ Geste humain** (les gestes à faire de tout le plan
+au-delà des trois de « À toi »), **Gestes faits** (les gestes déclarés faits par
+`--geste-fait`, libres ou rattachés à une voie, repliés, chacun marqué « ✓ fait »
+— leur seul domicile : ils ne sont plus ni dans « À toi », ni dans une carte, ni
+comptés par ✋), **En attente**, **À maturer avant placement** (une pastille par
+entrée de `aMaturer`, avec son statut et son lien), **Hors vagues** (des puces, ou une liste dès
+qu'une entrée dépasse ~30 caractères), **Règles du plan** (les alertes de nature
+`regle`, explicite ou déduite d'une alerte sans voie, avec ou sans voies,
+neutres, repliées), puis la légende en pied. Un texte qui nomme un ticket
+clos — alerte, étape, geste, règle — est marqué « à revoir ». Une section vide
+n'est pas rendue. La page ne porte que ce que l'outil dérive ou reçoit en
+drapeau (P9) : ni durée ni cause inventée, ni annotation de jugement sur une
+voie.
 
 ---
 
@@ -1133,9 +1529,13 @@ conversation, ni date de fin de voie, ni annotation de jugement sur une voie.
 | **page précédente absente ou SHA mort** | il n'y a pas de dernier point : la ligne dit `premier point`, sans delta inventé — et un SHA mort est dit, pas tu |
 | **ticket du plan absent de `main`** | signale la dérive, ne le retire pas du plan |
 | **ticket nouveau rattachable au sujet** | signale-le avec son commit d'origine (liste en attente de la page), et place-le par un patch promu aussitôt, annulable par `/suivi --annuler` (Étape 3ter) ; un refus du ticket lui-même passe par `--ecarter` — l'annulation seule le remet en attente, et il serait replacé d'office au `/suivi` suivant |
-| **candidat dont la spec n'a pas de § Portée rédigé** | placé en `horsVagues` avec l'alerte « à maturer avant placement » (cas 1 de l'Étape 3ter) ; redevient candidat une fois son § Portée rédigé |
+| **candidat dont la spec n'a pas de § Portée rédigé** | rangé en `aMaturer`, sans alerte (cas 1 de l'Étape 3ter) : la page le montre sous « À maturer avant placement », et le plan n'est pas terminé tant qu'il y reste une entrée ni livrée, ni `wont`, ni `parked` ; redevient candidat une fois son § Portée rédigé |
 | **candidat qui recoupe deux voies d'une même vague ou des vagues non ordonnées** | pas de patch : la disjonction est cassée — une ligne propose `--replan`, le ticket reste en attente (cas 5 de l'Étape 3ter) |
 | **conversation non rattachable à une voie** | liste-la à part, avec la proposition de renommer la session |
+| **plus de 3 voies lançables** | l'outil n'en laisse que 3 actives, dans l'ordre du plan : les autres sont « en attente d'une voie libre » (leur carte le dit, elles ne sont pas bloquées) et passent lançables à mesure que des places se libèrent. Rien à forcer : la limite vaut par plan |
+| **voie arrêtée sur une escalade** | `--escalations-lues --escalade <ID>` à chaque rendu (Étape 3) : sa commande est inactive (« escalade ouverte sur <ID> — à arbitrer ») et elle libère sa place. Une voie `✔` n'est jamais arrêtée |
+| **voie dont la disjonction est à refaire** | l'escalade s'est refermée : ligne `disjonction à refaire : <voie>`, commande inactive jusqu'à ton jugement (Étape 3) puis `--disjoint` ou `--recouvre`. Pas de `--replan` : le plan ne change pas |
+| **voie en recouvrement** | `--recouvre <voie>=<concurrente>` posé : « attend <concurrentes> (recouvrement après re-maturation) » tant qu'une concurrente n'est pas `✔` ; une concurrente retirée du plan est oubliée ; un interblocage est refusé (cycle de recouvrements de deux voies ou plus, ou concurrente qui attend déjà la voie par l'ordre des vagues) |
 | **`main` déjà à jour** | le `pull` est un no-op ; régénère le rendu quand même |
 | **session non surveillée, ou titre posé par l'utilisateur** | le renommage de l'Étape 6 peut être refusé ou demander approbation : continue sans échouer |
 | **session ouverte dans un worktree isolé** | même parcours que toute session : le contenu du brouillon passe par `<copie>`, hors du dépôt — rien à détecter |
@@ -1149,14 +1549,23 @@ conversation, ni date de fin de voie, ni annotation de jugement sur une voie.
 | **configuration de possibilités invalide** (chemin absolu ou hors du dépôt, `## Filtre` mal formé) | `fermer` ferme quand même, avec un `avertissement : …` et aucun verdict ; à l'`init`, le refus de `possibilites` est relayé en une ligne et le plan reste sans rattachement. La configuration se corrige à part |
 | **plan fermé avant la configuration** | `/suivi --fermer` sur ce plan, déjà en `_termines/`, reprend le verdict seul — rattachement à choisir, puis verdict (Étape 3quinquies) |
 | **`verdict` refusé** | relaie le refus tel quel, la fermeture tient : fichier de la possibilité modifié ou non suivi (committe-le ou range-le, puis reprends par `/suivi --fermer`) ; fichier différent de sa version indexée alors que `git status` le dit propre — typiquement un working tree en CRLF sur un index en LF : `commit --only` en réécrirait toutes les lignes, l'outil nomme la commande qui le réaligne, l'utilisateur la lance ou non ; verdict déjà consigné ; possibilité introuvable, ou id porté par plusieurs fichiers ; commit en échec — le fichier est restauré, rien n'est écrit. Un hook qui retouche le fichier pendant le commit n'est pas un refus : le verdict est commité, et l'outil imprime un `avertissement : …` à relayer |
+| **maquette introuvable, invalide ou hors de main au rendu** (fichier absent de `<chemin_main>`, dossier, forme, chemin absolu ou hors du dépôt, titre en double, fichier d'un worktree rangé sous `<chemin_main>`) | dérive signalée (`maquette introuvable : …`, `maquette invalide : …`, `maquette pas encore sur main : …`), jamais corrigée seule : le plan se rend, se promeut et se ferme quand même, sans le lien de cette maquette |
+| **`--maquette` arrêté** (fichier absent, hors du dépôt, ou pas encore sur main — dans un worktree) | relaie l'arrêt de l'Étape 3sexies, point 1 — « `/send` d'abord » pour une maquette encore dans un worktree : aucun brouillon ouvert, rien d'écrit |
+| **`--maquette` sur un geste ouvert** (après `init`, `--replan` ou une absorption, avant un `/suivi` simple) | il amende ce geste (Étape 3sexies) : la sortie relaie tous les mouvements du geste, et `/suivi --annuler` défait le tout — après un `init`, le plan entier |
 
 ---
 
 ## Règles strictes
 
-- Le plan s'écrit : `init`, `--replan` et l'absorption (Étape 3ter) promeuvent
+- Le plan s'écrit : ses quatre gestes — `init`, `--replan`, l'absorption
+  (Étape 3ter) et `--maquette` (Étape 3sexies) — promeuvent
   sans attendre ; sa version précédente est gardée (`<slug>.prev.json`) et
   l'annulation reste offerte (`/suivi --annuler`) jusqu'à la clôture du geste.
+- Avant de lancer les voies d'une vague, mature ses tickets `maturing` en un seul
+  `/mature`, puis amène la maturation sur `main` par la procédure de commit sous
+  verrou de `commands/sdd-run-lot.md`, Étape 2 (SKILL-230) : consigne de méthode,
+  sans mécanisme. En cours de vague, seule la re-maturation qui répond à une
+  escalade reste permise, par la même procédure.
 - Ne **jamais** stocker un statut de ticket dans le plan.
 - Ne **jamais** lire l'état ailleurs que dans le checkout `main`.
 - Ne **jamais** toucher un fichier suivi par git dans le dépôt hôte — sauf la

@@ -31,28 +31,72 @@ import { readNormalized, sectionEntre } from './helpers/prompt-blocks.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 const SDD_FILE = 'commands/sdd-run-ticket.md';
+// SKILL-238 (specs/skill-238.md, D1/D4) : le bullet de l'exception a QUITTÉ le
+// tronc pour ce step, lu sur condition à l'exécution (avant tout `git rm
+// --cached` dans un checkout live) ; le tronc n'en garde qu'un bullet court.
+const STEP_FILE = 'steps/desuivi-checkout-live.md';
 
 const readSkill = () => readNormalized(REPO_ROOT, SDD_FILE);
+const readStep = () => readNormalized(REPO_ROOT, STEP_FILE);
 
-// Bornée à "## Règles strictes" → "## Cas d'usage typique" (specs/skill-66.md,
+// Bornée à "## Règles strictes" → "## Référence hors du skill" (specs/skill-66.md,
 // § Portée : « c'est là qu'un opérateur va lire ce qu'il a le droit de
 // faire »). Éviter une regex non scopée sur un fichier de plus de mille
 // lignes (leçon SKILL-26, finding 4, citée par escalation-wiring-coherence.test.js).
+// SKILL-170 : `## Cas d'usage typique` a quitté le skill ; la nouvelle ancre
+// de fin est la section qui prend sa place après § Règles strictes.
 const reglesStrictes = (raw) =>
-  sectionEntre(raw, '## Règles strictes', "## Cas d'usage typique", SDD_FILE);
+  sectionEntre(raw, '## Règles strictes', '## Référence hors du skill', SDD_FILE);
 
 // Bornée au SEUL bullet de l'exception, PAS toute § Règles strictes — sinon
 // un mot de blocage ("STOP", "**stopper**") déjà présent ailleurs dans la
 // section (gate de revue, Étape 6.6.5 citée ligne 1413/1472) satisfait
 // trivialement une regex non scopée (finding 2 de la gate de reprise du
 // 2026-08-25).
-const exceptionBullet = (raw) =>
-  sectionEntre(
-    raw,
-    '- **Exception au `--only`',
-    "- Si une étape échoue",
+//
+// SKILL-238 (Tests 7) : lue dans le STEP, de l'ouverture du bullet à la FIN DU
+// FICHIER — l'ancre de fin `- Si une étape échoue` reste dans le tronc et
+// n'existe pas dans le step. L'argument est le texte du STEP (`readStep()`).
+//
+// SKILL-238 (finding 1 de la gate) : la tranche est rendue SANS sa ligne
+// d'ancre (`sansLigneAncre`). La ligne d'ancre du bullet (« … le seul geste
+// exempté est le dé-suivi d'un fichier. ») porte des mots que les assertions
+// cherchent (« dé-suivi ») : lue avec elle, une mutation du CORPS restait verte,
+// satisfaite par le titre. La PRÉSENCE de l'ancre est déjà gardée par le
+// `expect` ci-dessous ; seul son contenu quitte la tranche assertée.
+const sansLigneAncre = (tranche, fichier) => {
+  const finLigne = tranche.indexOf('\n');
+  expect(finLigne, `${fichier} : la tranche ne compte pas d'autre ligne que sa ligne d'ancre.`).not.toBe(-1);
+  return tranche.slice(finLigne + 1);
+};
+
+const exceptionBullet = (raw) => {
+  const debut = raw.indexOf('- **Exception au `--only`');
+  expect(debut, `${STEP_FILE} : le bullet « - **Exception au \`--only\` » est introuvable.`).not.toBe(-1);
+  return sansLigneAncre(raw.slice(debut), STEP_FILE);
+};
+
+// Le bullet COURT que le tronc garde à la place (SKILL-238, D4) — de son
+// ouverture à la puce « Si une étape échoue » exclue, SANS sa ligne d'ancre
+// (finding 1 : l'ancre y est gardée par `sectionEntre`, pas par une assertion).
+const bulletCourt = (raw) =>
+  sansLigneAncre(
+    sectionEntre(raw, '- **Exception au `--only`', '- Si une étape échoue', SDD_FILE),
     SDD_FILE
   );
+
+// La puce « Si une étape échoue », jusqu'au séparateur qui clôt § Règles
+// strictes (SKILL-238, D5). Lue APRÈS la chaîne d'ancre : la parenthèse qu'on
+// asserte commence sur la ligne d'ancre elle-même, que `sansLigneAncre` ferait
+// perdre ; la locution d'ancre, elle, n'est jamais assertée.
+const ANCRE_PUCE_ECHEC = '- Si une étape échoue';
+const puceEchec = (raw) => {
+  const debut = raw.indexOf(ANCRE_PUCE_ECHEC);
+  expect(debut, `${SDD_FILE} : la puce « Si une étape échoue » est introuvable.`).not.toBe(-1);
+  const fin = raw.indexOf('\n---', debut);
+  expect(fin, `${SDD_FILE} : le séparateur qui clôt § Règles strictes est introuvable après la puce.`).toBeGreaterThan(debut);
+  return raw.slice(debut + ANCRE_PUCE_ECHEC.length, fin);
+};
 
 // Bornée au bullet "Ne jamais écrire dans un checkout live", juste au-dessus
 // de l'exception — pour vérifier (test 5, SKILL-70) que l'interdit général
@@ -95,7 +139,7 @@ describe('SKILL-66 — exception `--only` pour le dé-suivi, dans § Règles str
   // ⚠️ Mutation-témoin : retirer `git rm --cached` (ou l'assertion, ou la
   // mention "sans pathspec") du bullet → rouge.
   it('porte la séquence git rm --cached / git diff --cached --name-status / commit sans pathspec', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     expect(bullet, 'git rm --cached absent du bullet').toMatch(/rm --cached/);
     expect(
       bullet,
@@ -121,7 +165,7 @@ describe('SKILL-66 — exception `--only` pour le dé-suivi, dans § Règles str
   // dans la ligne 0 ou l'issue de secours du MÊME bullet — ne peut plus
   // satisfaire ce test : il est scopé à la clause de la ligne 2.
   it('énonce, dans le bullet de l’exception, que l’assertion est bloquante sur `D` + TAB + `<chemin>`', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     expect(bullet, 'le format attendu D<TAB><chemin> a disparu du bullet').toMatch(
       /D<TAB><chemin>/
     );
@@ -148,10 +192,16 @@ describe('SKILL-66 — exception `--only` pour le dé-suivi, dans § Règles str
   //       pas seulement sa mention en prose.
   // ⚠️ Mutation-témoin (a) : retirer "(`--only`)" du bullet "checkout live" →
   // rouge.
-  // ⚠️ Mutation-témoin (b), finding 1 de la gate de reprise : retirer
-  // `--only` de la ligne `git -C "$MAIN" commit -q --only -m
-  // "chore(backlog): start <TICKET-ID>" -- $PATHS` (Étape 5.5) → rouge,
-  // INDÉPENDAMMENT de tout ce qui se passe dans § Règles strictes.
+  // SKILL-235 : l'invocation réelle n'est plus une ligne bash de l'Étape 5.5 —
+  // le commit `start` est joué par `tools/flow/backlog-transition.mjs`, via la
+  // fonction de commit partagée de `backlog-hook.mjs`, dont le `--only` est
+  // gardé par une mutation-témoin de `backlog-transition-coherence` (« un
+  // fichier stagé par ailleurs n'entre pas dans le commit »). L'ancrage (b)
+  // est RÉÉCRIT sur l'appel au script : l'Étape 5.5 le lance, et ne porte
+  // plus de `git commit` à elle.
+  // ⚠️ Mutation-témoin (b) : remettre un `git -C "$MAIN" commit` à l'Étape
+  // 5.5, ou retirer le lancement du script → rouge, INDÉPENDAMMENT de tout ce
+  // qui se passe dans § Règles strictes.
   it('verrouille la règle générale --only — rappel en § Règles strictes ET invocation réelle à l’Étape 5.5', () => {
     const raw = readSkill();
     // Prose Markdown enveloppée à ~80 colonnes : "de l'Étape" et "5.5" peuvent
@@ -163,10 +213,15 @@ describe('SKILL-66 — exception `--only` pour le dé-suivi, dans § Règles str
       sectionFlat,
       'le rappel "(`--only`)" du commit de backlog (Étape 5.5) a disparu du bullet "checkout live"'
     ).toMatch(/commit de backlog scopé \(`--only`\) de l['’]Étape 5\.5/);
+    const debut = raw.indexOf('## Étape 5.5');
+    const fin = raw.indexOf('## Étape 5.7', debut);
+    expect(debut, '## Étape 5.5 introuvable').not.toBe(-1);
+    const etape55 = raw.slice(debut, fin);
     expect(
-      raw,
-      'l’invocation réelle --only de l’Étape 5.5 (hook de démarrage) a disparu ou a été affaiblie'
-    ).toMatch(/commit -q --only -m "chore\(backlog\): start <TICKET-ID>" -- \$PATHS/);
+      etape55,
+      'l’Étape 5.5 ne lance plus backlog-transition.mjs start — l’invocation réelle du commit scopé a disparu'
+    ).toMatch(/'backlog-transition\.mjs'\)\)"\)?"? start --repo/);
+    expect(etape55, 'l’Étape 5.5 porte de nouveau un `git commit` en bash, hors du script').not.toMatch(/git -C "\$MAIN" commit/);
   });
 
   // Test 4 (spec § Tests, point 4) : l'exception est BORNÉE au dé-suivi — le
@@ -181,7 +236,7 @@ describe('SKILL-66 — exception `--only` pour le dé-suivi, dans § Règles str
   // phrase ajoutée matche littéralement le motif interdit ci-dessous : rouge
   // sur les deux assertions.
   it('borne l’exception au dé-suivi — le bullet ne présente JAMAIS le commit nu comme une option générale', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     expect(bullet, 'aucune mention de "dé-suivi" dans le bullet').toMatch(/dé-suivi/);
     expect(
       bullet,
@@ -239,7 +294,7 @@ describe('SKILL-70 — pré-assertion (C1, en vigueur) ; issue de secours (C2, r
   // est "vide".
   // ⚠️ Mutation-témoin : retirer "VIDE" du commentaire de la ligne 0 → rouge.
   it('porte une pré-assertion `git diff --cached --name-status` dont le critère est VIDE', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     expect(
       bullet,
       'aucune ligne `git diff --cached --name-status` ne porte le critère VIDE'
@@ -252,7 +307,7 @@ describe('SKILL-70 — pré-assertion (C1, en vigueur) ; issue de secours (C2, r
   // → rouge — la PREMIÈRE occurrence de l'assertion se retrouve après le
   // `rm --cached`.
   it('joue la pré-assertion AVANT `git rm --cached` dans le texte', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     const idxAssertion = bullet.indexOf('diff --cached --name-status');
     // La commande RÉELLE de la séquence, pas sa mention en prose (qui la cite
     // plus tôt, dans "après un `git rm --cached <chemin>` — dont tout
@@ -277,7 +332,7 @@ describe('SKILL-70 — pré-assertion (C1, en vigueur) ; issue de secours (C2, r
   // ⚠️ Mutation-témoin : ajouter « un `git reset` suffit à nettoyer » → rouge
   // sur la première assertion (un `reset` non suivi de `--` apparaît).
   it('ne présente jamais `reset` nu ni `--hard` comme une option', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     // Tout `reset` doit être immédiatement suivi de `--` (espace optionnel) —
     // la forme à pathspec, jamais nue.
     expect(
@@ -316,7 +371,7 @@ describe('SKILL-70 — pré-assertion (C1, en vigueur) ; issue de secours (C2, r
   // ⚠️ Mutation-témoin : retirer le paragraphe sur la fenêtre 2→3 (« avant
   // tout push ») → rouge.
   it('écrit que la fenêtre résiduelle entre l’assertion finale et le commit est assumée, pas fermée', () => {
-    const bullet = exceptionBullet(readSkill());
+    const bullet = exceptionBullet(readStep());
     expect(
       bullet,
       'aucune mention de la fenêtre résiduelle entre l’assertion finale (ligne 2) et le commit (ligne 3) — ancre "avant tout push" absente'
@@ -357,7 +412,7 @@ describe('SKILL-74 — pré-assertion sans issue de secours (arbitrage 2026-08-2
   // ⚠️ Mutation-témoin : replacer le `rm --cached` en tête de la séquence (le
   // faire passer devant la pré-assertion) → rouge.
   it('joue l’assertion `diff --cached --name-status` avant toute commande mutante, dans la séquence', () => {
-    const commands = sequenceCommands(sequenceBlock(exceptionBullet(readSkill())));
+    const commands = sequenceCommands(sequenceBlock(exceptionBullet(readStep())));
     expect(
       commands.length,
       'la séquence ne porte pas les 4 commandes `git -C "$MAIN" …` attendues'
@@ -377,7 +432,7 @@ describe('SKILL-74 — pré-assertion sans issue de secours (arbitrage 2026-08-2
   // ⚠️ Mutation-témoin : ajouter un `git reset -- <chemin>` comme issue de
   // secours ACTIVE dans le bloc de code → rouge.
   it('ne contient ni `reset`, ni `checkout`, ni `stash` dans la séquence (le bloc de code)', () => {
-    const block = sequenceBlock(exceptionBullet(readSkill()));
+    const block = sequenceBlock(exceptionBullet(readStep()));
     expect(block, '`reset` apparaît dans la séquence').not.toMatch(/\breset\b/);
     expect(block, '`checkout` apparaît dans la séquence').not.toMatch(/\bcheckout\b/);
     expect(block, '`stash` apparaît dans la séquence').not.toMatch(/\bstash\b/);
@@ -411,7 +466,7 @@ describe('SKILL-74 — pré-assertion sans issue de secours (arbitrage 2026-08-2
     // mutation-témoin (gate de reprise SKILL-74). `permis` n'a pas ce défaut
     // (il finit par une consonne ASCII) mais on retire le `\b` des DEUX pour
     // rester symétrique et ne pas dépendre de la lettre finale du mot.
-    const flat = exceptionBullet(readSkill()).replace(/\s+/g, ' ');
+    const flat = exceptionBullet(readStep()).replace(/\s+/g, ' ');
     expect(
       flat,
       '`reset` (à pathspec) est présenté comme un geste autorisé/permis dans le bullet de l’exception'
@@ -489,5 +544,49 @@ describe('SKILL-74 — pré-assertion sans issue de secours (arbitrage 2026-08-2
     expect(block, '`reset` apparaît dans le bloc de code de D3').not.toMatch(/\breset\b/);
     expect(block, '`checkout` apparaît dans le bloc de code de D3').not.toMatch(/\bcheckout\b/);
     expect(block, '`stash` apparaît dans le bloc de code de D3').not.toMatch(/\bstash\b/);
+  });
+});
+
+// SKILL-238 (specs/skill-238.md, D4 et D5) — ce que le TRONC garde après
+// l'extraction du bullet dans `steps/desuivi-checkout-live.md`. Les gardes
+// ci-dessus lisent le step ; celles-ci lisent le tronc.
+describe('SKILL-238 — le tronc garde un bullet court et ne contredit plus le refus', () => {
+  // Tests 9 (NEUF). Le dé-suivi est exempté du `--only`, et la lecture du step
+  // est ordonnée AVANT tout `git rm --cached` : sans ce renvoi, l'opérateur
+  // jouerait la séquence de mémoire (friction « étape sautée dans un skill
+  // exécuté à la main »). Résolution par `homedir()`, jamais un `~` littéral.
+  // ⚠️ Mutation-témoin : retirer le renvoi (la résolution `homedir()`) du bullet
+  // court → rouge ; la remplacer par `~/.claude/steps/desuivi-checkout-live.md`
+  // → rouge.
+  it('9 — le bullet court de § Règles strictes porte l’exception, `git rm --cached` et la résolution homedir() du step', () => {
+    const bullet = bulletCourt(readSkill()).replace(/\s+/g, ' ');
+    // « Exception au `--only` » n'est PAS assertée ici : c'est l'ancre de la
+    // tranche, et `sectionEntre` (dans `bulletCourt`) rougit si elle disparaît.
+    expect(bullet, 'le bullet court ne nomme plus `git rm --cached`').toContain('git rm --cached');
+    expect(
+      bullet,
+      "le bullet court ne résout plus le chemin de 'steps','desuivi-checkout-live.md' par homedir()"
+    ).toMatch(/homedir\(\)[^`]*'steps','desuivi-checkout-live\.md'/);
+    expect(bullet, 'le chemin ne se résout jamais par un `~` littéral').not.toContain(
+      '~/.claude/steps/desuivi-checkout-live.md'
+    );
+    // Il dit AVANT quoi lire, et ce qu'on fait si le fichier est illisible.
+    expect(bullet, 'le bullet court ne dit plus de lire le step AVANT tout `git rm --cached`').toMatch(/\*\*Avant\*\*/);
+    expect(bullet, 'le bullet court ne dit plus de s’arrêter si le fichier est illisible').toContain('ARRÊTE-TOI');
+    // L'extraction a vidé le tronc de la séquence : le bloc prescrit n'y est plus.
+    expect(bullet, 'la séquence prescrite est revenue dans le tronc').not.toContain('git -C "$MAIN" rm --cached');
+  });
+
+  // Tests 10 (NEUF), D5. « Si une étape échoue (… lancement Agent) : stopper »
+  // contredisait le rejeu borné du refus, une fois le bloc sorti de l'Étape 6 :
+  // la parenthèse nomme désormais le refus et renvoie à l'Étape 6. La locution
+  // `: **stopper**,` reste (entrée du registre ancrée sur elle).
+  // ⚠️ Mutation-témoin : rétablir la parenthèse d'origine « (résolution,
+  // validation, lancement Agent) : **stopper** » → rouge.
+  it('10 — la puce « Si une étape échoue » nomme le refus du lancement `Agent` et renvoie à l’Étape 6', () => {
+    const puce = puceEchec(readSkill()).replace(/\s+/g, ' ');
+    expect(puce, 'la puce ne nomme plus le refus du lancement `Agent`').toContain('refus du lancement `Agent`');
+    expect(puce, 'la puce ne renvoie plus à l’Étape 6').toMatch(/Étape 6(?![.\d])/);
+    expect(puce, 'la puce a perdu sa locution `: **stopper**,` (ancre du registre)').toContain(': **stopper**,');
   });
 });

@@ -1,8 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  checkTripletCoherence,
-  EXEC_EFFORT_MODEL_FLOOR,
-  EXEC_EFFORTS,
   extractTicketIds,
   ticketIdFromSpecFilename,
   nextFreeTicketId,
@@ -151,10 +148,8 @@ describe("ticket-frontmatter", () => {
 
   // F11 — fable ∈ EXEC_MODELS (extension 2026-06-10 ; premier usage : INFRA-10,
   // migration irréversible). `fable` n'est classé dans aucune échelle (BLG-09) ;
-  // `mature` le refuse désormais au-dessus du plancher opus (BLG-06 D3), mais la
-  // LECTURE reste tolérante — c'est ce que cette assertion vérifie, sur le couple
-  // exact que porte infra-10.md sur disque. Lecture tolérante vs écriture
-  // contrôlée : les deux comportements coexistent sans contradiction.
+  // la LECTURE l'accepte — c'est ce que cette assertion vérifie, sur le couple
+  // exact que porte infra-10.md sur disque.
   it("F11 — fable est un model exec valide", () => {
     const res = validateTicket({
       id: "X-01",
@@ -760,64 +755,14 @@ describe("nextFreeTicketId (INFRA-23)", () => {
   });
 });
 
-// BLG-06 — cohérence du triplet model/effort : table + fonction de contrôle,
-// et son PÉRIMÈTRE (propre à `mature`, jamais à la lecture/validation générale).
-describe("checkTripletCoherence / EXEC_EFFORT_MODEL_FLOOR (BLG-06)", () => {
-  // D — la table couvre EXACTEMENT EXEC_EFFORTS : un palier ajouté un jour sans
-  // entrée ici fait rougir ce test plutôt que de passer silencieusement.
-  it("EXEC_EFFORT_MODEL_FLOOR couvre exactement EXEC_EFFORTS", () => {
-    expect(Object.keys(EXEC_EFFORT_MODEL_FLOOR).sort()).toEqual([...EXEC_EFFORTS].sort());
-  });
-
-  // D1/D2 — high/xhigh/max exigent opus (plancher) ; low/medium n'en ont aucun.
-  it("high/xhigh/max exigent opus, low/medium n'ont pas de plancher", () => {
-    expect(EXEC_EFFORT_MODEL_FLOOR.low).toBeNull();
-    expect(EXEC_EFFORT_MODEL_FLOOR.medium).toBeNull();
-    expect(EXEC_EFFORT_MODEL_FLOOR.high).toBe("opus");
-    expect(EXEC_EFFORT_MODEL_FLOOR.xhigh).toBe("opus");
-    expect(EXEC_EFFORT_MODEL_FLOOR.max).toBe("opus");
-  });
-
-  // D1 — sonnet sous le plancher : violation « below-floor ».
-  it("sonnet sous le plancher (high) → below-floor", () => {
-    expect(checkTripletCoherence("sonnet", "high")).toEqual({
-      floor: "opus",
-      reason: "below-floor",
-    });
-  });
-
-  // D3 — fable n'est pas classé dans l'échelle : violation « unclassified »,
-  // distincte de celle de sonnet.
-  it("fable sous le plancher (high) → unclassified, distinct de sonnet", () => {
-    expect(checkTripletCoherence("fable", "high")).toEqual({
-      floor: "opus",
-      reason: "unclassified",
-    });
-  });
-
-  // opus satisfait son propre plancher : cohérent.
-  it("opus sur high/xhigh/max : cohérent (null)", () => {
-    for (const effort of ["high", "xhigh", "max"] as const) {
-      expect(checkTripletCoherence("opus", effort)).toBeNull();
-    }
-  });
-
-  // D1 — aucun plancher sous high : sonnet ET opus sont cohérents à low/medium
-  // (la réciproque, opus sur un effort bas, n'est JAMAIS contrôlée).
-  it("low/medium : tout modèle est cohérent (aucun plancher)", () => {
-    for (const effort of ["low", "medium"] as const) {
-      expect(checkTripletCoherence("sonnet", effort)).toBeNull();
-      expect(checkTripletCoherence("opus", effort)).toBeNull();
-      expect(checkTripletCoherence("fable", effort)).toBeNull();
-    }
-  });
-
-  // Périmètre (portée du ticket) — le contrôle est propre à `mature` : ni le schéma
-  // Zod (validateTicket) ni le chemin de lecture (parseTicketFile, utilisé par
-  // `snapshot`) ne le voient. Un .md dont le triplet est incohérent doit rester
-  // LISIBLE, exactement comme `model: haiku` l'est resté (BLG-01) — sinon un
-  // ticket historique deviendrait irrécupérable par un `snapshot` de routine.
-  it("un .md au triplet incohérent (sonnet + high) reste lisible (parseTicketFile)", () => {
+// BLG-15 — le plancher effort → modèle (BLG-06) est retiré : tout couple
+// model × effort est accepté. Reste la non-régression de lecture de sonnet + high.
+describe("lecture d'un triplet sonnet + high (BLG-15)", () => {
+  // Ni le schéma Zod (validateTicket) ni le chemin de lecture (parseTicketFile,
+  // utilisé par `snapshot`) ne rejettent sonnet + high, exactement comme
+  // `model: haiku` l'est resté lisible (BLG-01) : un ticket historique ne devient
+  // jamais irrécupérable par un `snapshot` de routine.
+  it("un .md au triplet sonnet + high reste lisible (parseTicketFile)", () => {
     const raw = `---
 id: OLD-06
 type: ticket
@@ -836,7 +781,7 @@ exec:
       effort: "high",
       matured: "2026-05-01",
     });
-    // validateTicket, lui non plus, ne rejette pas l'incohérence.
+    // validateTicket, lui non plus, ne rejette ce triplet.
     const res = validateTicket({
       id: "OLD-06",
       type: "ticket",

@@ -1222,3 +1222,124 @@ describe('SKILL-123 — 16. Le bloc de tri des findings est commun aux deux mode
     });
   }
 });
+
+// ============================================================================
+// SKILL-180 — IF-R1. Le correcteur voit lui aussi le rouge, et l'atteste.
+// ============================================================================
+//
+// D5 (specs/skill-180.md) : le point 2 du bloc `COMMUN:tri-findings` dit « vois-le
+// rouge avant de corriger » ; sous la table de dispositions, le correcteur rend la
+// puce `Run rouge :` pour les tests qu'il ajoute (ou `non applicable : <motif>`).
+// Le bloc étant vérifié identique entre les deux fichiers (cas 16 ci-dessus), le
+// même texte vit dans les deux.
+
+const pointDeux = (rel) => {
+  const bloc = blocTri(rel);
+  const point = extractBetween(bloc, '2. **Corrige**', '3. **Rends ta table');
+  expect(point, `${rel} : point 2 « Corrige » du bloc de tri introuvable.`).not.toBeNull();
+  return platir(point);
+};
+
+describe('SKILL-180 — IF-R1. Le correcteur constate le rouge et rend sa puce `Run rouge :`', () => {
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation : retirer « vois-le rouge » du point 2 → rouge.
+    it(`${rel} : le point 2 du tri dit « vois-le rouge » avant de corriger`, () => {
+      expect(
+        /vois-le rouge/.test(pointDeux(rel)),
+        `${rel} : le point 2 du bloc de tri ne dit plus « vois-le rouge » — le ` +
+          `correcteur écrit de nouveau test et correction ensemble.`
+      ).toBe(true);
+    });
+
+    // ⚠️ Mutation : remonter la prescription AVANT la table de dispositions, ou
+    // la retirer → rouge. Elle se rend SOUS la table (D5).
+    it(`${rel} : la puce \`Run rouge :\` du correcteur est prescrite SOUS la table de dispositions`, () => {
+      const bloc = blocTri(rel);
+      const iTable = bloc.indexOf('| 4 | écarté — hors critère');
+      const iPuce = bloc.indexOf('Run rouge :');
+      expect(iTable, `${rel} : la table de dispositions est introuvable.`).toBeGreaterThan(-1);
+      expect(iPuce, `${rel} : le bloc de tri ne prescrit pas « Run rouge : ».`).toBeGreaterThan(-1);
+      expect(iPuce).toBeGreaterThan(iTable);
+      const sous = platir(bloc.slice(iTable));
+      expect(/non applicable : <motif>/.test(sous)).toBe(true);
+      expect(/verts par construction/.test(sous)).toBe(true);
+    });
+  }
+});
+
+// ============================================================================
+// SKILL-181 — IF-S1/IF-S2. Le correcteur rejoue la SUITE COMPLÈTE, et l'atteste.
+// ============================================================================
+//
+// D1/D2 (specs/skill-181.md) : le point 2 du bloc `COMMUN:tri-findings` prescrit
+// de relancer TOUTES les commandes de vérification de « Discipline SDD » étape 4,
+// après le dernier commit ou amend, jamais un sous-ensemble ; sous la table de
+// dispositions, le correcteur rend la ligne `Suite complète : <commande(s)> →
+// <compte vert> sur <sha>`. Le bloc étant vérifié identique entre les deux
+// fichiers (cas 16), le même texte vit dans les deux. La moitié ORCHESTRATEUR
+// (bloc d'appel, constats D3/D4) est gardée par
+// `corrector-full-suite-coherence.test.js`.
+
+describe('SKILL-181 — IF-S1. Le point 2 du tri prescrit la suite COMPLÈTE, après le dernier commit', () => {
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation : retirer « toutes » (retour à « relance tests + typecheck ») → rouge.
+    it(`${rel} : le point 2 prescrit TOUTES les commandes de vérification de « Discipline SDD » étape 4`, () => {
+      const p = pointDeux(rel);
+      expect(
+        p.includes('toutes** les commandes de vérification de « Discipline SDD », étape 4'),
+        `${rel} : le point 2 du bloc de tri ne prescrit plus TOUTES les commandes ` +
+          `de vérification de « Discipline SDD » étape 4.`
+      ).toBe(true);
+      expect(
+        p.includes('relance tests + typecheck'),
+        `${rel} : le point 2 porte encore l'ancienne formule « relance tests + typecheck ».`
+      ).toBe(false);
+    });
+
+    // ⚠️ Mutation : retirer « après ton dernier commit ou amend » → rouge. Un run
+    // AVANT le commit n'atteste pas le SHA que le correcteur laisse (C35).
+    it(`${rel} : le point 2 situe le run APRÈS le dernier commit ou amend`, () => {
+      expect(
+        pointDeux(rel).includes('après ton dernier commit ou amend'),
+        `${rel} : le point 2 ne dit plus de relancer la suite après le dernier commit ou amend.`
+      ).toBe(true);
+    });
+
+    // ⚠️ Mutation : retirer « jamais un sous-ensemble » → rouge. C'est l'interdit
+    // que le défaut constaté (DECK-PAGE-44 et quatre autres) violait.
+    it(`${rel} : le point 2 interdit le sous-ensemble, quelle que soit la taille de la correction`, () => {
+      const p = pointDeux(rel);
+      expect(/jamais un sous-ensemble/.test(p), `${rel} : « jamais un sous-ensemble » a disparu.`).toBe(true);
+      expect(
+        /quelle que soit la taille de la correction/.test(p),
+        `${rel} : « quelle que soit la taille de la correction » a disparu.`
+      ).toBe(true);
+    });
+  }
+});
+
+describe('SKILL-181 — IF-S2. La ligne `Suite complète :` est prescrite SOUS la table de dispositions', () => {
+  for (const rel of [IMPL_SAME, IMPL_CROSS]) {
+    // ⚠️ Mutation : retirer la ligne, ou la remonter AVANT la table → rouge.
+    it(`${rel} : la ligne \`Suite complète : <commande(s)> → <compte vert> sur <sha>\` est prescrite sous la table`, () => {
+      const bloc = blocTri(rel);
+      const iTable = bloc.indexOf('| 4 | écarté — hors critère');
+      const iLigne = bloc.indexOf('Suite complète :');
+      expect(iTable, `${rel} : la table de dispositions est introuvable.`).toBeGreaterThan(-1);
+      expect(iLigne, `${rel} : le bloc de tri ne prescrit pas « Suite complète : ».`).toBeGreaterThan(-1);
+      expect(iLigne).toBeGreaterThan(iTable);
+      expect(
+        platir(bloc.slice(iTable)).includes('Suite complète : <commande(s)> → <compte vert> sur <sha>'),
+        `${rel} : la forme \`Suite complète : <commande(s)> → <compte vert> sur <sha>\` a disparu.`
+      ).toBe(true);
+    });
+
+    // ⚠️ Mutation : retirer « au moment du run » → rouge. Sans lui, le `<sha>`
+    // attesté peut n'être pas celui qui a tourné (C35).
+    it(`${rel} : le \`<sha>\` est le HEAD au moment du run, celui que le correcteur laisse`, () => {
+      const sous = platir(blocTri(rel).slice(blocTri(rel).indexOf('Suite complète :')));
+      expect(/au moment du run/.test(sous), `${rel} : « au moment du run » a disparu.`).toBe(true);
+      expect(/celui que tu laisses/.test(sous), `${rel} : « celui que tu laisses » a disparu.`).toBe(true);
+    });
+  }
+});

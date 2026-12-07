@@ -167,6 +167,8 @@ sait pas compter de façon fiable ses propres lancements (C4).
 
 ### Ce que l'orchestrateur passe, et ce qu'il ne passe pas (description normative — amendée par SKILL-123)
 
+> ⚠️ **Supersédé par SKILL-235** : `--finding` n'existe plus — les findings passent par `--findings-file <chemin>`, un tableau JSON d'objets `{i, reviewers, disposition, severity, axis, ref, title}` (clé `axis` ajoutée par SKILL-251) écrit par l'outil `Write`, soumis aux mêmes contrôles. Voir specs/skill-235.md, D3, et specs/skill-251.md, D1.
+
 L'orchestrateur passe **ce qu'il a calculé lui-même** (D6) et rien d'autre : les
 compteurs `R`/`U`, l'attribution par lentille (il a passé les appels), la disposition de
 chaque finding, et les identifiants du cycle. Il ne passe **ni** les tokens, **ni** le
@@ -216,7 +218,7 @@ C'est la distinction centrale du fichier, et elle est structurelle :
 Un `0` en dosage `none` serait une preuve inventée — le défaut même que l'Étape 7 du
 skill interdit déjà pour le registre publié.
 
-### Schéma du fichier (description normative — amendée par SKILL-46, SKILL-56, SKILL-61, SKILL-63, SKILL-69, SKILL-103 et SKILL-123)
+### Schéma du fichier (description normative — amendée par SKILL-46, SKILL-56, SKILL-61, SKILL-63, SKILL-69, SKILL-103, SKILL-123 et SKILL-251)
 
 > ⚠️ **Supersédé par SKILL-112** (sur le seul **lancement retenu**, aucun champ
 > n'ayant changé de forme ni de nom) : « le dernier lancement dont le ticket
@@ -243,14 +245,15 @@ SKILL-69), les deux champs `subagentCacheReadTokens` / `subagentCacheCreateToken
 (toujours `null`, avec leurs entrées `unmeasured`) et `schema: 4` par SKILL-69, et
 `shaVerifiedReason` / `refVerifiedReason` / `shaReachableFromBranchReason` (présents
 UNIQUEMENT quand le champ mesuré qu'ils accompagnent vaut `false`) et `schema: 5` par
-SKILL-103, et `severity` (sur chaque finding) et `schema: 6` par SKILL-123
+SKILL-103, et `severity` (sur chaque finding) et `schema: 6` par SKILL-123, et `axis`
+(sur chaque finding), `lenses` (à la racine) et `schema: 7` par SKILL-251
 — cf. leurs § Portée respectifs) : cette section, et elle seule,
 fait foi. `~/sdd-metrics/README.md` ne recopie plus ce schéma depuis SKILL-56 (D3) — il
-pointe ici. Un enregistrement (`schema: 6`) :
+pointe ici. Un enregistrement (`schema: 7`) :
 
 ```json
 {
-  "schema": 6,
+  "schema": 7,
   "ticket": "SKILL-29",
   "project": "claude-config",
   "repo": "C:\\Users\\gibou\\.claude",
@@ -263,12 +266,13 @@ pointe ici. Un enregistrement (`schema: 6`) :
   "dosage": "deep",
   "reviewed": true,
   "reviewers": 3,
+  "lenses": [1, 2, null],
   "r": 7,
   "u": 4,
   "findings": [
     {
       "i": 1, "title": "…", "reviewers": ["A", "C"], "disposition": "corrigé",
-      "severity": "bloquant", "ref": "9f2c1ab",
+      "severity": "bloquant", "axis": 2, "ref": "9f2c1ab",
       "refVerified": true, "shaReachableFromBranch": false,
       "shaReachableFromBranchReason": "9f2c1ab n'est pas ancêtre de main dans le dépôt …"
     }
@@ -344,6 +348,22 @@ déclare pas deux fois la même absence).
   c'est un constat, pas une omission : `severity` est **recopié** de l'orchestrateur, il
   n'est pas mesuré par l'écrivain — seuls `refVerified` et `shaReachableFromBranch` le
   sont (bullets ci-dessous). Un `null` recopié n'est pas une mesure ratée.
+- **`axis`** (SKILL-251, sur **chaque** finding, clé requise du fichier de findings) :
+  l'axe de relecture (`1` à `4`, `prompts/reviewer.md`) que le **relecteur** a déclaré
+  sur sa ligne `**Axe**` — recopié comme `severity`, du rapport en `light`, de
+  l'occurrence retenue par l'agrégateur en `deep`. `null` quand la ligne manque ou ne
+  porte pas **exactement un** chiffre : ⛔ jamais un axe choisi par l'orchestrateur,
+  jamais le premier d'une liste. Même régime que `severity` : ce `null`-là ne rejoint
+  pas `unmeasured`. ⚠️ En `deep`, c'est l'axe d'**un** relecteur — celui de l'occurrence
+  retenue, souvent un relecteur à lentille qui classe dans son axe — et la divergence
+  d'axe entre relecteurs n'est pas enregistrée (D5 de specs/skill-251.md).
+- **`lenses`** (SKILL-251, à la racine) : la lentille donnée à chaque relecteur à
+  l'Étape 6.3, dans l'ordre de lancement — un chiffre de `1` à `4`, ou `null` pour un
+  relecteur lancé **sans** lentille (`aucune`) : `[1, 2, null]` en `deep`, `[null]` en
+  `light`. Ces entrées `null` sont des **valeurs** recopiées, pas des non-mesures :
+  elles n'ont pas d'entrée `unmeasured`. Le champ entier vaut `null` **avec** son entrée
+  `unmeasured` quand l'orchestrateur n'a pas passé `--lenses` (lentilles inconnues —
+  jamais `[]`, qui dirait « aucun relecteur ») et en dosage `none`.
 - **`refVerified`** (SKILL-46, sur chaque finding en disposition `corrigé`) : le `ref`
   existe-t-il dans la base d'objets du dépôt cible — `true` / `false` / `null`. Un commit
   rendu orphelin par `git rebase` survit dans la base d'objets (reflog) : `refVerified`

@@ -233,6 +233,10 @@ Ce ticket **retire** du texte des deux côtés, il n'en ajoute pas.
 > (cas 8) ; R3 est amendée sur la nouvelle clé (cas 11). Reste vivant : la
 > première moitié du cas 6 (la puce `(vi)` reste absente), et les autres cas.
 
+> ⚠️ **Supersédé par SKILL-236** : la gate disparaît avec `(i)`, son dernier
+> signal — plus de liste fermée, de clause « marquage et armement » ni de
+> « Ce qu'« oui » autorise » à garder (R142.1, R142.2 retirés).
+
 Tous dans `__tests__/recap-bandeau-gate-coherence.test.js`. Chaque cas nomme en
 commentaire la mutation-témoin qui doit le faire rougir, et cette mutation est
 **rejouée** (rouge constaté, puis révertie), pas seulement décrite.

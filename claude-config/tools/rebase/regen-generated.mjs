@@ -10,8 +10,8 @@
 // jusqu'à la fin du rebase. Tout autre conflit arrête (exit 1), rebase LAISSÉ EN
 // COURS — jamais `--abort`.
 //
-// Consommateurs : commands/send.md (Étape 3), commands/sync.md (Étape 2),
-// prompts/impl-same.md (Étape 0.1).
+// Consommateurs : tools/flow/send.mjs (le rebase de /send, SKILL-233),
+// commands/sync.md (Étape 2), prompts/impl-same.md (Étape 0.1).
 //
 // Contrat CLI :
 //   node tools/rebase/regen-generated.mjs [--tool <chemin du bundle backlog>]

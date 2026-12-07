@@ -21,13 +21,21 @@ const lire = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8').replace
 
 // [fichier, ancre littérale de la ligne de code, cd attendu avant le node -e,
 //  porte le constat après commit ?]
+// SKILL-233 : les blocs `merge` et `ship (send)` de commands/send.md sont
+// supprimés avec le pipeline en prose — leur geste est joué par
+// `tools/flow/backlog-hook.mjs` (via send.mjs), gardé par
+// flow-backlog-hook-coherence (`runBacklogHook` : commit scopé `--only`,
+// chemin lu dans backlog.json, constat `<EVENT> NON COMMITE`). Le compte passe
+// de 5 à 3 blocs.
+// SKILL-235 : les blocs `start` (Étape 5.5) et `unstart` (Étape 6) de
+// commands/sdd-run-ticket.md sont remplacés par `tools/flow/backlog-transition.mjs`,
+// qui committe par `commitTransitions` de `backlog-hook.mjs` — chemin lu dans
+// backlog.json (`shipPaths`), gardé par flow-backlog-hook-coherence et
+// backlog-transition-coherence. Le compte passe de 3 à 1 bloc.
 const BLOCS = [
-  { nom: 'start', fichier: 'commands/sdd-run-ticket.md', ancre: 'node "$TOOL" hook start', cd: 'cd "$MAIN"', constat: true },
-  { nom: 'unstart', fichier: 'commands/sdd-run-ticket.md', ancre: 'node "$TOOL" set "<TICKET-ID>" status=todo', cd: 'cd "$MAIN"', constat: false },
-  { nom: 'merge', fichier: 'commands/send.md', ancre: 'node "$TOOL" hook merge', cd: 'cd "<chemin_main>"', constat: true },
-  { nom: 'ship (send)', fichier: 'commands/send.md', ancre: 'node "$TOOL" hook ship', cd: 'cd "<chemin_main>"', constat: true },
   { nom: 'ship (deploy)', fichier: 'commands/deploy.md', ancre: 'node "$TOOL" hook ship', cd: null, constat: true },
 ];
+const N_BLOCS = 1;
 
 // Bloc de code (entre fences) qui contient une ligne NON commentée portant l'ancre,
 // à partir de cette ligne jusqu'à la fermeture du bloc.
@@ -69,7 +77,7 @@ describe('lecture du chemin de spec dans backlog.json', () => {
     }
   });
 
-  it('2 — exactement 5 blocs, chacun lit backlog.json depuis le bon checkout', () => {
+  it(`2 — exactement ${N_BLOCS} blocs, chacun lit backlog.json depuis le bon checkout`, () => {
     // Mutation-témoin : retirer le `cd` d'un bloc, ou un `.file` → rouge.
     for (const b of blocs) {
       expect(b.trouves.length, `bloc « ${b.nom} » : ancre introuvable ou ambiguë`).toBe(1);
@@ -89,8 +97,8 @@ describe('lecture du chemin de spec dans backlog.json', () => {
         } else if (dedans && !/^\s*#/.test(l) && /PATHS="/.test(l)) aPaths = true;
       }
     }
-    expect(porteurs, 'blocs affectant PATHS dans commands/*.md : un sixième porteur, ou un bloc perdu').toBe(5);
-    expect(blocs.length).toBe(5);
+    expect(porteurs, 'blocs affectant PATHS dans commands/*.md : un porteur de plus, ou un bloc perdu').toBe(N_BLOCS);
+    expect(blocs.length).toBe(N_BLOCS);
     for (const b of blocs) {
       const cmd = commandes(b.lignes).filter((l) => l.includes('node -e') && l.includes("require('./backlog.json')"));
       expect(cmd.length, `bloc « ${b.nom} » : une lecture de backlog.json attendue`).toBe(1);
@@ -109,7 +117,7 @@ describe('lecture du chemin de spec dans backlog.json', () => {
     }
   });
 
-  it('4 — constat après commit (blocs start, merge, ship)', () => {
+  it('4 — constat après commit (bloc ship)', () => {
     // Mutation-témoin : déplacer le status avant le commit, ou le retirer → rouge.
     for (const b of blocs.filter((x) => x.constat)) {
       const ls = commandes(b.lignes);
@@ -131,7 +139,7 @@ describe('lecture du chemin de spec dans backlog.json', () => {
 
   it('6 — comportement du lecteur, extrait tel quel de deploy.md', () => {
     // Mutation-témoin : `===` remplacé par `startsWith` → rouge (préfixe).
-    const ligne = commandes(blocs[4].lignes).find((l) => l.includes("require('./backlog.json')"));
+    const ligne = commandes(blocs.find((b) => b.nom === 'ship (deploy)').lignes).find((l) => l.includes("require('./backlog.json')"));
     const m = /node -e "([^"]*)"/.exec(ligne);
     expect(m, 'commande node -e introuvable dans deploy.md').not.toBeNull();
     const code = m[1];

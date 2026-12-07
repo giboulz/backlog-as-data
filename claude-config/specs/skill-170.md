@@ -2,7 +2,7 @@
 id: SKILL-170
 title: sdd-run-ticket : sortir du skill le texte de référence (agents parallèles, cas d'usage)
 type: ticket
-status: wip
+status: shipped
 priority: should
 exec:
   model: sonnet
@@ -223,3 +223,41 @@ cd "$HOME/.claude" && grep -rn "Note sur les agents parallèles\|Cas d'usage typ
 Le gain réel (octets retirés du skill) est rapporté **mesuré** dans le rapport,
 pas l'estimation du § Décision. Le `grep` ne rend que des lignes de
 `docs/sdd-run-ticket.md`, ou des renvois qui le nomment.
+
+## Escalades (D10)
+
+### E1 (déclaration première passe) — l'inventaire des points d'arrêt n'est pas nommé par le § Portée
+→ Traitée sur place (2026-10-15).
+
+- **Le défaut.** D3 (§ Portée) fait sortir du skill le pointeur
+  `### Variante cross-repo`, sans recopie. Mais `tools/sdd/points-d-arret.json`
+  (SKILL-149) porte une entrée pour l'arrêt de ce pointeur :
+  `{ "fichier": "commands/sdd-run-ticket.md", "section": "### Variante cross-repo
+  (ticket d'un autre repo)", "locution": "fichier, **ARRÊTE-TOI", "nature":
+  "anomalie", … }`. Le § Portée n'énumère pas ce fichier parmi ses gestes, et le
+  § Tests ne le cite pas parmi les repointages a–g. Pourtant, laisser l'entrée
+  fait rougir `__tests__/points-d-arret-coherence.test.js` : T5 (section
+  absente de son fichier) et T6 (locution introuvable). Ce n'est pas une
+  contradiction entre deux clauses, c'est un consommateur omis.
+- **Le choix de l'implémenteur, et pourquoi c'est le plus conservatif.** Il a
+  retiré cette seule entrée du JSON, dans le commit `feat(SKILL-170)`. Le
+  pointeur n'existe plus nulle part : il n'est pas recopié dans `docs/`, et
+  `docs/` n'entre pas dans le `perimetre` de l'inventaire. Aucune entrée n'est
+  donc à créer ailleurs. Le plancher « le périmètre ne se rétrécit jamais » porte
+  sur les **fichiers**, pas sur les entrées : il reste tenu.
+- **Les issues possibles, non tranchées.** (a) Entériner le retrait tel quel et
+  refermer en amendant le § Portée, qui nommerait alors le JSON. (b) Faire
+  entrer `docs/` dans le `perimetre` de l'inventaire : le texte de référence y
+  porterait alors ses propres points d'arrêt, que ce ticket n'a pas classés.
+  (c) Refermer sans amendement, au motif que le rouge de T5/T6 suffisait à
+  guider le repointage.
+- **Arbitrage (2026-10-15, tranché par l'utilisateur) : (a).** Le retrait de
+  l'entrée est entériné. Le § Portée aurait dû compter, parmi ses gestes, le
+  retrait de l'entrée `### Variante cross-repo` de `tools/sdd/points-d-arret.json`.
+  Ce bandeau en tient lieu : la spec est livrée, son § Portée n'est pas réécrit.
+  (b) est écartée : `docs/` ne porte aucun point d'arrêt (constat :
+  `grep -n -i "arrête-toi\|stopper\|\bSTOP\b" docs/sdd-run-ticket.md` ne rend
+  rien), et un texte de référence que rien n'exécute n'a pas d'arrêt à classer.
+- **Diagnostic de méthode : 1.** À la maturation, le nom `Variante cross-repo` a
+  été grepé dans `commands/`, `steps/`, `prompts/`, `rules/` et `__tests__/`,
+  pas dans `tools/` : le porteur `tools/sdd/points-d-arret.json` n'a pas été vu.

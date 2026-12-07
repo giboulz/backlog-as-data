@@ -32,7 +32,12 @@ const SDD_FILE = 'commands/sdd-run-ticket.md';
 // `commands-shape-coherence.test.js`).
 const STEPS_ESCALADES = 'steps/escalades.md';
 
+// SKILL-170 : `## Cas d'usage typique` a quitté le skill pour ce fichier de
+// référence (jamais lu par un cycle).
+const DOC_FILE = 'docs/sdd-run-ticket.md';
+
 const readSkill = () => readNormalized(REPO_ROOT, SDD_FILE);
+const readDoc = () => readNormalized(REPO_ROOT, DOC_FILE);
 const readEscalades = () => readNormalized(REPO_ROOT, STEPS_ESCALADES);
 
 // Découpe de l'Étape 6.6.5, ajoutée par ce ticket entre 6.6 et 6.7. Bornée ici
@@ -998,7 +1003,7 @@ describe('SKILL-105 — 6.6.5 : la puce « constat d’orchestrateur » et ses C
 describe('SKILL-105 — 6.6 : la ligne `Constat d’orchestrateur` du gabarit et de l’exemple', () => {
   const section66 = (raw) => sectionEntre(raw, '## Étape 6.6 ', '## Étape 6.6.5', SDD_FILE);
   const casUsage = (raw) =>
-    sectionEntre(raw, "## Cas d'usage typique", '### Variante cross-repo', SDD_FILE);
+    sectionEntre(raw, "## Cas d'usage typique", '## Note sur les agents parallèles', DOC_FILE);
 
   // ⚠️ Mutation : retirer la ligne du gabarit → rouge.
   it('le gabarit du registre porte la ligne `Constat d’orchestrateur`, avec `aucun` par défaut', () => {
@@ -1016,10 +1021,10 @@ describe('SKILL-105 — 6.6 : la ligne `Constat d’orchestrateur` du gabarit et
   // instrument qui voit l'exemple : sans lui, l'exemple contredit le gabarit
   // (specs/skill-105.md, § Tests, cas 6).
   it('le § Cas d’usage typique porte lui aussi la ligne `Constat d’orchestrateur : aucun`', () => {
-    const s = casUsage(readSkill());
+    const s = casUsage(readDoc());
     expect(
       /Constat d.orchestrateur : aucun/.test(s),
-      `${SDD_FILE} § Cas d'usage typique : le registre d'exemple ne porte pas ` +
+      `${DOC_FILE} § Cas d'usage typique : le registre d'exemple ne porte pas ` +
         `la ligne \`Constat d'orchestrateur : aucun\` — l'exemple contredit le ` +
         `gabarit de l'Étape 6.6.`
     ).toBe(true);

@@ -1,7 +1,10 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import {
   ok,
   err,
   parseFlags,
+  discoverTickets,
   type CliResult,
   type FlagSpec,
 } from "./cli";
@@ -22,6 +25,7 @@ const ESCALATIONS_CLOSE_FLAGS: FlagSpec = {
   date: "value",
   which: "value",
   "on-site": "boolean",
+  "by-repo": "value",
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -85,7 +89,7 @@ async function cmdEscalations(args: string[], specsDir: string): Promise<CliResu
 }
 
 /**
- * `escalations close <TICKET-ID> (--by <TICKET-ID> | --on-site) --date <YYYY-MM-DD> [--which …]`
+ * `escalations close <TICKET-ID> (--by <TICKET-ID> [--by-repo <racine>] | --on-site) --date <YYYY-MM-DD> [--which …]`
  * — D3/D4 : `--date` explicite (invariant du CLI : la date n'est jamais
  * inventée, même règle que `mature`) ; `--which` requis dès que le ticket
  * porte plusieurs escalades (`closeEscalation` liste alors les candidates).
@@ -93,6 +97,9 @@ async function cmdEscalations(args: string[], specsDir: string): Promise<CliResu
  * traite l'escalade) ou `--on-site` (arbitrage fait sur place, aucun ticket
  * traitant) ; ni `--by` rendu simplement optionnel (ça ferait taire le garde
  * dans le cas nominal), ni les deux à la fois.
+ * BLG-19 : `--by` doit nommer un ticket connu (`discoverTickets` sur le
+ * specs/ courant, ou sur `<racine>/specs` avec `--by-repo`) ; refus avant toute
+ * écriture. Le marqueur gravé reste inchangé (le dépôt n'y figure pas).
  * ⛔ Un seul positionnel (l'ID) : un `--which` tapé sans son drapeau (ex.
  * `close SKILL-79 E3 --by …`) doit échouer, pas se faire absorber en silence
  * — même garde que `cmdMature`/`cmdSet` (BLG-06/BLG-05).
@@ -104,7 +111,7 @@ async function cmdEscalationsClose(args: string[], specsDir: string): Promise<Cl
   const id = positionals[0];
   if (!id) {
     return err(
-      "usage: escalations close <TICKET-ID> (--by <TICKET-ID> | --on-site) --date <YYYY-MM-DD> [--which <tag>]",
+      "usage: escalations close <TICKET-ID> (--by <TICKET-ID> [--by-repo <racine>] | --on-site) --date <YYYY-MM-DD> [--which <tag>]",
     );
   }
   if (positionals.length > 1) {
@@ -126,7 +133,48 @@ async function cmdEscalationsClose(args: string[], specsDir: string): Promise<Cl
   if (!flags.date) return err("--date <YYYY-MM-DD> requis (le script n'invente pas la date)");
   if (!DATE_RE.test(flags.date)) return err(`--date attend le format YYYY-MM-DD → « ${flags.date} »`);
 
+  const byRepo = flags["by-repo"];
+  if (byRepo !== undefined && (onSite || !flags.by)) {
+    return err(
+      "--by-repo n'a de sens qu'avec --by <TICKET-ID> (il désigne le dépôt où chercher le ticket traitant)",
+    );
+  }
+
   const by = onSite ? null : flags.by!;
+  if (by) {
+    // D2 — dépôt de recherche explicite : un --by-repo relatif se résout
+    // contre la racine du projet courant, jamais contre process.cwd().
+    const currentRoot = path.dirname(specsDir);
+    const repoRoot = byRepo === undefined ? currentRoot : path.resolve(currentRoot, byRepo);
+    // D4 — l'exception « traitant dans un autre dépôt » suppose que la racine
+    // résolue en est bien un autre : un --by-repo qui désigne le dépôt courant
+    // (« . », chemin absolu de la racine) ne la déclenche pas.
+    const sameRepo = path.relative(path.resolve(currentRoot), repoRoot) === "";
+    if (sameRepo && by === id) {
+      return err(
+        `--by ${by} : le ticket porteur ne se traite pas lui-même — un arbitrage fait sur place se ferme par --on-site`,
+      );
+    }
+    const searchDir = byRepo === undefined ? specsDir : path.join(repoRoot, "specs");
+    if (byRepo !== undefined) {
+      const st = await fs.stat(searchDir).catch(() => null);
+      if (!st || !st.isDirectory()) {
+        return err(`--by-repo ${byRepo} : aucun dossier specs/ sous cette racine`);
+      }
+    }
+    const { tickets, invalid } = await discoverTickets(searchDir);
+    if (!tickets.some((t) => t.frontmatter.id === by)) {
+      const ign =
+        invalid.length > 0
+          ? ` — ${invalid.length} fichier(s) ticket invalide(s) ignoré(s) : ${invalid
+              .map((i) => i.relPath)
+              .join(", ")}`
+          : "";
+      return err(
+        `--by ${by} : aucun ticket « ${by} » dans ${searchDir} (traitant dans un autre dépôt ? --by-repo <racine>)${ign}`,
+      );
+    }
+  }
   const res = await closeEscalation(specsDir, id, {
     by,
     date: flags.date,

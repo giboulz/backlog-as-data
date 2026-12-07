@@ -47,6 +47,8 @@ const SPEC_166 = 'specs/skill-166.md';
 const ID_106 = 'SKILL-106';
 const ID_85 = 'SKILL-85';
 const ID_166 = 'SKILL-166';
+const SPEC_234 = 'specs/skill-234.md';
+const ID_234 = 'SKILL-234';
 const BANDEAU_85 = texteBandeau(ID_85);
 
 // Le bloc `guards` LITTÉRAL du § D2 de specs/skill-13.md, tel qu'il existait
@@ -266,6 +268,31 @@ const POINTS = [
     endAnchor: '**6. Plafond.**',
     corpsIntact: (tranche) =>
       platir(tranche).includes('`locateImplementer` décide `found` sur le sujet du HEAD'),
+  },
+  // --- SKILL-234 (§ Portée 6, specs/skill-234.md) — `preflight.mjs` gagne
+  // trois verbes (`lot`, `deps`, `escalations-diff`), cinq exports et un champ
+  // `blockedBy` au retour de `resolveTicket` ; D5 fait échouer un drapeau
+  // inconnu. Deux points de la table, déjà amendés par SKILL-166, le rendent
+  // faux par omission (« ses deux verbes CLI », « ni verbe ajouté ») : chacun
+  // porte un SECOND bandeau, adjacent. Les autres points de la table ne parlent
+  // ni du nombre de verbes ni des drapeaux : aucun n'est rendu faux.
+  {
+    nom: 'specs/skill-125.md § D1 — « ses deux verbes CLI (`resolve`, `locate`) »',
+    fichier: SKILL_125_FILE,
+    id: ID_234,
+    specRenvoi: SPEC_234,
+    startAnchor: 'Ce qui reste intact est le **contrat** de `preflight.mjs`',
+    endAnchor: '⚠️ **Une exception, et une seule',
+    corpsIntact: (tranche) => platir(tranche).includes('ses deux verbes CLI (`resolve`, `locate`)'),
+  },
+  {
+    nom: 'specs/skill-125.md § Hors-scope — puce « Le contrat de `preflight.mjs` », « ni verbe ajouté »',
+    fichier: SKILL_125_FILE,
+    id: ID_234,
+    specRenvoi: SPEC_234,
+    startAnchor: '- **Le contrat de `preflight.mjs`** — ni verbe ajouté',
+    endAnchor: '- **Le découpage de `commands/sdd-run-ticket.md`**',
+    corpsIntact: (tranche) => platir(tranche).includes('ni verbe ajouté, ni verbe retiré'),
   },
 ];
 

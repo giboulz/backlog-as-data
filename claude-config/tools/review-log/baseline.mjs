@@ -209,7 +209,7 @@ function isCorrectionDescription(description) {
  * consécutif. Sans cela, l'insertion d'un correcteur par cycle décalerait le
  * rang de tous les tickets suivants de la session, et le rang enregistré
  * cesserait d'être comparable à celui d'avant SKILL-111 — or c'est sur lui que
- * repose la doctrine de frontière de session de `commands/sdd-run-ticket.md`.
+ * repose la doctrine de frontière de session de `docs/sdd-run-ticket.md`.
  */
 export function extractSpawns(messages) {
   const spawns = [];

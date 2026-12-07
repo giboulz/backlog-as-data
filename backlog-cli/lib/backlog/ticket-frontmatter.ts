@@ -22,10 +22,8 @@ export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
 // INFRA-10 (migration irréversible), et 11 tickets de whereismycard la portent
 // encore — ⛔ ne pas la retirer d'EXEC_MODELS sans traiter leur lecture (cf. le
 // traitement de `haiku` ci-dessous). `fable` n'est classé dans AUCUNE échelle de
-// choix du modèle (~/.claude/CLAUDE.md) — le plancher haut y est `opus` — donc
-// checkTripletCoherence le refuse au-dessus de ce plancher (BLG-06 D3, arbitrage
-// 2026-08-24). Rien ici ne recommande ni n'écarte `fable` : ceci documente une
-// valeur acceptée, pas un usage.
+// choix du modèle (~/.claude/CLAUDE.md). Rien ici ne recommande ni n'écarte
+// `fable` : ceci documente une valeur acceptée, pas un usage.
 // haiku RETIRÉ (EFFORT-COMPAT) : plancher = sonnet. Il reste TOLÉRÉ à la lecture
 // d'un ticket historique (cf. READ_TOLERANT_MODELS) mais `mature` le refuse.
 export const EXEC_MODELS = ["fable", "opus", "sonnet"] as const;
@@ -254,51 +252,6 @@ export function extractScopedTicketIds(subjects: string[]): string[] {
     if (scope && ID_RE.test(scope)) ids.add(scope);
   }
   return [...ids];
-}
-
-/**
- * BLG-06 — Plancher de modèle par effort (§ « Choix du modèle à la maturation »,
- * CLAUDE.md global) : `high|xhigh|max` exigent au moins `opus`. `low|medium`
- * n'ont pas de plancher (`null`) — sonnet est le défaut, rien n'est contrôlé ;
- * c'est un plancher, pas un appariement bijectif (D1 : la réciproque, `opus` sur
- * un effort bas, n'est JAMAIS contrôlée). Couvre EXACTEMENT `EXEC_EFFORTS` (test
- * de cohérence dédié) : un palier ajouté un jour sans entrée ici fait rougir ce
- * test plutôt que de passer silencieusement.
- */
-export const EXEC_EFFORT_MODEL_FLOOR: Record<ExecEffort, ExecModel | null> = {
-  low: null,
-  medium: null,
-  high: "opus",
-  xhigh: "opus",
-  max: "opus",
-};
-
-/** Issue d'un contrôle de cohérence model/effort échoué (BLG-06). */
-export interface CoherenceViolation {
-  /** Modèle plancher requis par l'effort. */
-  floor: ExecModel;
-  /** `below-floor` = le modèle est classé mais sous le plancher (`sonnet`) ;
-   *  `unclassified` = le modèle n'est pas classé dans l'échelle (D3, ex. `fable`). */
-  reason: "below-floor" | "unclassified";
-}
-
-/**
- * Contrôle la cohérence du triplet (BLG-06 D1-D3). `effort` DOIT être la valeur
- * NORMALISÉE (jamais la chaîne brute legacy — appelle ceci après normalisation/
- * validateTicket, sinon un `--effort think-hard` legacy contournerait le
- * contrôle). `null` = cohérent (ou effort sans plancher, D1). `sonnet` en dessous
- * du plancher → `below-floor` ; tout modèle hors `{opus, sonnet}` (ex. `fable`,
- * jamais classé dans l'échelle) → `unclassified` — D3 : ne JAMAIS le présumer
- * au-dessus du plancher.
- */
-export function checkTripletCoherence(
-  model: string,
-  effort: ExecEffort,
-): CoherenceViolation | null {
-  const floor = EXEC_EFFORT_MODEL_FLOOR[effort];
-  if (!floor) return null;
-  if (model === floor) return null;
-  return { floor, reason: model === "sonnet" ? "below-floor" : "unclassified" };
 }
 
 const execSchema = z.object({

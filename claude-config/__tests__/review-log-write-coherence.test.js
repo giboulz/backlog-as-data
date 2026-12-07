@@ -19,10 +19,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it, expect } from 'vitest';
 import { extractSection, readNormalized } from './helpers/prompt-blocks.js';
+import { estBandeauDe } from './helpers/bandeau-supersession.js';
 import { parseSession, extractSpawns } from '../tools/review-log/baseline.mjs';
 import {
   parseArgs,
-  parseFindingSpec,
+  parseFinding,
   resolveMetricsRoot,
   resolveTranscript,
   subagentReportedTokensByRole,
@@ -44,6 +45,7 @@ import {
   SCHEMA_VERSION,
   DISPOSITIONS,
   SEVERITES,
+  AXES,
 } from '../tools/review-log/write.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -101,6 +103,44 @@ function argvWith(overrides) {
   return out;
 }
 
+// SKILL-235 (D3) — les findings arrivent par un FICHIER JSON, jamais par la
+// ligne de commande : un tableau d'objets `{i, reviewers, disposition,
+// severity, axis, ref, title}`. `fnd` construit un objet dans cet ordre ;
+// `findingsFile` écrit le tableau dans un dossier temporaire (nettoyé après
+// chaque test) et rend son chemin absolu natif ; `withFindings` l'ajoute à
+// un argv.
+//
+// SKILL-251 (D1) — `axis` est une clé REQUISE de l'objet : elle prend place
+// après `severity`. Les appels positionnels existants de `fnd` ne la donnent
+// pas — elle vient en SEPTIÈME paramètre, `null` par défaut (un rapport sans
+// ligne `**Axe**` exploitable), pour ne pas décaler les six autres.
+const fnd = (i, reviewers, disposition, severity, ref, title, axis = null) => ({
+  i,
+  reviewers,
+  disposition,
+  severity,
+  axis,
+  ref,
+  title,
+});
+
+const findingsDirs = [];
+afterEach(() => {
+  for (const d of findingsDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+function findingsFile(contenu) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill235-findings-'));
+  findingsDirs.push(dir);
+  const file = path.join(dir, 'findings.json');
+  fs.writeFileSync(file, typeof contenu === 'string' ? contenu : JSON.stringify(contenu));
+  return file;
+}
+
+function withFindings(argv, findings) {
+  return [...argv, '--findings-file', findingsFile(findings)];
+}
+
 // ---------------------------------------------------------------------------
 describe('SKILL-29 — parseArgs', () => {
   // ⚠️ Mutation : rendre un champ optionnel dans FLAGS → ce test rougit sur le
@@ -118,6 +158,8 @@ describe('SKILL-29 — parseArgs', () => {
       exec: { model: 'opus', effort: 'high', review: 'deep' },
       dosage: 'deep',
       reviewers: 3,
+      // SKILL-251 (D2) — `--lenses` absent : lentilles INCONNUES, jamais `[]`.
+      lenses: null,
       r: 7,
       u: 4,
       findings: [],
@@ -210,17 +252,96 @@ describe('SKILL-29 — parseArgs', () => {
     }
   });
 
-  // ⚠️ Mutation : écraser au lieu d'empiler les `--finding` → rougit.
-  it('--finding répété -> un tableau dans l’ordre donné ; absent -> tableau vide', () => {
-    const res = parseArgs([
-      ...FULL_ARGV,
-      '--finding', '1|A|corrigé|bloquant|9f2c1ab|premier',
-      '--finding', '2|B,C|E1|mineur||second',
-    ]);
+  // SKILL-235 (D3) — `--findings-file` remplace `--finding`.
+  // ⚠️ Mutation : réordonner, ou ne garder que le dernier objet → rougit.
+  it('--findings-file -> les findings du tableau, dans l’ordre donné ; absent -> tableau vide', () => {
+    const res = parseArgs(
+      withFindings(FULL_ARGV, [fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'premier'), fnd(2, ['B', 'C'], 'E1', 'mineur', null, 'second')])
+    );
     expect(res.ok, res.error).toBe(true);
     expect(res.args.findings.map((f) => f.i)).toEqual([1, 2]);
     expect(res.args.findings[1].reviewers).toEqual(['B', 'C']);
     expect(parseArgs(FULL_ARGV).args.findings).toEqual([]);
+  });
+
+  // ⚠️ Mutation : rouvrir `--finding` (même en alias) → rougit. Un titre passé
+  // en argument transite par le shell — le risque que D3 ferme.
+  it('--finding est refusé comme un drapeau inconnu', () => {
+    const res = parseArgs([...FULL_ARGV, '--finding', '1|A|corrigé|bloquant|9f2c1ab|titre']);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('--finding');
+  });
+
+  // ⚠️ Mutation : traiter un `[]` comme une erreur, ou comme « absent » avec un
+  // autre résultat → rougit. Zéro finding unique est un constat valide.
+  it('--findings-file sur `[]` -> zéro finding, comme sans le drapeau', () => {
+    const res = parseArgs(withFindings(FULL_ARGV, []));
+    expect(res.ok, res.error).toBe(true);
+    expect(res.args.findings).toEqual([]);
+  });
+
+  // ⚠️ Mutation : ignorer un fichier illisible (zéro finding inventé) → rougit.
+  it('--findings-file absent du disque -> échec nommant le chemin', () => {
+    const manquant = path.join(os.tmpdir(), 'skill235-inexistant', 'findings.json');
+    const res = parseArgs([...FULL_ARGV, '--findings-file', manquant]);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain(manquant);
+  });
+
+  // ⚠️ Mutation : `JSON.parse` sans garde → l'exception sort de parseArgs → rougit.
+  it('--findings-file au JSON invalide -> échec, jamais une exception', () => {
+    const res = parseArgs(withFindings(FULL_ARGV, '[{"i": 1,'));
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/JSON/);
+  });
+
+  // ⚠️ Mutation : accepter un objet seul (un finding) en guise de tableau → rougit.
+  it('--findings-file dont le JSON n’est pas un tableau -> échec', () => {
+    for (const contenu of [fnd(1, ['A'], 'E1', 'mineur', null, 't'), { findings: [] }, 'null', '"x"']) {
+      const res = parseArgs(withFindings(FULL_ARGV, contenu));
+      expect(res.ok, `${JSON.stringify(contenu)} accepté`).toBe(false);
+      expect(res.error).toMatch(/tableau/);
+    }
+  });
+
+  // SKILL-235, revue (finding 6) — `--findings-file` remplace un drapeau
+  // RÉPÉTABLE : le répéter par habitude ne doit pas amputer le registre en
+  // silence (dernière valeur gagnante, findings des fichiers précédents perdus).
+  // ⚠️ Mutation : revenir au `raw[flag] = value` sans garde de répétition → rougit.
+  it('--findings-file donné deux fois -> échec nommant le drapeau, jamais le dernier fichier seul', () => {
+    const f1 = findingsFile([fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'du premier fichier')]);
+    const f2 = findingsFile([fnd(2, ['B'], 'E1', 'mineur', null, 'du second fichier')]);
+    const res = parseArgs([...FULL_ARGV, '--findings-file', f1, '--findings-file', f2]);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('--findings-file');
+  });
+
+  // SKILL-235, revue (finding 8) — un fichier de findings précédé d'un BOM
+  // (éditeur Windows) se lit comme sans.
+  // ⚠️ Mutation : retirer le retrait du BOM → `JSON.parse` échoue → rougit.
+  it('--findings-file précédé d’un BOM UTF-8 -> lu comme sans BOM', () => {
+    const res = parseArgs(withFindings(FULL_ARGV, `﻿${JSON.stringify([fnd(1, ['A'], 'E1', null, null, 'avec BOM')])}`));
+    expect(res.ok, res.error).toBe(true);
+    expect(res.args.findings.map((f) => f.title)).toEqual(['avec BOM']);
+  });
+
+  // ⚠️ Mutation : réécrire le retrait du BOM avec un U+FEFF littéral, invisible à
+  // la lecture (finding 8), au lieu du helper partagé `sansBom` → rougit.
+  it('write.mjs ne porte aucun U+FEFF littéral (retrait du BOM par `sansBom`)', () => {
+    const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'review-log', 'write.mjs'), 'utf8');
+    expect(src.includes('﻿'), 'U+FEFF littéral dans write.mjs').toBe(false);
+    expect(src).toMatch(/import \{ sansBom \} from '\.\.\/flow\/config\.mjs';/);
+  });
+
+  // ⚠️ Mutation : accepter un objet invalide du tableau → rougit ; le message
+  // doit dire LEQUEL (rang dans le tableau).
+  it('un objet invalide dans le tableau -> échec nommant son rang', () => {
+    const res = parseArgs(
+      withFindings(FULL_ARGV, [fnd(1, ['A'], 'E1', 'mineur', null, 'bon'), fnd(2, ['A'], 'classé', 'mineur', null, 'mauvais')])
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/\[1\]/);
+    expect(res.error).toContain('classé');
   });
 
   // ⚠️ Mutation : exiger r/u en toutes circonstances → rougit. Le cycle `none`
@@ -302,12 +423,16 @@ describe('SKILL-29 — parseArgs', () => {
 });
 
 // ---------------------------------------------------------------------------
-describe('SKILL-29 — parseFindingSpec', () => {
-  // ⚠️ Mutation : inverser l'ordre des champs (titre en premier) → rougit.
-  // SKILL-123 : six champs, la sévérité en QUATRIÈME position (entre la
-  // disposition et la `ref`), le titre toujours en dernier.
-  it('spec nominale -> i, relecteurs, disposition, sévérité, ref, titre', () => {
-    const res = parseFindingSpec('2|A,C|corrigé|bloquant|9f2c1ab|le SHA annoncé n’existe pas');
+// SKILL-235 (D3) — `parseFinding` remplace `parseFindingSpec` : un OBJET du
+// fichier de findings, soumis aux mêmes contrôles que la chaîne à barres
+// d'avant (`i` entier ≥ 1, `disposition` dans `DISPOSITIONS`, `severity`
+// `null` ou dans `SEVERITES`, `ref` seulement sur `corrigé`/`E2`, titre non
+// vide). Les cas propres à la grammaire à barres (titre contenant une barre,
+// spec à cinq champs) n'ont plus d'objet : un champ JSON ne se décale pas.
+describe('SKILL-235 — parseFinding (un objet du fichier de findings)', () => {
+  // ⚠️ Mutation : perdre ou renommer un champ → rougit.
+  it('objet nominal -> i, relecteurs, disposition, sévérité, axe, ref, titre', () => {
+    const res = parseFinding(fnd(2, ['A', 'C'], 'corrigé', 'bloquant', '9f2c1ab', 'le SHA annoncé n’existe pas', 2));
     expect(res.ok, res.error).toBe(true);
     expect(res.finding).toEqual({
       i: 2,
@@ -315,140 +440,102 @@ describe('SKILL-29 — parseFindingSpec', () => {
       reviewers: ['A', 'C'],
       disposition: 'corrigé',
       severity: 'bloquant',
+      axis: 2,
       ref: '9f2c1ab',
     });
   });
 
-  // ⚠️ Mutation : `spec.split('|')` sans borne → rougit (le titre serait tronqué
-  // à la première barre, et les champs décalés). SKILL-123 : non-régression du
-  // motif « titre en dernier » AVEC le champ de plus.
-  it('titre contenant une barre verticale -> titre rendu ENTIER', () => {
-    const res = parseFindingSpec('3|B|E1|mineur||le pipe | casse le découpage | deux fois');
+  // ⚠️ Mutation : interpréter le titre (substitution, découpe sur `|`) → rougit.
+  // Le titre est du texte libre recopié d'un rapport : il ne transite plus par
+  // aucun shell.
+  it('titre contenant barres, backquotes, `$(…)` et apostrophes -> rendu tel quel', () => {
+    const titre = "le pipe | casse `id` et $(id) n'est pas substitué";
+    const res = parseFinding(fnd(3, ['B'], 'E1', 'mineur', null, titre));
     expect(res.ok, res.error).toBe(true);
-    expect(res.finding.title).toBe('le pipe | casse le découpage | deux fois');
-    expect(res.finding.disposition).toBe('E1');
-    expect(res.finding.severity).toBe('mineur');
+    expect(res.finding.title).toBe(titre);
   });
 
-  // ⚠️ Mutation : rendre `''` au lieu de `null` → rougit. Une chaîne vide se
-  // lirait comme « une référence a été donnée ».
-  it('ref vide -> null, pas une chaîne vide', () => {
-    const res = parseFindingSpec('3|B|E1|mineur||l’invariant n’est pas testé');
+  // ⚠️ Mutation : rendre `''` au lieu de `null` → rougit.
+  it('ref null -> null', () => {
+    const res = parseFinding(fnd(3, ['B'], 'E1', 'mineur', null, 'l’invariant n’est pas testé'));
     expect(res.finding.ref).toBeNull();
-    expect(res.finding.ref).not.toBe('');
   });
 
   // ⚠️ Mutation : retirer la validation de l'énuméré fermé → rougit.
-  it('disposition hors de {corrigé, E1, E2, E3, écarté} -> échec citant la valeur', () => {
-    const res = parseFindingSpec('1|A|classé sans suite|mineur||un défaut jugé mineur');
+  it('disposition hors de {corrigé, E1, E2, E3, écarté} -> échec citant la valeur et les cinq valeurs', () => {
+    const res = parseFinding(fnd(1, ['A'], 'classé sans suite', 'mineur', null, 'un défaut jugé mineur'));
     expect(res.ok).toBe(false);
     expect(res.error).toContain('classé sans suite');
-    // SKILL-123 : le message cite les CINQ valeurs, `écarté` comprise — un
-    // message resté à quatre enverrait le correcteur chercher une case fermée.
     for (const d of DISPOSITIONS) expect(res.error).toContain(d);
   });
 
-  // SKILL-123 — la quatrième disposition est ACCEPTÉE.
   // ⚠️ Mutation : retirer `écarté` de `DISPOSITIONS` → rouge.
   it('disposition `écarté` -> acceptée', () => {
-    const res = parseFindingSpec('1|A|écarté|mineur||le scénario ne se produit pas');
+    const res = parseFinding(fnd(1, ['A'], 'écarté', 'mineur', null, 'le scénario ne se produit pas'));
     expect(res.ok, res.error).toBe(true);
     expect(res.finding.disposition).toBe('écarté');
-    expect(res.finding.ref).toBeNull();
   });
 
-  // ⚠️ Mutation : compléter les champs manquants par des valeurs par défaut →
-  // rougit.
-  it('moins de 6 champs -> échec ; i non numérique -> échec', () => {
-    expect(parseFindingSpec('1|A|corrigé|bloquant|9f2c1ab').ok).toBe(false);
-    expect(parseFindingSpec('premier|A|corrigé|bloquant|9f2c1ab|titre').ok).toBe(false);
-    expect(parseFindingSpec('premier|A|corrigé|bloquant|9f2c1ab|titre').error).toContain('premier');
-  });
-
-  // SKILL-123 — la grammaire n'est PAS rétro-tolérante : un spec à CINQ champs,
-  // sans barre dans le titre, échoue avec un message qui annonce SIX champs.
-  // ⚠️ Mutation : accepter 5 champs en repli → rouge.
-  it('un spec à 5 champs sans barre dans le titre -> échec annonçant 6 champs', () => {
-    const res = parseFindingSpec('1|A|corrigé|9f2c1ab|un titre sans barre');
-    expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/6 champs/);
-  });
-
-  // SKILL-123 — la sévérité VIDE est légitime (rapport antérieur au champ) et
-  // rend `null` ; jamais un `mineur` inventé. Exactement le régime de `ref`.
-  // ⚠️ Mutation-témoin : coercer une sévérité vide en `mineur` → rouge.
-  it('sévérité vide -> severity null, succès ; jamais coercée', () => {
-    const res = parseFindingSpec('1|A|corrigé||9f2c1ab|un rapport sans ligne Sévérité');
+  // ⚠️ Mutation-témoin : coercer une sévérité `null` en `mineur` → rouge.
+  it('severity null -> null, succès ; jamais coercée', () => {
+    const res = parseFinding(fnd(1, ['A'], 'corrigé', null, '9f2c1ab', 'un rapport sans ligne Sévérité'));
     expect(res.ok, res.error).toBe(true);
     expect(res.finding.severity).toBeNull();
-    expect(res.finding.severity).not.toBe('');
-    expect(res.finding.severity).not.toBe('mineur');
   });
 
   // ⚠️ Mutation : retirer la validation de l'énuméré des sévérités → rouge.
-  it('sévérité non vide hors énuméré -> échec citant les deux valeurs', () => {
-    const res = parseFindingSpec('1|A|corrigé|critique|9f2c1ab|titre');
+  it('sévérité hors énuméré -> échec citant la valeur et les deux valeurs', () => {
+    const res = parseFinding(fnd(1, ['A'], 'corrigé', 'critique', '9f2c1ab', 'titre'));
     expect(res.ok).toBe(false);
     expect(res.error).toContain('critique');
     for (const s of SEVERITES) expect(res.error).toContain(s);
   });
 
-  // SKILL-123 — `ref` non vide sur une disposition autre que `corrigé`/`E2` est
-  // un ÉCHEC. Le § Étape 6.8 écrivait déjà « vide sinon » ; l'écrivain ne le
-  // vérifiait pas, et c'est ce qui ferme le dernier décalage silencieux de la
-  // grammaire.
-  //
-  // ⚠️ Mutation-témoin, et c'est LE cas qui compte : retirer la règle → le spec
-  // à l'ancienne grammaire ci-dessous (5 champs, une barre dans le titre)
-  // repasse au VERT en produisant une donnée fausse — `severity: null` et un
-  // titre TRONQUÉ à « casse le découpage », en succès silencieux.
-  it('ref non vide hors `corrigé`/`E2` -> échec (ferme le décalage de l’ancienne grammaire)', () => {
-    for (const spec of [
-      '1|A|E1|bloquant|9f2c1ab|titre',
-      '1|A|E3|mineur|SKILL-42|titre',
-      '1|A|écarté|mineur|9f2c1ab|titre',
-    ]) {
-      const res = parseFindingSpec(spec);
-      expect(res.ok, `\`${spec}\` aurait dû échouer`).toBe(false);
+  // ⚠️ Mutation : retirer la règle « ref seulement sur corrigé/E2 » → rouge.
+  it('ref non nulle hors `corrigé`/`E2` -> échec ; acceptée sur ces deux-là', () => {
+    for (const [d, ref] of [['E1', '9f2c1ab'], ['E3', 'SKILL-42'], ['écarté', '9f2c1ab']]) {
+      const res = parseFinding(fnd(1, ['A'], d, 'mineur', ref, 'titre'));
+      expect(res.ok, `${d} avec ref ${ref} aurait dû échouer`).toBe(false);
       expect(res.error).toMatch(/ref/i);
     }
-    // Les deux dispositions qui portent légitimement une `ref`.
-    expect(parseFindingSpec('1|A|corrigé|bloquant|9f2c1ab|titre').ok).toBe(true);
-    expect(parseFindingSpec('1|A|E2|mineur|SKILL-42|titre').ok).toBe(true);
-
-    // Le spec à l'ANCIENNE grammaire, tel qu'il vit déjà dans ce fichier :
-    // découpé en 6 parties, il donnerait `severity: ''` → `null` et un titre
-    // amputé. La règle ci-dessus le refuse, au lieu de l'accepter en silence.
-    const ancien = parseFindingSpec('3|B|E1||le pipe | casse le découpage | deux fois');
-    expect(ancien.ok, 'un appel resté à 5 champs passe en silence').toBe(false);
+    expect(parseFinding(fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'titre')).ok).toBe(true);
+    expect(parseFinding(fnd(1, ['A'], 'E2', 'mineur', 'SKILL-42', 'titre')).ok).toBe(true);
   });
 
-  // ⚠️ Mutation : revenir à `Number.isInteger(Number(rawI))` seul → rougit.
-  // `Number('')` vaut 0 et `Number.isInteger(0)` est vrai : un numéro OMIS
-  // deviendrait le finding « n° 0 », qui ne désigne aucune ligne du registre —
-  // et `controls.uMatchesFindings` resterait vert, le compte étant bon. C'est
-  // la coercition silencieuse que cet outil refuse partout ailleurs.
-  it('numéro de finding vide, nul ou négatif -> échec, jamais coercé en 0', () => {
-    const empty = parseFindingSpec('|A,C|corrigé|bloquant|9f2c1ab|le SHA annoncé n’existe pas');
-    expect(empty.ok).toBe(false);
-    expect(empty.error).toMatch(/numéro/i);
-
-    expect(parseFindingSpec('0|A|E1|mineur||titre').ok).toBe(false);
-    expect(parseFindingSpec('-3|A|E1|mineur||titre').ok).toBe(false);
-    expect(parseFindingSpec(' 2 |A|E1|mineur||titre').ok).toBe(true); // les espaces restent tolérés
+  // ⚠️ Mutation : coercer `i` (chaîne, 0, négatif, décimal) → rougit. Un numéro
+  // de registre commence à 1 et n'est jamais deviné.
+  it('i absent, nul, négatif, décimal ou chaîne -> échec, jamais coercé', () => {
+    for (const i of [undefined, 0, -3, 1.5, '2', null]) {
+      const res = parseFinding(fnd(i, ['A'], 'E1', 'mineur', null, 'titre'));
+      expect(res.ok, `i = ${JSON.stringify(i)} accepté`).toBe(false);
+      expect(res.error).toMatch(/numéro/i);
+    }
   });
 
-  // ⚠️ Mutation : rendre la chaîne brute au lieu d'un tableau → rougit.
-  it('un seul relecteur -> [\'A\'], jamais la chaîne \'A\'', () => {
-    const res = parseFindingSpec('1|A|corrigé|bloquant|9f2c1ab|titre');
-    expect(res.finding.reviewers).toEqual(['A']);
-    expect(res.finding.reviewers).not.toBe('A');
+  // ⚠️ Mutation : accepter un titre vide ou blanc → rougit.
+  it('titre vide, blanc ou absent -> échec', () => {
+    for (const t of ['', '   ', undefined, 42]) {
+      expect(parseFinding(fnd(1, ['A'], 'E1', 'mineur', null, t)).ok, `titre ${JSON.stringify(t)} accepté`).toBe(false);
+    }
   });
 
-  // ⚠️ Mutation : ne pas trimmer → rougit (« A, C » donnerait [' C']).
-  it('relecteurs séparés par « , » -> trimmés', () => {
-    const res = parseFindingSpec('1| A, C |corrigé|bloquant|9f2c1ab|titre');
-    expect(res.finding.reviewers).toEqual(['A', 'C']);
+  // ⚠️ Mutation : accepter une chaîne « A,C » au lieu d'un tableau, ou ne pas
+  // trimmer → rougit.
+  it('relecteurs : un tableau de chaînes, trimmées ; une chaîne brute -> échec', () => {
+    expect(parseFinding(fnd(1, [' A', 'C '], 'E1', 'mineur', null, 't')).finding.reviewers).toEqual(['A', 'C']);
+    expect(parseFinding(fnd(1, 'A,C', 'E1', 'mineur', null, 't')).ok).toBe(false);
+    expect(parseFinding(fnd(1, ['A', 3], 'E1', 'mineur', null, 't')).ok).toBe(false);
+  });
+
+  // ⚠️ Mutation : accepter un champ inconnu (faute de frappe : `severite`) →
+  // rougit — la sévérité serait perdue en silence.
+  it('champ inconnu ou champ requis absent -> échec nommant le champ', () => {
+    const typo = { i: 1, reviewers: ['A'], disposition: 'E1', severite: 'mineur', ref: null, title: 't' };
+    const res = parseFinding(typo);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('severite');
+    expect(parseFinding('1|A|E1|mineur||t').ok).toBe(false);
+    expect(parseFinding(null).ok).toBe(false);
   });
 });
 
@@ -472,15 +559,15 @@ describe('SKILL-123 — DISPOSITIONS et SEVERITES : énumérés fermés et disjo
   // ⛔ La ligne de fracture de la § Décision de specs/skill-123.md, tenue par un
   // test et pas seulement par de la prose : la sévérité et la disposition ne se
   // rabattent pas l'une sur l'autre. Sans ce cas, une valeur pourrait un jour
-  // être légale aux DEUX positions de `--finding`, et l'orchestrateur qui
-  // décale d'un champ ne verrait rien.
+  // être légale aux DEUX champs d'un finding (`disposition`, `severity`), et
+  // l'orchestrateur qui les intervertit ne verrait rien.
   // ⚠️ Mutation : ajouter `mineur` à `DISPOSITIONS` (ou `écarté` à `SEVERITES`)
   // → rouge.
   it('les deux énumérés sont DISJOINTS', () => {
     const communs = DISPOSITIONS.filter((d) => SEVERITES.includes(d));
     expect(
       communs,
-      `une valeur est légale aux deux positions de \`--finding\` : ${communs.join(', ')}`
+      `une valeur est légale aux deux champs \`disposition\` et \`severity\` : ${communs.join(', ')}`
     ).toEqual([]);
   });
 });
@@ -2575,7 +2662,7 @@ describe('SKILL-56 — cas central monté en réel : un dépôt jetable, une bra
       '--sha', shaFinal, '--date', '2026-08-23',
       '--model', 'sonnet', '--effort', 'medium', '--review', 'deep',
       '--dosage', 'deep', '--reviewers', '1', '--r', '1', '--u', '1',
-      '--finding', `1|A|corrigé|bloquant|${preRebaseSha}|un ref jamais rebasé dans main`,
+      '--findings-file', findingsFile([fnd(1, ['A'], 'corrigé', 'bloquant', preRebaseSha, 'un ref jamais rebasé dans main')]),
     ];
     const out = [];
     const err = [];
@@ -2687,6 +2774,14 @@ function nullPaths(node, prefix, out) {
         }
         continue;
       }
+      // SKILL-251 (D2) — une ENTRÉE `null` de `lenses` dit « relecteur lancé
+      // sans lentille » (`aucune`) : une valeur RECOPIÉE de l'orchestrateur,
+      // pas une mesure ratée — même exception que `findings[i].severity`.
+      // ⛔ L'exemption ne couvre QUE les entrées d'un tableau : un `lenses:
+      // null` global (drapeau absent, lentilles inconnues) reste balayé et
+      // exige son entrée `unmeasured`, comme `exec.review`.
+      // ⚠️ Mutation : retirer cette exemption → le cas 5 de SKILL-251 rougit.
+      if (!prefix && k === 'lenses' && Array.isArray(v)) continue;
       // `concurrentCycles[i].ticket` peut légitimement valoir `null` (D1,
       // SKILL-61) : un lancement dont `extractTicketId` n'a pas retrouvé le
       // ticket porte quand même son entrée, avec son rang. Ce n'est pas une
@@ -2743,13 +2838,12 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
   // ⚠️ Mutation : renommer ou retirer n'importe quel champ du schéma → rougit
   // (comparaison EN ENTIER).
   it('dosage deep complet -> enregistrement conforme au schéma, comparé en entier', () => {
-    const argv = [
-      ...FULL_ARGV,
-      '--finding', '1|A,C|corrigé|bloquant|9f2c1ab|le SHA annoncé n’existe pas',
-      '--finding', '2|B|E1|mineur||l’invariant n’est pas testé',
-      '--finding', '3|A|E2|bloquant|SKILL-42|dette préexistante',
-      '--finding', '4|C|E3|bloquant||la correction casse un test vert',
-    ];
+    const argv = withFindings(FULL_ARGV, [
+      fnd(1, ['A', 'C'], 'corrigé', 'bloquant', '9f2c1ab', 'le SHA annoncé n’existe pas'),
+      fnd(2, ['B'], 'E1', 'mineur', null, 'l’invariant n’est pas testé'),
+      fnd(3, ['A'], 'E2', 'bloquant', 'SKILL-42', 'dette préexistante'),
+      fnd(4, ['C'], 'E3', 'bloquant', null, 'la correction casse un test vert'),
+    ]);
     const parsed = parseArgs(argv);
     expect(parsed.ok, parsed.error).toBe(true);
     // Comme `main` : les `ref` des findings `corrigé` sont vérifiés AVANT
@@ -2769,7 +2863,7 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
     });
     const metrics = metricsOf('write-cycle-session.jsonl');
     expect(record).toEqual({
-      schema: 6,
+      schema: 7,
       ticket: 'SKILL-29',
       project: 'claude-config',
       repo: 'C:/Users/gibou/.claude',
@@ -2782,6 +2876,9 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
       dosage: 'deep',
       reviewed: true,
       reviewers: 3,
+      // SKILL-251 (D2) — FULL_ARGV ne porte pas `--lenses` : inconnu, avec
+      // son entrée `unmeasured` ci-dessous.
+      lenses: null,
       r: 7,
       u: 4,
       findings: [
@@ -2791,13 +2888,14 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
           reviewers: ['A', 'C'],
           disposition: 'corrigé',
           severity: 'bloquant',
+          axis: null,
           ref: '9f2c1ab',
           refVerified: true,
           shaReachableFromBranch: true,
         },
-        { i: 2, title: 'l’invariant n’est pas testé', reviewers: ['B'], disposition: 'E1', severity: 'mineur', ref: null },
-        { i: 3, title: 'dette préexistante', reviewers: ['A'], disposition: 'E2', severity: 'bloquant', ref: 'SKILL-42' },
-        { i: 4, title: 'la correction casse un test vert', reviewers: ['C'], disposition: 'E3', severity: 'bloquant', ref: null },
+        { i: 2, title: 'l’invariant n’est pas testé', reviewers: ['B'], disposition: 'E1', severity: 'mineur', axis: null, ref: null },
+        { i: 3, title: 'dette préexistante', reviewers: ['A'], disposition: 'E2', severity: 'bloquant', axis: null, ref: 'SKILL-42' },
+        { i: 4, title: 'la correction casse un test vert', reviewers: ['C'], disposition: 'E3', severity: 'bloquant', axis: null, ref: null },
       ],
       controls: { uMatchesFindings: true, rAtLeastU: true, lightRequalsU: null },
       session: {
@@ -2851,6 +2949,7 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
       concurrentCycles: [{ ticket: 'SKILL-40', spawnIndex: 0 }],
       unmeasured: [
         { field: 'controls.lightRequalsU', reason: expect.any(String) },
+        { field: 'lenses', reason: expect.any(String) },
         { field: 'tokens.subagentCacheReadTokens', reason: expect.any(String) },
         { field: 'tokens.subagentCacheCreateTokens', reason: expect.any(String) },
         { field: 'tokensAtSpawn.subagentCacheReadTokens', reason: expect.any(String) },
@@ -2860,12 +2959,13 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
     assertUnmeasuredInvariant(record);
   });
 
-  // ⚠️ Mutation : laisser `SCHEMA_VERSION` à 5 (ou toute autre valeur que 6)
+  // ⚠️ Mutation : laisser `SCHEMA_VERSION` à 6 (ou toute autre valeur que 7)
   // → rougit. Un renommage change le format autant qu'un ajout — même
   // incrément que prescrit specs/skill-55.md § Évolution (D3, SKILL-103 pour
-  // `5`, SKILL-123 pour `6` : le champ `severity` par finding).
-  it('schema vaut 6', () => {
-    expect(build(FULL_ARGV).schema).toBe(6);
+  // `5`, SKILL-123 pour `6` : le champ `severity` par finding ; SKILL-251 pour
+  // `7` : `axis` par finding et `lenses` à la racine). Amendé, pas doublé.
+  it('schema vaut 7', () => {
+    expect(build(FULL_ARGV).schema).toBe(7);
   });
 
   // ⚠️ Mutation : oublier `tokensAtSpawn` dans le record produit (ou faire
@@ -2924,7 +3024,7 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
   // ⚠️ Mutation : refuser d'écrire quand un contrôle est faux → rougit.
   // L'écrivain CONSTATE, il ne corrige ni ne se tait.
   it('u différent du nombre de findings -> controls.uMatchesFindings false, enregistrement produit quand même', () => {
-    const record = build([...FULL_ARGV, '--finding', '1|A|corrigé|bloquant|9f2c1ab|un seul finding déclaré']);
+    const record = build(withFindings(FULL_ARGV, [fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'un seul finding déclaré')]));
     expect(record.u).toBe(4);
     expect(record.findings).toHaveLength(1);
     expect(record.controls.uMatchesFindings).toBe(false);
@@ -2935,7 +3035,7 @@ describe('SKILL-29 — buildRecord (pure, aucune entrée/sortie)', () => {
   // au sein de `findings` sans peupler `unmeasured`, ou laisser
   // `refVerifiedReason` survivre dans l'enregistrement final → rougit.
   it('finding `corrigé` avec refVerified null -> entrée `unmeasured` nommée par son numéro, `refVerifiedReason` disparaît', () => {
-    const argv = [...FULL_ARGV, '--finding', '1|A|corrigé|bloquant|9f2c1ab|un ref non vérifiable'];
+    const argv = withFindings(FULL_ARGV, [fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'un ref non vérifiable')]);
     const parsed = parseArgs(argv);
     expect(parsed.ok, parsed.error).toBe(true);
     const findings = verifyFindingRefs(parsed.args.findings, '', () => ({ status: 0 }));
@@ -3306,13 +3406,15 @@ describe('SKILL-103 — le motif d’un `false` survit, discernable de son voisi
   });
 
   // -------------------------------------------------------------------------
-  // Cas 12 — SCHEMA_VERSION === 6, et un record produit porte `schema: 6`
-  // (amendé par SKILL-123, pas doublé : l'assertion qui épinglait `5` est celle
-  // qu'il faut faire bouger, pas une seconde à côté).
+  // Cas 12 — SCHEMA_VERSION === 7, et un record produit porte `schema: 7`
+  // (amendé par SKILL-123 puis par SKILL-251, pas doublé : l'assertion qui
+  // épinglait la version précédente est celle qu'il faut faire bouger, pas une
+  // seconde à côté).
+  // ⚠️ Mutation : laisser `SCHEMA_VERSION` à 6 → rougit.
   // -------------------------------------------------------------------------
-  it('SCHEMA_VERSION vaut 6, et le record produit porte schema: 6', () => {
-    expect(SCHEMA_VERSION).toBe(6);
-    expect(build(FULL_ARGV).schema).toBe(6);
+  it('SCHEMA_VERSION vaut 7, et le record produit porte schema: 7', () => {
+    expect(SCHEMA_VERSION).toBe(7);
+    expect(build(FULL_ARGV).schema).toBe(7);
   });
 
   // -------------------------------------------------------------------------
@@ -3710,7 +3812,7 @@ describe('SKILL-29 — main (orchestrateur du script)', () => {
   it('finding `corrigé` avec un ref mort -> constat non bloquant, code 0, refVerified false', () => {
     const home = makeHome();
     const res = runMain(
-      [...FULL_ARGV, '--finding', '1|A|corrigé|bloquant|deadbee|un ref jamais rebasé'],
+      withFindings(FULL_ARGV, [fnd(1, ['A'], 'corrigé', 'bloquant', 'deadbee', 'un ref jamais rebasé')]),
       {
         home,
         // ⚠️ `git` est MOCKÉ ici (`run` injecté) : ce test vérifie le câblage de
@@ -3746,11 +3848,10 @@ describe('SKILL-29 — main (orchestrateur du script)', () => {
   it('E1/E2 ne produisent aucun faux ref mort', () => {
     const home = makeHome();
     const res = runMain(
-      [
-        ...FULL_ARGV,
-        '--finding', '1|A|E1|bloquant||un défaut qui exige de changer la spec',
-        '--finding', '2|B|E2|mineur|SKILL-99|dette préexistante',
-      ],
+      withFindings(FULL_ARGV, [
+        fnd(1, ['A'], 'E1', 'bloquant', null, 'un défaut qui exige de changer la spec'),
+        fnd(2, ['B'], 'E2', 'mineur', 'SKILL-99', 'dette préexistante'),
+      ]),
       { home }
     );
     expect(res.code, res.stderr).toBe(0);
@@ -3785,7 +3886,7 @@ describe('SKILL-29 — main (orchestrateur du script)', () => {
   it('main() : finding avec un ref mal formé -> refVerifiedReason/shaReachableFromBranchReason persistés, dans le finding', () => {
     const home = makeHome();
     const res = runMain(
-      [...FULL_ARGV, '--finding', '1|A|corrigé|bloquant|not-a-sha!!|un ref mal recopié'],
+      withFindings(FULL_ARGV, [fnd(1, ['A'], 'corrigé', 'bloquant', 'not-a-sha!!', 'un ref mal recopié')]),
       { home }
     );
     expect(res.code, res.stderr).toBe(0);
@@ -3797,6 +3898,51 @@ describe('SKILL-29 — main (orchestrateur du script)', () => {
     expect(record.findings[0].shaReachableFromBranchReason).toMatch(/ref non existant/i);
     expect(record).not.toHaveProperty('refVerifiedReason');
     expect(record).not.toHaveProperty('shaReachableFromBranchReason');
+  });
+
+  // SKILL-235 (D3) — le titre ne transite plus par le shell : il est lu dans
+  // le fichier, et écrit TEL QUEL dans la fiche, backquotes et `$(…)` compris.
+  // ⚠️ Mutation : interpréter ou nettoyer le titre → rougit.
+  it('main() : un titre contenant `id` entre backquotes et $(id) est écrit tel quel dans la fiche', () => {
+    const home = makeHome();
+    const titre = 'la commande `id` et $(id) restent du texte';
+    const res = runMain(withFindings(FULL_ARGV, [fnd(1, ['A'], 'E1', 'mineur', null, titre)]), { home });
+    expect(res.code, res.stderr).toBe(0);
+    const record = JSON.parse(fs.readFileSync(res.stdout.trim(), 'utf8'));
+    expect(record.findings[0].title).toBe(titre);
+  });
+
+  // ⚠️ Mutation : écrire une fiche à zéro finding quand le fichier manque →
+  // rougit. Un fichier de findings illisible est un appel à corriger, pas un
+  // constat.
+  it('main() : --findings-file absent ou JSON invalide -> code 1, rien d’écrit', () => {
+    const home = makeHome();
+    const absent = runMain([...FULL_ARGV, '--findings-file', path.join(home, 'nulle-part.json')], { home });
+    expect(absent.code).toBe(1);
+    expect(absent.stdout).toBe('');
+    const invalide = runMain(withFindings(FULL_ARGV, '{pas du json'), { home });
+    expect(invalide.code).toBe(1);
+    expect(fs.readdirSync(path.join(home, 'sdd-metrics'))).toEqual(['.git']);
+  });
+
+  // ⚠️ Mutation : rouvrir `--finding` → rougit.
+  it('main() : --finding -> code 1, rien d’écrit', () => {
+    const home = makeHome();
+    const res = runMain([...FULL_ARGV, '--finding', '1|A|E1|mineur||titre'], { home });
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain('--finding');
+    expect(fs.readdirSync(path.join(home, 'sdd-metrics'))).toEqual(['.git']);
+  });
+
+  // ⚠️ Mutation : écrire une fiche sans finding différente selon `[]` ou
+  // l'absence du drapeau → rougit.
+  it('main() : sans --findings-file, ou avec `[]` -> fiche à zéro finding', () => {
+    const home = makeHome();
+    for (const argv of [FULL_ARGV, withFindings(FULL_ARGV, [])]) {
+      const res = runMain(argv, { home });
+      expect(res.code, res.stderr).toBe(0);
+      expect(JSON.parse(fs.readFileSync(res.stdout.trim(), 'utf8')).findings).toEqual([]);
+    }
   });
 });
 
@@ -3841,16 +3987,79 @@ describe('SKILL-56 — specs/skill-29.md § Schéma nomme refVerified et shaReac
   // `severity`, ni si son exemple garde `"schema": 5` pendant que la constante
   // vaut 6.
   // ⚠️ Mutation : retirer la puce `severity` de la section, ou y laisser
-  // `"schema": 5` → rougit.
-  it('SKILL-123 — la section nomme `severity` et son exemple porte `schema: 6`', () => {
+  // `"schema": 6` → rougit.
+  //
+  // SKILL-251 — amendé, pas doublé : l'exemple passe à `schema: 7`, et la
+  // section nomme les deux champs neufs (`axis` sur chaque finding, `lenses`
+  // à la racine), sur le modèle de `severity` (D6).
+  // ⚠️ Mutation : retirer `"axis"` ou `"lenses"` de l'exemple, ou leur puce
+  // de la section → rougit.
+  it('SKILL-123 / SKILL-251 — la section nomme `severity`, `axis`, `lenses` et son exemple porte `schema: 7`', () => {
     const section = readSchemaSection();
     expect(section).toMatch(/"severity"/);
     expect(section).toMatch(/\*\*`severity`\*\*|`severity`/);
-    expect(section).toMatch(/"schema":\s*6/);
+    expect(section).toMatch(/"axis"/);
+    expect(section).toMatch(/\*\*`axis`\*\*/);
+    expect(section).toMatch(/"lenses"/);
+    expect(section).toMatch(/\*\*`lenses`\*\*/);
+    expect(section).toMatch(/"schema":\s*7/);
     expect(
       section,
-      'specs/skill-29.md § Schéma : l’exemple porte encore `"schema": 5`'
-    ).not.toMatch(/"schema":\s*5/);
+      'specs/skill-29.md § Schéma : l’exemple porte encore `"schema": 6`'
+    ).not.toMatch(/"schema":\s*6/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SKILL-251 (reprise, finding 1) — `specs/skill-55.md` § Évolution est « la seule
+// page du dépôt qui énumère les versions émises » et se dit gardée. Son garde
+// d'origine, `__tests__/sdd-telemetry-coherence.test.js`, a été retiré par
+// SKILL-156 (commit `a2dc466`) : depuis, rien ne rougissait si un bump de
+// `SCHEMA_VERSION` oubliait cette liste, et la page affirmait le contraire.
+// Ce bloc reprend le garde ici, à côté de la constante qu'il compare.
+//
+// ⛔ Tranche bornée au `###` suivant, pas à `extractSection` : celui-ci ne
+// s'arrête qu'au `##` suivant, et la section voisine `### tools/sdd-push/push.mjs`
+// satisferait l'assertion à la place de § Évolution.
+describe('SKILL-251 — specs/skill-55.md § Évolution nomme la version émise, et nomme un garde qui existe', () => {
+  const REPO_ROOT = path.join(__dirname, '..');
+  const SPEC_REL = 'specs/skill-55.md';
+
+  function readEvolutionSection() {
+    const lines = readNormalized(REPO_ROOT, SPEC_REL).split('\n');
+    const start = lines.findIndex((l) => /^### Évolution\s*$/.test(l));
+    if (start === -1) {
+      throw new Error(`${SPEC_REL} : sous-section "### Évolution" introuvable.`);
+    }
+    const out = [];
+    for (let j = start + 1; j < lines.length; j++) {
+      if (/^#{1,3}\s/.test(lines[j])) break;
+      out.push(lines[j]);
+    }
+    return out.join('\n');
+  }
+
+  // ⚠️ Mutation : retirer `schema: 7` de la liste des versions émises (ou
+  // passer `SCHEMA_VERSION` à 8 sans compléter la liste) → rougit.
+  it('la liste des versions émises nomme `schema: <SCHEMA_VERSION>`', () => {
+    expect(
+      readEvolutionSection(),
+      `${SPEC_REL} § Évolution : \`schema: ${SCHEMA_VERSION}\` (version émise par tools/review-log/write.mjs) n’y est pas nommée`
+    ).toContain(`\`schema: ${SCHEMA_VERSION}\``);
+  });
+
+  // ⚠️ Mutation : y renommer à nouveau `__tests__/sdd-telemetry-coherence.test.js`
+  // (retiré par SKILL-156), ou retirer la mention de ce fichier-ci → rougit.
+  it('le garde que la section nomme existe, et c’est ce fichier-ci', () => {
+    const section = readEvolutionSection();
+    const cites = [...section.matchAll(/__tests__\/[\w.-]+\.test\.js/g)].map((m) => m[0]);
+    expect(cites).toContain('__tests__/review-log-write-coherence.test.js');
+    for (const rel of cites) {
+      expect(
+        fs.existsSync(path.join(REPO_ROOT, rel)),
+        `${SPEC_REL} § Évolution nomme un garde qui n’existe pas : ${rel}`
+      ).toBe(true);
+    }
   });
 });
 
@@ -3896,31 +4105,40 @@ describe('SKILL-123 — specs/skill-29.md § « Ce que l’orchestrateur passe �
     ).toBe(true);
   });
 
-  // ⛔ Les EXEMPLES littéraux, pas seulement la grammaire abstraite : c'est
-  // l'exemple qu'on recopie. Chacun est passé au VRAI parseur — un exemple qui
-  // ne parse pas est une commande qui échoue chez son lecteur.
-  // ⚠️ Mutation-témoin : retirer un `|` d'un exemple → rouge.
-  it('chacun des exemples littéraux est accepté par `parseFindingSpec`', () => {
-    const section = readSection();
-    const exemples = section
+  // SKILL-235 (D3) — `--finding` n'existe plus : l'écrivain reçoit ses
+  // findings par `--findings-file`. Le test qui passait chaque exemple de cette
+  // section au vrai parseur (`parseFindingSpec`) est RETIRÉ avec le parseur.
+  // La section reste un compte rendu daté (spec livrée, jamais réécrite) ; ce
+  // qui empêche un orchestrateur d'y recopier une interface morte, c'est le
+  // bandeau de supersession posé en tête (convention de `commands/mature.md`,
+  // § Étape 5), nommant SKILL-235.
+  // ⚠️ Mutation-témoin : retirer le bandeau → rouge.
+  it('la section porte en tête un bandeau de supersession nommant SKILL-235', () => {
+    // `extractSection` rend la section SANS sa ligne de titre.
+    const lignes = readSection()
       .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.startsWith('--finding "'))
-      .map((l) => l.replace(/^--finding "/, '').replace(/"$/, ''));
+      .filter((l) => l.trim() !== '');
     expect(
-      exemples.length,
-      `${SPEC_REL} : aucun exemple littéral de \`--finding\` — ce test ne compare RIEN.`
-    ).toBeGreaterThanOrEqual(2);
-    for (const spec of exemples) {
-      if (spec.includes('<')) continue; // la grammaire abstraite, pas un exemple
-      const res = parseFindingSpec(spec);
-      expect(
-        res.ok,
-        `${SPEC_REL} : l'exemple \`--finding "${spec}"\` est REJETÉ par l'écrivain ` +
-          `(${res.ok ? '' : res.error}). Un orchestrateur qui le recopie n'écrit ` +
-          `pas la fiche de son cycle.`
-      ).toBe(true);
-    }
+      estBandeauDe(lignes[0] ?? '', 'SKILL-235'),
+      `${SPEC_REL} : la première ligne non vide de la section n'est pas un bandeau ` +
+        `« Supersédé par SKILL-235 » : « ${lignes[0]} ».`
+    ).toBe(true);
+  });
+
+  // SKILL-251 (D6) — ce bandeau ÉNUMÈRE les clés d'un objet du fichier de
+  // findings : c'est la seconde description normative de ce fichier, que
+  // SKILL-123 avait d'abord oubliée pour `severity`. Elle nomme `axis`, à sa
+  // place (après `severity`).
+  // ⚠️ Mutation-témoin : retirer `axis` de l'énumération du bandeau → rouge.
+  it('SKILL-251 — le bandeau énumère les SEPT clés, `axis` après `severity`', () => {
+    const lignes = readSection()
+      .split('\n')
+      .filter((l) => l.trim() !== '');
+    expect(
+      (lignes[0] ?? '').includes('{i, reviewers, disposition, severity, axis, ref, title}'),
+      `${SPEC_REL} : le bandeau de la section n'énumère pas les sept clés d'un ` +
+        `finding (\`axis\` après \`severity\`) : « ${lignes[0]} ».`
+    ).toBe(true);
   });
 
   // ⚠️ Mutation-témoin : rétablir l'énuméré à quatre dispositions → rouge.
@@ -3948,10 +4166,8 @@ describe('SKILL-123 — specs/skill-29.md § « Ce que l’orchestrateur passe �
 describe('SKILL-123 — buildRecord : severity recopié, `écarté` traversant', () => {
   const NOW_123 = '2026-09-13T10:00:00.000Z';
 
-  function record(specs) {
-    const argv = [...FULL_ARGV];
-    for (const s of specs) argv.push('--finding', s);
-    const parsed = parseArgs(argv);
+  function record(findings) {
+    const parsed = parseArgs(withFindings(FULL_ARGV, findings));
     expect(parsed.ok, parsed.error).toBe(true);
     return buildRecord({
       args: parsed.args,
@@ -3963,10 +4179,10 @@ describe('SKILL-123 — buildRecord : severity recopié, `écarté` traversant',
     });
   }
 
-  // ⚠️ Mutation : jeter `severity` dans `parseFindingSpec` (ou le renommer) →
+  // ⚠️ Mutation : jeter `severity` dans `parseFinding` (ou le renommer) →
   // rougit.
   it('un finding porte `severity` dans l’enregistrement', () => {
-    const r = record(['1|A|corrigé|bloquant|9f2c1ab|un titre']);
+    const r = record([fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'un titre')]);
     expect(r.findings[0].severity).toBe('bloquant');
   });
 
@@ -3976,7 +4192,7 @@ describe('SKILL-123 — buildRecord : severity recopié, `écarté` traversant',
   // ⚠️ Mutation-témoin : ajouter `severity` au balayage de `nullPaths`
   // ci-dessus → rouge (un `null` non déclaré dans `unmeasured`).
   it('severity null -> AUCUNE entrée `unmeasured`, invariant intact', () => {
-    const r = record(['1|A|corrigé||9f2c1ab|un rapport sans ligne Sévérité']);
+    const r = record([fnd(1, ['A'], 'corrigé', null, '9f2c1ab', 'un rapport sans ligne Sévérité')]);
     expect(r.findings[0].severity).toBeNull();
     expect(r.unmeasured.map((e) => e.field)).not.toContain('findings[1].severity');
     assertUnmeasuredInvariant(r);
@@ -3993,10 +4209,180 @@ describe('SKILL-123 — buildRecord : severity recopié, `écarté` traversant',
     };
     expect(verifyFindingRefs(findings, 'C:/repo', run)).toEqual(findings);
 
-    const r = record(['1|B|écarté|mineur||le scénario ne se produit pas']);
+    const r = record([fnd(1, ['B'], 'écarté', 'mineur', null, 'le scénario ne se produit pas')]);
     expect(r.findings[0].disposition).toBe('écarté');
     expect(r.findings[0]).not.toHaveProperty('refVerified');
     expect(r.findings[0]).not.toHaveProperty('shaReachableFromBranch');
     assertUnmeasuredInvariant(r);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SKILL-251 — l'AXE de chaque finding (D1) et les LENTILLES données à chaque
+// relecteur (D2), schéma 7 (D3). specs/skill-251.md § Tests, cas 1 à 6 (le
+// cas 7 amende « schema vaut 7 » et le cas 12 de SKILL-103 ci-dessus).
+//
+// Les deux valeurs sont RECOPIÉES par l'orchestrateur — l'axe de la ligne
+// `**Axe**` du rapport, les lentilles des appels de l'Étape 6.3 —, jamais
+// mesurées par l'écrivain. Aucun test n'écrit dans un vrai `~/sdd-metrics` :
+// le seul passage par le disque est `writeRecord` sur une racine temporaire.
+describe('SKILL-251 — axis (par finding) et lenses (à la racine)', () => {
+  const tmpDirs = [];
+  afterEach(() => {
+    for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  const LIGHT_ARGV = [
+    '--ticket', 'SKILL-251', '--project', 'claude-config',
+    '--repo', 'C:/Users/gibou/.claude', '--mode', 'cross-repo',
+    '--sha', SHA40, '--date', '2026-11-20',
+    '--model', 'opus', '--effort', 'high', '--review', 'light',
+    '--dosage', 'light', '--reviewers', '1', '--r', '1', '--u', '1',
+  ];
+
+  // ⚠️ Mutation : ajouter ou retirer un axe → rougit. Le domaine est celui de
+  // `prompts/reviewer.md` (quatre axes de relecture).
+  it('AXES vaut exactement [1, 2, 3, 4]', () => {
+    expect(AXES).toEqual([1, 2, 3, 4]);
+  });
+
+  // Cas 1. ⚠️ Mutation : jeter `axis` dans `parseFinding` (ou le renommer) →
+  // rougit.
+  it('cas 1 — `axis: 3` -> succès, la fiche porte `axis: 3`', () => {
+    const record = build(withFindings(LIGHT_ARGV, [fnd(1, ['A'], 'corrigé', 'bloquant', '9f2c1ab', 'un titre', 3)]));
+    expect(record.findings[0].axis).toBe(3);
+  });
+
+  // Cas 2. ⚠️ Mutation-témoin : coercer `null` en `1` dans `parseFinding` →
+  // rouge. Un rapport sans ligne `**Axe**` exploitable ne se voit jamais
+  // attribuer un axe.
+  it('cas 2 — `axis: null` -> succès, `axis: null`, aucune entrée `unmeasured`', () => {
+    const res = parseFinding(fnd(1, ['A'], 'E1', 'mineur', null, 'un rapport sans ligne Axe', null));
+    expect(res.ok, res.error).toBe(true);
+    expect(res.finding.axis).toBeNull();
+    const record = build(withFindings(LIGHT_ARGV, [fnd(1, ['A'], 'E1', 'mineur', null, 'un rapport sans ligne Axe', null)]));
+    expect(record.findings[0].axis).toBeNull();
+    expect(record.unmeasured.map((e) => e.field)).not.toContain('findings[1].axis');
+  });
+
+  // Cas 3. ⚠️ Mutation-témoin : accepter une chaîne (`"2"`) → rouge. Le message
+  // nomme le champ ET le domaine, lu de l'export.
+  it('cas 3 — `axis` 0, 5, "2", 2.5 ou true -> échec nommant `axis` et le domaine', () => {
+    const domaine = `${AXES[0]} à ${AXES[AXES.length - 1]}`;
+    for (const axis of [0, 5, '2', 2.5, true]) {
+      const res = parseFinding(fnd(1, ['A'], 'E1', 'mineur', null, 'titre', axis));
+      expect(res.ok, `axis = ${JSON.stringify(axis)} accepté`).toBe(false);
+      expect(res.error).toContain('axis');
+      expect(res.error).toContain(domaine);
+    }
+  });
+
+  // Cas 4. ⚠️ Mutation-témoin : rendre `axis` facultatif (le retirer de
+  // `FINDING_KEYS`, ou ne pas l'exiger) → rouge.
+  it('cas 4 — clé `axis` absente -> échec nommant `axis`', () => {
+    const sansAxe = { i: 1, reviewers: ['A'], disposition: 'E1', severity: 'mineur', ref: null, title: 't' };
+    const res = parseFinding(sansAxe);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('axis');
+    // Par le fichier de findings aussi : un appel resté au format à six clés
+    // échoue, il n'est jamais complété par défaut.
+    const parsed = parseArgs(withFindings(LIGHT_ARGV, [sansAxe]));
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error).toContain('axis');
+  });
+
+  // Cas 5. ⚠️ Mutation-témoin : défaut `[]` au lieu de `null` quand le drapeau
+  // est absent → rouge. `[]` dirait « aucun relecteur » ; l'absence du
+  // drapeau dit « lentilles inconnues » (session restée sur un texte
+  // antérieur), et SKILL-252 exclut ces cycles-là.
+  it('cas 5 — `--lenses 1,2,aucune` avec `--reviewers 3` -> `[1, 2, null]` ; sans le drapeau -> `null`', () => {
+    const avec = parseArgs([...FULL_ARGV, '--lenses', '1,2,aucune']);
+    expect(avec.ok, avec.error).toBe(true);
+    expect(avec.args.lenses).toEqual([1, 2, null]);
+    const recAvec = build([...FULL_ARGV, '--lenses', '1,2,aucune']);
+    expect(recAvec.lenses).toEqual([1, 2, null]);
+    // Les entrées `null` (`aucune`) sont des valeurs recopiées : aucune
+    // entrée `unmeasured` pour elles ni pour `lenses`.
+    expect(recAvec.unmeasured.map((e) => e.field).filter((f) => f.startsWith('lenses'))).toEqual([]);
+    assertUnmeasuredInvariant(recAvec);
+
+    const sans = parseArgs(FULL_ARGV);
+    expect(sans.ok, sans.error).toBe(true);
+    expect(sans.args.lenses).toBeNull();
+    const recSans = build(FULL_ARGV);
+    expect(recSans.lenses).toBeNull();
+    expect(recSans.lenses).not.toEqual([]);
+    // `lenses: null` global = drapeau absent : un `null` qui suit la règle
+    // générale, AVEC son entrée `unmeasured` (comme `exec.review`).
+    const entree = recSans.unmeasured.find((e) => e.field === 'lenses');
+    expect(entree, 'aucune entrée `unmeasured` pour `lenses: null`').toBeDefined();
+    expect(entree.reason.length).toBeGreaterThan(0);
+    assertUnmeasuredInvariant(recSans);
+
+    // `light` : une seule entrée, `aucune` (le relecteur unique n'a pas de
+    // lentille).
+    const light = build([...LIGHT_ARGV, '--lenses', 'aucune']);
+    expect(light.lenses).toEqual([null]);
+    assertUnmeasuredInvariant(light);
+  });
+
+  // Cas 6. ⚠️ Mutation-témoin : ne pas contrôler le nombre d'entrées contre
+  // `--reviewers` → rouge (sur `1,2` avec `--reviewers 3`).
+  it('cas 6 — `--lenses 1,2` avec `--reviewers 3`, ou une entrée hors domaine -> échec', () => {
+    const court = parseArgs([...FULL_ARGV, '--lenses', '1,2']);
+    expect(court.ok).toBe(false);
+    expect(court.error).toContain('--lenses');
+    expect(court.error).toContain('--reviewers');
+
+    for (const liste of ['1,5,aucune', '1,2,0', '1,2,none', '1,,aucune', '1,2,Aucune']) {
+      const res = parseArgs([...FULL_ARGV, '--lenses', liste]);
+      expect(res.ok, `--lenses ${liste} accepté`).toBe(false);
+      expect(res.error).toContain('--lenses');
+    }
+
+    const vide = parseArgs([...FULL_ARGV, '--lenses', '']);
+    expect(vide.ok).toBe(false);
+    expect(vide.error).toContain('--lenses');
+  });
+
+  // D2 : « En dosage `none`, pas de drapeau (aucun relecteur) ». Un `--lenses`
+  // passé quand même désigne des relecteurs qui n'ont pas existé : échec,
+  // jamais une valeur jetée en silence.
+  // ⚠️ Mutation : accepter `--lenses` en dosage `none` → rouge.
+  it('`--lenses` en dosage `none` -> échec ; sans lui -> `lenses: null` avec motif', () => {
+    const NONE = [
+      '--ticket', 'SKILL-251', '--project', 'claude-config',
+      '--repo', 'C:/repo', '--mode', 'same-repo',
+      '--sha', SHA40, '--date', '2026-11-20',
+      '--model', 'sonnet', '--effort', 'low', '--review', 'none',
+      '--dosage', 'none',
+    ];
+    const res = parseArgs([...NONE, '--lenses', 'aucune']);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('--lenses');
+
+    const record = build(NONE);
+    expect(record.lenses).toBeNull();
+    expect(record.unmeasured.map((e) => e.field)).toContain('lenses');
+    assertUnmeasuredInvariant(record);
+  });
+
+  // ⚠️ Mutation : `writeRecord` qui jetterait les `null` (ex. `undefined` au
+  // lieu de `null`, que `JSON.stringify` omet) → rougit : la fiche sur le
+  // disque doit DIRE `axis: null` et `lenses: [1, 2, null]`, pas les taire.
+  it('la fiche écrite sur le disque porte `axis` et `lenses`, nulls compris', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill251-root-'));
+    tmpDirs.push(root);
+    const record = build(
+      withFindings([...FULL_ARGV, '--lenses', '1,2,aucune'], [
+        fnd(1, ['A'], 'E1', 'mineur', null, 'avec axe', 4),
+        fnd(2, ['B'], 'E1', 'mineur', null, 'sans axe', null),
+      ])
+    );
+    const onDisk = JSON.parse(fs.readFileSync(writeRecord(root, record), 'utf8'));
+    expect(onDisk.schema).toBe(7);
+    expect(onDisk.lenses).toEqual([1, 2, null]);
+    expect(onDisk.findings.map((f) => f.axis)).toEqual([4, null]);
+    expect(Object.keys(onDisk.findings[1])).toContain('axis');
   });
 });

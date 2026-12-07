@@ -37,6 +37,8 @@ Constat : `grep -n "blockedBy" commands/sdd-run-lot.md commands/sdd-run-ticket.m
 
 ## Décision
 
+> ⚠️ **Supersédé par SKILL-234** : le domicile des motifs de dépendance n'est plus la prose de `commands/sdd-run-ticket.md` § Étape 4, mais le verbe `deps` de `tools/sdd/preflight.mjs`, que l'Étape 2.5 et `/sdd-run-ticket` appellent ; le tableau de D2 y est porté en code ([SKILL-234](skill-234.md), D2).
+
 **D1 — Un contrôle unique des dépendances, après la maturation et avant le premier
 cycle.** Nouvelle section `## Étape 2.5 — Dépendances du lot, avant le premier cycle`
 dans `commands/sdd-run-lot.md`, entre l'Étape 2 et l'Étape 3. Elle s'exécute **à
@@ -147,6 +149,9 @@ supersession, convention de `commands/mature.md`, § Étape 5).
   reconnaissent pas : l'Étape 2.5 n'en voit pas plus que lui, par construction.
 
 ## Tests
+
+> ⚠️ **Supersédé par SKILL-236** : borné au maintien de `ambiguous` dans L11 — le champ
+> a disparu ; § Étape 0 range l'id ambigu sous « id introuvable ou ambigu ».
 
 Dans `__tests__/sdd-run-lot-coherence.test.js`, chaque cas avec sa mutation-témoin
 nommée en commentaire et rejouée (convention du fichier) :

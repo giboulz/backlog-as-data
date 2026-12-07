@@ -13,7 +13,8 @@ cycle (`wip → merged → shipped`) est posée **automatiquement** par la sous-
 > TOOL="$(node -e "console.log(require('path').join(require('os').homedir(),'.claude','tools','backlog','backlog.mjs'))")"
 > ```
 > Le bundle opère sur `process.cwd()` et **no-op de lui-même** dans un projet sans
-> `backlog.json`/`specs/` (exit 0, message). **Aucun `npm run backlog` requis** : un
+> `backlog.json`/`specs/` (exit 0, message) — sauf `escalations`, qui sort en code 1
+> hors projet backlog (BLG-18). **Aucun `npm run backlog` requis** : un
 > projet n'a besoin que de ses `specs/*.md` + `backlog.json` en git. whereismycard
 > garde `npm run backlog` (TS local) en équivalent.
 
@@ -76,6 +77,12 @@ Statuts valides : `parked maturing todo wip merged shipped wont`.
   sur les 4 axes). Si l'utilisateur ne le précise pas, **le lui demander** plutôt
   que de choisir à sa place : c'est une décision de maturation, pas un détail
   d'exécution.
+- **`mature` refuse un corps qui porte encore un placeholder de section** (BLG-20) :
+  code 1, fichier non modifié, message qui nomme les sections. Relaye ce message tel
+  quel et ne contourne rien (ni retrait du placeholder à la main pour passer, ni
+  `set`). `/backlog` ne rédige pas de corps de spec : renvoie à la rédaction des
+  sections nommées dans la spec — par `/mature`, ou à la main — avant de relancer
+  `mature`.
 - **Quand choisir `none`.** Un § Portée est doc-only, et `none` s'y propose, quand
   **les trois conditions cumulatives** tiennent : (1) tous les fichiers que le
   § Portée met en écriture sont de la documentation — `specs/**`, `*.md`, un
@@ -108,9 +115,7 @@ Statuts valides : `parked maturing todo wip merged shipped wont`.
   section « Choix du modèle à la maturation » (table à 3 cas) — mêmes principes que
   le dosage de revue : tu lis les signaux, tu proposes, l'utilisateur override —
   sauf sous `/mature`, où c'est une **décision** affichée au bandeau, sans
-  override à la volée (`commands/mature.md`, § Étape 5.5). La
-  cohérence `effort ⇒ model` est tenue par l'outil lui-même (`mature` la refuse,
-  `--override-coherence` fait le geste).
+  override à la volée (`commands/mature.md`, § Étape 5.5).
 - **Écartée : l'idée d'un `--review-why` obligatoire.** Ne pas la re-proposer.
   Demander à un modèle de justifier son choix produit une **rationalisation a
   posteriori**, pas une délibération. Preuve empirique : sur un ticket réel, l'agent

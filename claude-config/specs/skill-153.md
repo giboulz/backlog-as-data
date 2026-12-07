@@ -89,6 +89,10 @@ injecté, fasse rendre la main à sa propre fin est fermé par D4bis, pas présu
 
 > ⚠️ **Supersédé par SKILL-157** : la précondition « ordre donné contre `blockedBy` interne » de D2 est retirée de l'Étape 0 ; les dépendances se contrôlent à l'Étape 2.5, après la maturation ([SKILL-157](skill-157.md), D5).
 
+> ⚠️ **Supersédé par SKILL-236** : borné à la précondition « `resolve` rend
+> `ambiguous: true` » — le champ a disparu ; l'id ambigu fait échouer `resolve`,
+> cas de la précondition « id introuvable ».
+
 **D2 — Cardinalité de chaque maillon, et régime de chaque statut.** Les statuts se
 relisent **dans le checkout principal du dépôt cible** (la première entrée de
 `git -C <targetRoot> worktree list`), jamais dans un worktree : après un `/send`, un
@@ -134,6 +138,9 @@ versionner graverait une référence vers un fichier absent (`git ls-files --err
 Type de commit : `docs(<IDS>): maturation`, **jamais** `feat`/`fix` — le hook `merge` de
 `/send` promeut les ids des sujets `feat`/`fix` (`commands/send.md`, « Seuls `feat` et
 `fix` promeuvent un ticket »).
+
+> ⚠️ **Supersédé par SKILL-236** : borné à la gate `(i)` des arrêts qui posent une
+> question — elle a disparu ; l'id ambigu est un arrêt sans question (échec de `resolve`).
 
 **D4 — La passe ne franchit AUCUN arrêt.** Tout arrêt d'un maillon arrête la passe ; seules
 les attentes de notification d'un agent lancé en `run_in_background: true` (nature
@@ -208,6 +215,9 @@ la passe envoie une ligne qui nomme l'arrêt ; absent, rien — le message final
   rien après ce cycle ») s'y prête déjà.
 
 ## Tests
+
+> ⚠️ **Supersédé par SKILL-236** : borné à la précondition `ambiguous` de L11 — le champ
+> a disparu ; L11 asserte désormais son absence de § Étape 0.
 
 Fichier `__tests__/sdd-run-lot-coherence.test.js`, lecture normalisée par `readNormalized`
 (`__tests__/helpers/prompt-blocks.js`). Chaque `it` porte son `⚠️ Mutation témoin :`,

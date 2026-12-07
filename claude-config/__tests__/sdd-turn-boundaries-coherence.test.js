@@ -8,8 +8,8 @@
 // 6.4.5 rendent désormais une LIGNE DE SORTIE FERMÉE, et rien d'autre sur leur
 // chemin nominal — le narratif va à l'Étape 6.6. D2 remplace la clause de forme
 // écartée (« pas de phrase au futur proche », classe déjà en échec) par une
-// LISTE FERMÉE des cinq points où le tour se termine, dans les § Règles
-// strictes.
+// LISTE FERMÉE des points où le tour se termine, dans les § Règles strictes —
+// cinq à sa création, quatre depuis SKILL-236 (la gate de l'Étape 5 a disparu).
 //
 // ⚠️ Chaque `it` porte au-dessus de lui un commentaire `⚠️ Mutation témoin :`
 // décrivant la mutation qui le fait rougir — convention de ce dépôt (§ Tests
@@ -114,9 +114,12 @@ describe('T2 (SKILL-135) — Étape 6.4.5 (steps/review-deep.md), gabarit de sor
   });
 });
 
-describe('T3 (SKILL-135) — Règles strictes, liste fermée des frontières de tour (D2)', () => {
-  // ⚠️ Mutation témoin : ajouter un sixième item à la liste → rouge.
-  it('la puce « liste fermée » porte exactement cinq items numérotés', () => {
+// ⚠️ AMENDÉE par SKILL-236 (D3) : la gate de l'Étape 5 a disparu, et son item
+// avec elle — la liste passe de cinq à quatre items. L'item `run_in_background`
+// devient le 2, le STOP le 3, l'Étape 7 le 4.
+describe('T3 (SKILL-135, amendée par SKILL-236) — Règles strictes, liste fermée des frontières de tour (D2)', () => {
+  // ⚠️ Mutation témoin : ajouter un cinquième item à la liste → rouge.
+  it('la puce « liste fermée » porte exactement quatre items numérotés', () => {
     const raw = reglesStrictes();
     const titre = 'Où ton tour se termine — liste fermée';
     const idxTitre = raw.indexOf(titre);
@@ -127,31 +130,31 @@ describe('T3 (SKILL-135) — Règles strictes, liste fermée des frontières de 
     const matchFinBullet = apresTitre.slice(1).search(/\n- (?!\s*\d+\. )/);
     const tranche = matchFinBullet === -1 ? apresTitre : apresTitre.slice(0, matchFinBullet + 1);
     const items = tranche.match(/^\s*\d+\.\s/gm) || [];
-    expect(items.length).toBe(5);
+    expect(items.length).toBe(4);
   });
 
-  // ⚠️ Mutation témoin : renommer l'Étape 7 en « Étape 7 bis » dans l'item 5 →
-  // rouge.
-  it('les items 1, 2 et 5 citent respectivement les Étapes 1.5/4, l\'Étape 5 et l\'Étape 7, qui existent', () => {
+  // ⚠️ Mutation témoin : renommer l'Étape 7 en « Étape 7 bis » dans l'item 4 →
+  // rouge. Réintroduire un item « Étape 5 — la gate » → rouge (la section n'a
+  // plus de question à laquelle il renverrait).
+  it('les items 1 et 4 citent respectivement les Étapes 1.5/4 et l\'Étape 7, qui existent ; aucun ne cite la gate de l\'Étape 5', () => {
     const raw = readSkill();
     const strictes = reglesStrictes();
     expect(strictes).toMatch(/1\.\s+\*\*Étape 1\.5 ou Étape 4\*\*/);
-    expect(strictes).toMatch(/2\.\s+\*\*Étape 5\*\*/);
-    expect(strictes).toMatch(/5\.\s+\*\*Étape 7\*\*/);
+    expect(strictes).toMatch(/4\.\s+\*\*Étape 7\*\*/);
+    expect(strictes).not.toMatch(/\d\.\s+\*\*Étape 5\*\*/);
     expect(raw).toMatch(/^## Étape 1\.5\b/m);
     expect(raw).toMatch(/^## Étape 4\b/m);
-    expect(raw).toMatch(/^## Étape 5\b/m);
     expect(raw).toMatch(/^## Étape 7\b/m);
     expect(sectionEntre(raw, '## Étape 1.5 —', '## Étape 2', SKILL_FILE)).toContain('demander confirmation');
     expect(sectionEntre(raw, '## Étape 4 —', '## Étape 4.5', SKILL_FILE)).toContain('demander confirmation');
-    expect(sectionEntre(raw, '## Étape 5 —', '## Étape 5.5', SKILL_FILE)).toContain('Procéder ?');
+    expect(sectionEntre(raw, '## Étape 5 —', '## Étape 5.5', SKILL_FILE)).not.toContain('Procéder ?');
   });
 
   // ⚠️ Mutation témoin : remplacer `run_in_background: true` par
-  // « l'implémenteur » dans l'item 3 → rouge.
-  it('l\'item 3 est un critère (run_in_background: true), pas une énumération de sites', () => {
+  // « l'implémenteur » dans l'item 2 → rouge.
+  it('l\'item 2 est un critère (run_in_background: true), pas une énumération de sites', () => {
     const strictes = reglesStrictes();
-    expect(strictes).toMatch(/3\.[^\n]*run_in_background: true/);
+    expect(strictes).toMatch(/2\.[^\n]*run_in_background: true/);
     // Occurrence(s) hors des Règles strictes elles-mêmes — sinon le critère
     // serait mort (rien à quoi il s'applique).
     const raw = readSkill();
@@ -163,9 +166,9 @@ describe('T3 (SKILL-135) — Règles strictes, liste fermée des frontières de 
   // ⚠️ Mutation témoin : remplacer « part dans le même message » par « peut
   // attendre » dans la clause prescriptive (en laissant intacte la phrase du
   // symptôme, qui porte elle aussi « même message ») → rouge.
-  it('la clause prescriptive « hors de ces cinq » porte elle-même « même message », pas seulement le symptôme', () => {
+  it('la clause prescriptive « hors de ces quatre » porte elle-même « même message », pas seulement le symptôme', () => {
     const strictes = reglesStrictes();
     const s = platir(strictes);
-    expect(s).toMatch(/hors de ces cinq[^.]*même message/i);
+    expect(s).toMatch(/hors de ces quatre[^.]*même message/i);
   });
 });

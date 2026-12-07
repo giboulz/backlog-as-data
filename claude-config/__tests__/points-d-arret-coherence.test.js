@@ -486,32 +486,37 @@ describe(`${DOMICILE} — points d'ancrage du classement (§ Problème)`, () => 
     return { nature: e.nature, lignes };
   }
 
-  // RÉÉCRIT par SKILL-150 (D2/D3 de specs/skill-150.md) : la gate ne s'arme
-  // plus sur un dépôt DIFFÉRENT (condition nominale → barrière), mais sur un
-  // dépôt DEVINÉ — un id résolu dans deux dépôts, fait contraire à une
-  // précondition du chemin nominal (un id désigne UN ticket) → `anomalie`.
+  // RÉÉCRIT par SKILL-150 (D2/D3 de specs/skill-150.md), puis par SKILL-236
+  // (D1/D3) : l'id résolu dans deux dépôts reste une `anomalie` — un fait
+  // contraire à une précondition du chemin nominal (un id désigne UN ticket) —,
+  // mais ce n'est plus une gate du récap : `resolve` échoue, et l'arrêt est
+  // celui du relais de son message, à l'Étape 1 de /mature et à l'Étape 1.1 de
+  // /sdd-run-ticket. Les deux récaps n'ont plus de question.
   //
-  // ⚠️ Mutation témoin : repasser l'entrée « Procéder ? » du § Récap de
-  // /mature en `barriere` → rouge.
-  it('T9a — la gate armée par le signal (i) dépôt ambigu est une `anomalie`, dans /mature ET /sdd-run-ticket', () => {
+  // ⚠️ Mutation témoin : repasser l'entrée « et stoppe** ; » de l'Étape 1.1 de
+  // /sdd-run-ticket en `mention` → rouge ; réintroduire `Procéder ?` dans un
+  // des deux récaps → rouge.
+  it('T9a — l’id ambigu est une `anomalie` relayée à la résolution, et aucun des deux récaps ne pose de question', () => {
     for (const [fichier, section] of [
       [MATURE, RECAP_MATURE],
       [SDD, RECAP_SDD],
     ]) {
-      const { nature, lignes } = natureDeLaLigne(fichier, section, 'Procéder ?');
-      // Le point d'ancrage est la question de la gate que (i) arme : la section
-      // doit bien porter ce signal, sinon on classerait une autre question.
+      const lignes = analyse(fichier).lignes.filter((l) => l.section === section);
+      expect(lignes.length, `${fichier} · ${section} : section introuvable.`).toBeGreaterThan(0);
       expect(
-        lignes.some((l) => l.texte.includes('(i) dépôt ambigu')),
-        `${fichier} · ${section} ne porte plus le signal (i) dépôt ambigu.`
-      ).toBe(true);
+        lignes.filter((l) => l.texte.includes('Procéder ?')).map((l) => l.n),
+        `${fichier} · ${section} : la gate (i) a disparu (SKILL-236, D3/D4) — plus de « Procéder ? ».`
+      ).toEqual([]);
+    }
+    for (const [fichier, section, aiguille] of [
+      [MATURE, '## Étape 1 — Constituer le lot', 'et stoppe**'],
+      [SDD, "## Étape 1.1 — Résolution cross-repo : l'outil scanne déjà le repo harnais", 'et stoppe** ;'],
+    ]) {
+      const { nature } = natureDeLaLigne(fichier, section, aiguille);
       expect(
         nature,
-        `${fichier} · ${section} : la gate (i) s'arme sur un id résolu dans deux dépôts — une anomalie (D3 de specs/skill-150.md).`
+        `${fichier} · ${section} : l'échec de \`resolve\` sur un id ambigu est une anomalie (SKILL-236, D1).`
       ).toBe('anomalie');
-      // Sa règle de réponse partage sa nature.
-      const regle = natureDeLaLigne(fichier, section, '→ arrêter.**');
-      expect(regle.nature, `${fichier} · ${section} : la règle de réponse de la gate (i).`).toBe('anomalie');
     }
   });
 

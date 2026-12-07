@@ -23,6 +23,7 @@ import { extractSection, platir } from './helpers/prompt-blocks.js';
 import { estCitationSpecCouverte } from './helpers/legacy-path-policy.js';
 import { AMORCE_BANDEAU_SUPERSESSION } from './helpers/bandeau-supersession.js';
 import { mdRecursifs } from './helpers/md-recursifs.js';
+import { stepsFor } from '../tools/sdd/preflight.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -66,7 +67,18 @@ const REPO_ROOT = path.join(__dirname, '..');
 // AUTRES gardes de dossier dans le même commit (`.gitattributes`,
 // `PLAFOND_RULES`) ; celle-ci, qui regarde le CONTENU et non la taille,
 // manquait.
-const SCAN_DIRS = ['commands', 'skills', 'prompts', 'steps', 'rules'];
+//
+// SKILL-170 : `docs/` entre dans le périmètre, pour la MÊME raison et sans
+// aucune autre — c'est le QUATRIÈME dossier de prose né d'un déplacement, après
+// `prompts/` (SKILL-25), `steps/` (SKILL-54) et `rules/` (SKILL-97). Les ~9,7 Ko
+// de référence sortis de `commands/sdd-run-ticket.md` (l'exemple de bout en
+// bout, la Note sur les agents parallèles et sa Doctrine) y emportent un bloc
+// de transcrit, des chemins `$HOME/.claude/…` et des placeholders
+// `<WORKTREE_IMPL>` / `<SHA_IMPL>` : sans cet ajout ils quitteraient F1, F2,
+// R1, F3 et D2 EN SILENCE. Les trois paragraphes ci-dessus valent mot pour mot
+// pour ce ticket-ci. Aucun plafond de taille pour `docs/` : aucun cycle ne le
+// charge (specs/skill-170.md § Hors-scope).
+const SCAN_DIRS = ['commands', 'skills', 'prompts', 'steps', 'rules', 'docs'];
 
 // Le parcours récursif lui-même est PARTAGÉ (`helpers/md-recursifs.js`,
 // promu par SKILL-149) : ne pas le recoder ici.
@@ -1106,7 +1118,7 @@ describe('M2 (SKILL-57/SKILL-65/SKILL-73) — aucune référence pendante à un 
         },
         {
           file: '__tests__/test-selection-coherence.test.js',
-          line: 307,
+          line: 311,
           motif: 'commentaire narrant le renommage dans sa mutation-témoin T5 (SKILL-65).',
         },
       ],
@@ -1863,30 +1875,22 @@ describe('K1 (SKILL-32) — Étape 6.7 : chaque commande porte son propre cd', (
   });
 
   // Test 5 (finding 1, revue du 2026-08-17) — la règle "chaque commande porte
-  // son cd" s'applique aussi aux commandes que `/send` prescrit et que 6.7
-  // exécute pour son compte, pas seulement aux 3 lignes de vérification qui
-  // précèdent son invocation.
-  // ⚠️ Mutation attrapée : retirer la prose qui étend la règle aux commandes
-  // de `/send` (ex. revenir à "invoquer le skill /send depuis ce répertoire"
-  // sans rien dire de plus) → rouge : /send exécuterait alors ses propres
-  // commandes `git` nues sur le repo de la session, pas sur le worktree cible.
-  it("l'Étape 6.7 étend la règle du cd local aux commandes que /send exécute", () => {
+  // son cd" s'appliquait aussi aux commandes que `/send` prescrivait et que 6.7
+  // exécutait pour son compte. SKILL-233 supprime ce chemin manuel : 6.7 ne
+  // joue plus aucune commande de `send.md`, elle lance `send.mjs` — et c'est
+  // CE lancement qui porte le `cd` (il lit le répertoire courant).
+  // ⚠️ Mutation attrapée : lancer le script sans `cd "<WORKTREE_IMPL>" && ` →
+  // rouge : il intégrerait la branche de la session, pas celle du worktree.
+  it("l'Étape 6.7 lance send.mjs avec le cd local, sans plus jouer de commande de send.md", () => {
     const raw = readCommandFile(FILE);
     const step67 = extractSection(raw, STEP_6_7_RE);
     expect(step67, `${FILE} n'a pas de section "## Étape 6.7".`).not.toBeNull();
-    expect(step67).toContain('send.md');
     expect(
-      /chaque commande `git` que tu exécutes en son\s+nom/i.test(step67),
-      `${FILE} : l'Étape 6.7 ne dit plus explicitement que CHAQUE commande ` +
-        `git de /send (pas seulement les 3 commandes de vérification) doit ` +
-        `porter le même cd "…" && — l'angle mort du finding 1 est revenu.`
+      /`cd "<WORKTREE_IMPL>" && node "<send\.mjs>"`/.test(step67),
+      `${FILE} : l'Étape 6.7 ne lance plus send.mjs sous \`cd "<WORKTREE_IMPL>" && \` — ` +
+        `le script lit le répertoire courant, l'angle mort du finding 1 est revenu.`
     ).toBe(true);
-    expect(
-      /même quand `send\.md` la montre nue/i.test(step67),
-      `${FILE} : l'Étape 6.7 ne dit plus que la règle s'applique MÊME QUAND ` +
-        `send.md montre sa commande nue — sans cette précision, un lecteur ` +
-        `peut croire que send.md est déjà conforme.`
-    ).toBe(true);
+    expect(step67).not.toMatch(/chaque commande `git` que tu exécutes en son\s+nom/i);
   });
 
   // Test 6 (finding 2, revue du 2026-08-17) — la vérification tautologique
@@ -2106,8 +2110,8 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
   // Assertion symétrique de L1.4 : `CLAUDE.md` (chargé en entier, à chaque
   // session, dans tous les projets) portait encore les trois lignes de la
   // règle de cohérence `effort ⇒ model`, écrites contre l'ancien vocabulaire.
-  // La règle vit désormais dans `tools/backlog/backlog.mjs` (BLG-06,
-  // `--override-coherence`) ; la prose ne doit plus nommer aucune valeur
+  // La règle a vécu dans `tools/backlog/backlog.mjs` (BLG-06,
+  // `--override-coherence`), puis a été retirée (BLG-15, SKILL-175) ; la prose ne doit plus nommer aucune valeur
   // d'effort d'avant BLG-01.
   //
   // ⚠️ `readCommandFile(rel)` joint `REPO_ROOT`, pas `commands/`, malgré son
@@ -2125,8 +2129,8 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
   // - `think-hard` était RÉELLEMENT dans la règle de cohérence retirée par ce
   //   ticket (vérifié : mutation-témoin, la remettre → rouge — c'est
   //   l'assertion dont l'absence a laissé pourrir la prose, cf. spec
-  //   SKILL-37 § Problème). Le geste correctif nommé (« vit dans l'outil,
-  //   BLG-06 ») s'y applique donc exactement.
+  //   SKILL-37 § Problème). Le geste correctif nommé alors (« a vécu dans
+  //   l'outil, BLG-06 », puis retirée par BLG-15) s'y applique donc exactement.
   // - `ultrathink` n'a JAMAIS figuré dans `CLAUDE.md` (vérifié :
   //   `git show main:CLAUDE.md | grep ultrathink` ne rend rien) — la règle ne
   //   citait que `think-hard`, `none` et `think`. Cette seconde assertion est
@@ -2146,8 +2150,8 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
     [
       'think-hard',
       "vocabulaire d'avant BLG-01 : c'était la règle de cohérence " +
-        'effort ⇒ model, retirée par SKILL-37 — elle vit désormais dans ' +
-        "l'outil (BLG-06, `--override-coherence`), pas dans la prose",
+        'effort ⇒ model, retirée de la prose par SKILL-37 ; elle a vécu dans ' +
+        "l'outil (BLG-06), puis a été retirée (BLG-15, SKILL-175)",
     ],
     [
       'ultrathink',
@@ -2160,8 +2164,8 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
   // SKILL-97 — DEUX porteurs, pas un. La prose que cette garde surveille est
   // celle de la cohérence `effort ⇒ model` (cf. le commentaire d'origine
   // ci-dessus) : elle a DÉMÉNAGÉ dans `rules/maturation.md` avec le reste de la
-  // méthode — c'est son § « Plancher effort → modèle » qui cite aujourd'hui
-  // `--override-coherence`. Rester ancré sur le seul `CLAUDE.md` laisserait
+  // méthode — son § « Plancher effort → modèle » citait alors
+  // `--override-coherence` (règle retirée depuis : BLG-15, SKILL-175). Rester ancré sur le seul `CLAUDE.md` laisserait
   // `think-hard` revenir dans le fichier qui porte RÉELLEMENT le sujet sans
   // rougir, alors que la garde symétrique sur `commands/backlog.md` (au-dessus)
   // rougirait toujours : une garde qui suit la prose, pas son ancien domicile.
@@ -2184,6 +2188,21 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
       });
     }
   }
+
+  // --- L1.4b bis (SKILL-175) — le plancher effort → modèle n'est plus décrit
+  // comme une règle en vigueur (BLG-15 l'a retiré de l'outil). Mutation-témoin :
+  // remettre le paragraphe « Plancher effort → modèle » rougit ce test.
+  it('rules/maturation.md ne décrit plus le plancher effort → modèle (SKILL-175)', () => {
+    const txt = readNorm(MATURATION_FILE);
+    expect(txt.includes('Plancher effort → modèle')).toBe(false);
+    expect(txt.includes('--override-coherence')).toBe(false);
+  });
+
+  it('commands/backlog.md ne décrit plus la cohérence effort ⇒ model (SKILL-175)', () => {
+    const txt = readNorm('commands/backlog.md');
+    expect(txt.includes('--override-coherence')).toBe(false);
+    expect(txt.includes('effort ⇒ model')).toBe(false);
+  });
 
   // --- L1.4c (SKILL-91, SKILL-93, SKILL-94) — méthode de maturation : les contrôles écrits ---
   //
@@ -2549,6 +2568,29 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
     ).toBe(true);
   });
 
+  // SKILL-188 — le grep du contrôle 1 couvre aussi `specs/` : la spec d'un
+  // ticket `todo`/`wip` est un porteur FUTUR. Deux issues : le nommer dans la
+  // clause, ou poser un `blockedBy`.
+  // ⚠️ Mutation : retirer la phrase (ou l'une des deux issues) → rouge. Borné
+  // au bloc du contrôle 1 (`extractControle`) : la même phrase déplacée sous
+  // le contrôle 4 laisse ce test rouge.
+  it(`${MATURATION_FILE} : le contrôle 1 prescrit de grepper specs/ (tickets todo/wip) et nomme les deux issues`, () => {
+    const corps = extractSubsection(readNorm(MATURATION_FILE), MATURATION_HEADING_RE);
+    expect(corps, `${MATURATION_FILE} : "### Méthode de maturation" introuvable.`).not.toBeNull();
+    const controle1 = extractControle(corps, 1);
+    expect(controle1, `${MATURATION_FILE} : contrôle 1 introuvable.`).not.toBeNull();
+    expect(
+      controle1.includes('specs/') && /\btodo\b/.test(controle1) && /\bwip\b/.test(controle1),
+      `${MATURATION_FILE} : le contrôle 1 ne prescrit plus de grepper specs/ ` +
+        `pour les tickets todo/wip (porteurs futurs, SKILL-188).`
+    ).toBe(true);
+    expect(
+      controle1.includes('blockedBy') && controle1.includes('nommer'),
+      `${MATURATION_FILE} : le contrôle 1 ne nomme plus les deux issues d'un ` +
+        `porteur futur : le nommer dans la clause, ou poser un blockedBy (SKILL-188).`
+    ).toBe(true);
+  });
+
   // ⚠️ Mutation : retirer la prescription d'énumérer les cas d'une clause de
   // non-régression (garder seulement « relire ses clauses ») → rouge. C'est
   // le point qui absorbe l'héritage de SKILL-90 (§ Hors-scope de SKILL-91).
@@ -2568,6 +2610,24 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
       `${MATURATION_FILE} : le contrôle 4 ne prescrit plus explicitement ` +
         `d'énumérer les cas d'une clause de non-régression au lieu d'écrire ` +
         `« tous, sans retouche » (SKILL-91 § Hors-scope, absorption de SKILL-90).`
+    ).toBe(true);
+  });
+
+  // SKILL-221 : le contrôle 4 prescrit aussi de relire une clause contre la
+  // norme externe que le principe du projet décline (WCAG 2.5.3).
+  // ⚠️ Mutation 1 : retirer la phrase → rouge. Mutation 2 : la déplacer sous le
+  // contrôle 7 → rouge (assertion bornée au bloc du contrôle 4).
+  it(`${MATURATION_FILE} : le contrôle 4 prescrit de relire une clause contre la norme externe que le principe du projet décline`, () => {
+    const corps = extractSubsection(readNorm(MATURATION_FILE), MATURATION_HEADING_RE);
+    expect(corps, `${MATURATION_FILE} : "### Méthode de maturation" introuvable.`).not.toBeNull();
+    const controle4 = extractControle(corps, 4);
+    expect(controle4, `${MATURATION_FILE} : contrôle 4 introuvable.`).not.toBeNull();
+    expect(
+      controle4.includes('norme externe') &&
+        controle4.includes('principe du projet') &&
+        controle4.includes('2.5.3'),
+      `${MATURATION_FILE} : le contrôle 4 ne prescrit plus de relire une clause ` +
+        `contre la norme externe que le principe du projet décline (WCAG 2.5.3, SKILL-221).`
     ).toBe(true);
   });
 
@@ -3391,26 +3451,21 @@ describe('L1 (SKILL-27) — vocabulaire d’effort officiel, et compression de l
     ).toBe(true);
   });
 
-  // ⚠️ Mutation : vider le commentaire du bloc bash → rouge.
-  it(`${SDD_FILE} : l'Étape 5.5 garde le ⛔ de son commentaire bash et le mot sed`, () => {
+  // SKILL-235 (§ Portée 4) : le bloc bash de l'Étape 5.5 — calcul de `MAIN`
+  // par `sed`, hook, commit — est remplacé par UN lancement de
+  // `tools/flow/backlog-transition.mjs start`. Son commentaire « ⛔ Ne JAMAIS
+  // écrire un dollar suivi d'un chiffre » et la justification de `sed`
+  // disparaissent avec lui ; l'interdit lui-même reste en vigueur sur tout
+  // `commands/` (F1, plus haut). Le cas qui gardait ce commentaire est RÉÉCRIT
+  // en garde du retrait : aucun calcul shell ne doit revenir à l'Étape 5.5.
+  // ⚠️ Mutation : remettre `MAIN=$(git -C … | sed …)` à l'Étape 5.5 → rouge.
+  it(`${SDD_FILE} : l'Étape 5.5 ne calcule plus rien en shell (ni MAIN, ni sed) — SKILL-235`, () => {
     const raw = readNorm(SDD_FILE);
     const step55 = extractSection(raw, /^##\s*Étape 5\.5\b/);
     expect(step55, `${SDD_FILE} n'a plus de section "## Étape 5.5".`).not.toBeNull();
-    const comments = step55
-      .split('\n')
-      .filter((l) => l.trimStart().startsWith('#'))
-      .join('\n');
-    expect(
-      comments.includes('⛔'),
-      `${SDD_FILE} : le commentaire du bloc bash de l'Étape 5.5 a perdu son ⛔ — ` +
-        `l'interdiction « aucun dollar suivi d'un chiffre » n'est plus écrite là ` +
-        `où on la lirait.`
-    ).toBe(true);
-    expect(
-      comments.includes('sed'),
-      `${SDD_FILE} : le commentaire du bloc bash de l'Étape 5.5 ne justifie plus ` +
-        `le recours à \`sed\` — un correcteur y remettrait un awk positionnel.`
-    ).toBe(true);
+    expect(step55, `${SDD_FILE} : l'Étape 5.5 calcule de nouveau MAIN en shell.`).not.toMatch(/\bMAIN=\$\(/);
+    expect(step55, `${SDD_FILE} : l'Étape 5.5 relance un sed.`).not.toMatch(/\|\s*sed\b/);
+    expect(step55, `${SDD_FILE} : l'Étape 5.5 ne lance plus backlog-transition.mjs.`).toContain("'backlog-transition.mjs'");
   });
 });
 
@@ -3949,13 +4004,10 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
       conditionRe: /cross-repo/i,
       ancreCorps: 'Procédure — celle appliquée à la main six fois',
     },
-    {
-      label: 'Variante cross-repo',
-      headingRe: /^###\s*Variante cross-repo\b/,
-      cible: STEPS_CROSS,
-      conditionRe: /cross-repo/i,
-      ancreCorps: 'hook start posé sur le checkout main du repo CIBLE',
-    },
+    // SKILL-170 : l'entrée « Variante cross-repo » est sortie d'ici. Son titre et
+    // son pointeur ont quitté le skill (le pointeur n'est pas recopié dans
+    // docs/ : une phrase d'une ligne renvoie à steps/cross-repo.md). Son absence
+    // du skill est tenue par `reference-hors-skill-coherence.test.js`, cas 2.
     {
       label: 'Étape 6.4.5',
       headingRe: /^##\s*Étape 6\.4\.5\b/,
@@ -4270,10 +4322,11 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
   //
   // ⚠️ Mutation : retirer de l'un des deux pointeurs suivants la mention « même
   // fichier » / « déjà lu » → rouge.
-  for (const [label, headingRe] of [
-    ['Étape 5.7', /^##\s*Étape 5\.7\b/],
-    ['Variante cross-repo', /^###\s*Variante cross-repo\b/],
-  ]) {
+  // SKILL-170 : « Variante cross-repo » est sortie de cette boucle avec son
+  // pointeur (plus de pointeur dans le skill, donc plus de relecture à
+  // interdire) ; le cas 2 de `reference-hors-skill-coherence.test.js` tient
+  // son absence.
+  for (const [label, headingRe] of [['Étape 5.7', /^##\s*Étape 5\.7\b/]]) {
     it(`${SKILL} : le pointeur de « ${label} » n'ordonne pas une relecture du fichier déjà lu`, () => {
       const p = pointeurTexte(extractSection(readO1(SKILL), headingRe));
       expect(
@@ -4616,6 +4669,145 @@ describe('O1 (SKILL-54) — chargement paresseux : les sections conditionnelles 
         `${STEPS_ESCALADES} ne résout plus.`
     ).toBe(true);
   });
+
+  // --- SKILL-171 : `steps` (preflight) contre-vérifie les pointeurs ----------
+  // D2 : fichiers de steps/ que `stepsFor` n'émet jamais, déclarés ICI. Une
+  // constante unique : tout futur fichier hors de `stepsFor` s'y déclare.
+  //
+  // SKILL-173 : les trois fichiers d'étape de `/mature` y sont déclarés. Leur
+  // consommateur est `/mature` (`commands/mature.md`, un pointeur chacun), hors
+  // du cycle de `/sdd-run-ticket` et de `stepsFor` — qui ne les émet jamais.
+  // ⚠️ Mutation : retirer l'un de ces trois chemins → R2 rouge.
+  const STEPS_MATURE = [
+    'steps/mature-challenge.md',
+    'steps/mature-inventaire.md',
+    'steps/mature-ouverture.md',
+  ];
+  //
+  // SKILL-199 : `steps/refonte-ecran-gabarits.md` y est déclaré, sur le même
+  // modèle. Son consommateur est `/refonte-ecran` (`commands/refonte-ecran.md`),
+  // hors du cycle de `/sdd-run-ticket` et de `stepsFor`, qui ne l'émet jamais.
+  // Le § Vérification de specs/skill-199.md annonçait ce test sans action : il
+  // exige pourtant la déclaration d'un fichier de `steps/` que `stepsFor` n'émet
+  // pas — la constante ci-dessus le dit elle-même (« tout futur fichier hors de
+  // `stepsFor` s'y déclare »). ⚠️ Mutation : retirer ce chemin → R2 rouge.
+  //
+  // SKILL-248 : `steps/refonte-ecran-controle.md` y est déclaré, sur le même modèle
+  // (specs/skill-248.md, § Portée 7). Son consommateur est `/refonte-ecran`
+  // (`commands/refonte-ecran.md`, § Mode --controle : un pointeur, lu seulement
+  // quand le drapeau `--controle` est passé), hors du cycle de `/sdd-run-ticket` et
+  // de `stepsFor`, qui ne l'émet jamais : sans cette entrée, `stepsMarkdownFiles()`
+  // compte le fichier neuf et R2 rougit. ⚠️ Mutation : retirer ce chemin → R2 rouge.
+  //
+  // SKILL-272 : `steps/refonte-ecran-maquette.md` y est déclaré, sur le même modèle
+  // (specs/skill-272.md, § Portée 9, 2026-11-27). Son consommateur est `/refonte-ecran`
+  // (`commands/refonte-ecran.md`, § Mode --maquette : un pointeur, lu seulement quand le
+  // drapeau `--maquette` est passé), hors du cycle de `/sdd-run-ticket` et de `stepsFor`,
+  // qui ne l'émet jamais : sans cette entrée, `stepsMarkdownFiles()` compte le fichier neuf
+  // et R2 rougit. ⚠️ Mutation : retirer ce chemin → R2 rouge.
+  const STEPS_REFONTE = [
+    'steps/refonte-ecran-gabarits.md',
+    'steps/refonte-ecran-controle.md',
+    'steps/refonte-ecran-maquette.md',
+  ];
+  //
+  // SKILL-205 : `steps/axes-site-gabarits.md` y est déclaré, sur le même modèle.
+  // Son consommateur est `/axes-site` (`commands/axes-site.md`, mode par défaut),
+  // hors du cycle de `/sdd-run-ticket` et de `stepsFor`, qui ne l'émet jamais.
+  // ⚠️ Mutation : retirer ce chemin → R2 rouge.
+  const STEPS_AXES_SITE = ['steps/axes-site-gabarits.md'];
+  //
+  // SKILL-242 : `steps/revue-commun.md` y est déclaré, sur le même modèle. Ses deux
+  // consommateurs sont `/refonte-ecran` et le mode fondations de `/axes-site`
+  // (`commands/refonte-ecran.md`, `commands/axes-site.md`), hors du cycle de
+  // `/sdd-run-ticket` et de `stepsFor`, qui ne l'émet jamais : sans cette constante,
+  // `stepsMarkdownFiles()` (qui lit tout `steps/`) le compte et R2 rougit.
+  // ⚠️ Mutation : retirer ce chemin → R2 rouge.
+  const STEPS_REVUE_COMMUN = ['steps/revue-commun.md'];
+  //
+  // SKILL-238 : `steps/refus-agent.md` et `steps/desuivi-checkout-live.md` y sont
+  // déclarés, sur le même modèle que `steps/escalades.md` (D2 : lus sur
+  // condition à l'exécution, un événement du harnais ou un geste qu'aucun
+  // `preflight` ne peut prévoir). Leur consommateur est `/sdd-run-ticket`
+  // (§ Étape 6, § Règles strictes : un pointeur chacun), mais `stepsFor` ne les
+  // émet jamais — ils n'entrent ni dans `steps`, ni dans la ligne `Étapes lues`.
+  // ⚠️ Mutation : retirer l'un de ces deux chemins → R2 rouge.
+  const STEPS_SDD_CONDITIONNELS = ['steps/refus-agent.md', 'steps/desuivi-checkout-live.md'];
+  const STEPS_EXCEPTIONS = [
+    STEPS_ESCALADES,
+    ...STEPS_MATURE,
+    ...STEPS_REFONTE,
+    ...STEPS_AXES_SITE,
+    ...STEPS_REVUE_COMMUN,
+    ...STEPS_SDD_CONDITIONNELS,
+  ];
+
+  const cheminsEmis = () => {
+    const out = new Set();
+    for (const mode of ['same-repo', 'cross-repo']) {
+      for (const review of ['none', 'light', 'deep']) {
+        for (const f of stepsFor({ mode, review })) out.add(f);
+      }
+    }
+    return [...out].sort();
+  };
+
+  // R1 — ⚠️ Mutation : faire émettre à stepsFor un chemin sans fichier → rouge.
+  it('R1 : chaque chemin émis par stepsFor existe et est nommé par un pointeur', () => {
+    const skill = readO1(SKILL);
+    const pointeurs = SECTIONS_DEPLACEES.map(({ headingRe, cible }) => ({
+      cible,
+      texte: pointeurTexte(extractSection(skill, headingRe) ?? ''),
+    }));
+    for (const chemin of cheminsEmis()) {
+      expect(
+        fs.existsSync(path.join(REPO_ROOT, chemin)),
+        `stepsFor émet ${chemin}, qui n'existe pas dans le dépôt.`
+      ).toBe(true);
+      expect(
+        pointeurs.some((p) => p.cible === chemin && p.texte.includes(chemin)),
+        `${chemin} n'est nommé par le pointeur d'aucune entrée de SECTIONS_DEPLACEES.`
+      ).toBe(true);
+    }
+  });
+
+  // R2 — ⚠️ Mutation : retirer la branche cross-repo de stepsFor → rouge.
+  it('R2 : émis ∪ exceptions = les fichiers de steps/', () => {
+    expect([...new Set([...cheminsEmis(), ...STEPS_EXCEPTIONS])].sort()).toEqual(
+      stepsMarkdownFiles()
+    );
+  });
+
+  // R3 — ⚠️ Mutation : retirer la phrase de contrôle du pointeur 5.7 → rouge.
+  for (const label of ['Étape 4.5', 'Étape 5.7', 'Étape 6.4.5']) {
+    it(`R3 : le pointeur de « ${label} » nomme \`steps\` et l'anomalie`, () => {
+      const { headingRe } = SECTIONS_DEPLACEES.find((s) => s.label === label);
+      const p = pointeurTexte(extractSection(readO1(SKILL), headingRe));
+      expect(/`steps`/.test(p), `${label} : le champ \`steps\` n'est pas nommé.`).toBe(true);
+      expect(/anomalie/.test(p), `${label} : le mot « anomalie » manque.`).toBe(true);
+    });
+  }
+
+  it('R3 : le pointeur de « Étape 6.6.5 » ne nomme pas `steps` (D2)', () => {
+    const { headingRe } = SECTIONS_DEPLACEES.find((s) => s.label === 'Étape 6.6.5');
+    const p = pointeurTexte(extractSection(readO1(SKILL), headingRe));
+    expect(/`steps`/.test(p)).toBe(false);
+  });
+
+  it('R4 : la table « Champs lus du JSON » porte une ligne `steps`', () => {
+    const raw = readO1(SKILL);
+    const i = raw.indexOf('Champs lus du JSON');
+    expect(i).toBeGreaterThan(-1);
+    const table = raw.slice(i, raw.indexOf('\n\n**Substitutions résolues', i));
+    expect(/^\| `steps` \|/m.test(table)).toBe(true);
+  });
+
+  // R5 — ⚠️ Mutation : retirer la ligne `Étapes lues` → rouge.
+  it("R5 : le bloc de confirmation de l'Étape 7 porte `Étapes lues :`", () => {
+    const s = extractSection(readO1(SKILL), /^##\s*Étape 7\b/);
+    expect(s).not.toBeNull();
+    expect(/^\s*Étapes lues\s*:/m.test(s)).toBe(true);
+  });
 });
 
 describe('P1 (SKILL-75) — send.md justifie l’exception « no tests » sans chiffre', () => {
@@ -4645,47 +4837,33 @@ describe('P1 (SKILL-75) — send.md justifie l’exception « no tests » sans c
     ).toBe(false);
   });
 
-  // Mutation qui doit rougir : ne corriger qu'un des deux passages (retirer la
-  // justification qualitative de l'Étape 0 OU de l'Étape 3.5).
-  it('porte la justification qualitative (nature des tests) aux deux endroits — Étape 0 et Étape 3.5', () => {
-    const etape0 = extractSection(raw, /^##\s*Étape 0\b/);
-    const etape35 = extractSection(raw, /^##\s*Étape 3\.5\b/);
-
+  // SKILL-233 : les Étapes 0 et 3.5 (pipeline en prose) sont supprimées ; la
+  // cohérence avant et après le rebase est jouée par `tools/flow/send.mjs`,
+  // dont les trois issues sont gardées par flow-send-coherence (« cohérence
+  // rouge AVANT/APRÈS le rebase → 3 », « sélection vide → ligne de constat … »).
+  // La prose garde la justification et les trois issues, en un seul endroit :
+  // la section « Pipeline `send.mjs` ».
+  // Mutation qui doit rougir : retirer la justification qualitative de la
+  // section du script.
+  it('porte la justification qualitative (nature des tests) dans la section du script', () => {
+    const pipeline = extractSection(raw, /^##\s*Pipeline `send\.mjs`/);
     const NATURE_RE =
       /int[ée]grit[ée].*sources|sans DB ni dev server|nature (de|des) (ces )?tests/i;
-
     expect(
-      NATURE_RE.test(etape0),
-      `${FILE} : l'Étape 0 ne porte plus la justification qualitative ` +
-        `(nature des tests — intégrité de sources, sans DB ni dev server).`
-    ).toBe(true);
-    expect(
-      NATURE_RE.test(etape35),
-      `${FILE} : l'Étape 3.5 ne porte plus de justification qualitative pour ` +
-        `« en cas de doute, le relancer systématiquement » — la recommandation ` +
-        `doit survivre à la reformulation, portée par autre chose qu'une durée.`
+      NATURE_RE.test(pipeline ?? ''),
+      `${FILE} : la section « Pipeline \`send.mjs\` » ne porte plus la justification ` +
+        `qualitative (nature des tests — intégrité de sources, sans DB ni dev server).`
     ).toBe(true);
   });
 
-  // Mutation qui doit rougir : retirer le contrat à trois issues de l'Étape 0
-  // ou de l'Étape 3.5 (verte / sélection vide / rouge).
-  it('conserve le contrat à trois issues des Étapes 0 et 3.5 (non-régression de comportement)', () => {
-    const etape0 = extractSection(raw, /^##\s*Étape 0\b/);
-    const etape35 = extractSection(raw, /^##\s*Étape 3\.5\b/);
-
-    for (const [label, section] of [
-      ['Étape 0', etape0],
-      ['Étape 3.5', etape35],
-    ]) {
-      expect(
-        /verte/i.test(section) &&
-          /s[ée]lection vide/i.test(section) &&
-          /rouge/i.test(section),
-        `${FILE} : ${label} a perdu une des trois issues (verte / sélection ` +
-          `vide / rouge) — SKILL-75 est éditorial, il ne doit pas toucher au ` +
-          `comportement de /send.`
-      ).toBe(true);
-    }
+  // Mutation qui doit rougir : retirer une des trois issues (verte / sélection
+  // vide / rouge) de la section du script.
+  it('nomme le contrat à trois issues de la cohérence (non-régression de comportement)', () => {
+    const pipeline = extractSection(raw, /^##\s*Pipeline `send\.mjs`/) ?? '';
+    expect(
+      /verte/i.test(pipeline) && /s[ée]lection vide/i.test(pipeline) && /rouge/i.test(pipeline),
+      `${FILE} : la section du script a perdu une des trois issues (verte / sélection vide / rouge).`
+    ).toBe(true);
   });
 });
 

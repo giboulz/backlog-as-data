@@ -2,7 +2,6 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
-  checkTripletCoherence,
   extractScopedTicketIds,
   nextFreeTicketId,
   parseTicketFile,
@@ -420,10 +419,10 @@ async function cmdMature(
       "usage: mature <ID> --model <m> --effort <e> --review <r> --date <YYYY-MM-DD> [--override-coherence]",
     );
   }
-  // BLG-06 — `--override-coherence` est booléen : il ne consomme JAMAIS le token
-  // suivant (P6). `mature X --override-coherence false` laisse donc « false » en
-  // positionnel superflu — sans ce garde, il serait silencieusement jeté et
-  // l'override activerait quand même, à l'inverse exact de l'intention tapée.
+  // `--override-coherence` (obsolète, BLG-15) reste booléen : il ne consomme
+  // JAMAIS le token suivant (P6). `mature X --override-coherence false` laisse donc
+  // « false » en positionnel superflu — sans ce garde, il serait silencieusement
+  // jeté, à l'inverse exact de l'intention tapée.
   if (positionals.length > 1) {
     return err(
       `mature n'accepte qu'un seul positionnel (l'ID) — superflu : ${positionals
@@ -464,33 +463,28 @@ async function cmdMature(
   const res = validateTicket(next);
   if (!res.ok) return err(res.errors.join("\n"));
 
-  // BLG-06 — cohérence du triplet : contrôlée sur l'effort NORMALISÉ (res.value,
-  // pas flags.effort brut — D1), APRÈS validation et AVANT écriture (ticket
-  // refusé reste intact sur disque). `--override-coherence` fait passer le geste
-  // sans exiger ni écrire de justification (D4).
-  if (res.value.exec && !flags["override-coherence"]) {
-    const violation = checkTripletCoherence(res.value.exec.model, res.value.exec.effort);
-    if (violation) {
-      // Le message cite la valeur SAISIE (flags.effort, ex. un alias legacy
-      // `think-hard`) et, si la normalisation l'a changée, sa forme officielle —
-      // sinon l'utilisateur ne retrouve pas dans le message la valeur qu'il a
-      // tapée et croit le CLI en faute de parsing.
-      const rawEffort = flags.effort ?? res.value.exec.effort;
-      const effortDesc =
-        rawEffort !== res.value.exec.effort
-          ? `--effort ${rawEffort} (normalisé en ${res.value.exec.effort})`
-          : `--effort ${res.value.exec.effort}`;
-      const message =
-        violation.reason === "below-floor"
-          ? `--model ${res.value.exec.model} est en dessous du plancher requis par ${effortDesc} (${violation.floor}) — surcharge avec --override-coherence si voulu`
-          : `--model ${res.value.exec.model} n'est pas classé dans l'échelle model/effort (plancher requis pour ${effortDesc} : ${violation.floor}) — surcharge avec --override-coherence si voulu`;
-      return err(message);
-    }
+  // BLG-20 — après validateTicket (un parked/wont garde son refus d'invariant),
+  // avant toute écriture : un corps qui porte encore un placeholder de section
+  // ne part pas au codage. Import paresseux (cycle cli ↔ ticket-brief, cf. cmdNew).
+  const { findPlaceholderSections, DEFAULT_PLACEHOLDER } = await import("./ticket-brief");
+  const unwritten = findPlaceholderSections(target.body);
+  if (unwritten.length > 0) {
+    return err(
+      `${id} : section(s) encore au placeholder (${DEFAULT_PLACEHOLDER}) — ${unwritten.join(", ")} ; rédige-les (une section sans objet : « Sans objet — <motif>. ») puis relance mature`,
+    );
   }
 
   await fs.writeFile(target.filePath, serializeTicketFile(res.value, target.body), "utf8");
   const { mdSkipped } = await writeArtifacts(root, sourcesWith(tickets, root, id, res.value));
-  return ok(`maturé ${id} → ${res.value.status}${mdSkipped ? MD_SKIPPED_WARN : ""}`);
+  const result = ok(`maturé ${id} → ${res.value.status}${mdSkipped ? MD_SKIPPED_WARN : ""}`);
+  // BLG-15 — le drapeau est obsolète (plus aucun contrôle de cohérence à
+  // surcharger) : accepté pour ne pas casser les commandes déjà écrites, mais
+  // sans effet — d'où cet avertissement, exit 0.
+  if (flags["override-coherence"]) {
+    result.stderr =
+      "--override-coherence est obsolète : le contrôle de cohérence model × effort n'existe plus, le drapeau n'a plus d'effet";
+  }
+  return result;
 }
 
 async function cmdSet(
@@ -565,7 +559,8 @@ async function cmdSnapshot(root: string, specsDir: string): Promise<CliResult> {
  * Un projet est *backlog-enabled* dès qu'il a un `backlog.json` OU un `specs/` :
  * la condition de la tolérance no-op (décision §2). Dans un projet non-enabled,
  * toute commande sauf `init`/`help`/`hook` est un no-op signalé — jamais bloquant
- * pour `/send`/`/deploy` qui lancent le bundle sur TOUS les projets.
+ * pour `/send`/`/deploy` qui lancent le bundle sur TOUS les projets. Exception
+ * (BLG-18) : `escalations` sort en code 1 hors projet — ces skills n'y touchent pas.
  */
 async function isBacklogEnabled(root: string): Promise<boolean> {
   return (
@@ -711,7 +706,7 @@ export interface HookResult {
  */
 export async function runBacklogHook(
   event: HookEvent,
-  opts: { root: string; id?: string; mainIds?: string[] },
+  opts: { root: string; id?: string; mainIds?: string[]; uptoIds?: string[] },
 ): Promise<HookResult> {
   const warnings: string[] = [];
   const applied: Transition[] = [];
@@ -727,6 +722,7 @@ export async function runBacklogHook(
     tickets: hookTickets,
     mainIds: opts.mainIds,
     id: opts.id,
+    uptoIds: opts.uptoIds,
   });
 
   // `start` sur un id connu mais pas `todo` : warn ciblé (la règle « todo ? » reste
@@ -755,18 +751,10 @@ export async function runBacklogHook(
 }
 
 /**
- * Ids `[A-Z]+-…` de l'historique de la **branche d'intégration courante** (`HEAD`).
- * Le `hook merge` tourne toujours avec cwd = ce checkout (cf. `/send` : `cd` dans le
- * worktree de la branche cible avant l'appel), donc `HEAD` EST la branche
- * d'intégration — qu'elle s'appelle `main`, `master` ou autre (INFRA-14 : marche
- * sur tout projet, pas seulement les repos `main`). Lecture seule, jamais fatale :
- * si `git` échoue (hors repo, pas de commit) → `[]`, le hook no-op.
- */
-/**
  * INFRA-23 — Ids de ticket présents sur la branche d'INTÉGRATION nommée (`main`, repli
  * `master`), lus dans l'arbre git — sans toucher au worktree ni au checkout.
  *
- * Distinct de `readIntegrationBranchIds` (historique de `HEAD`) et c'est tout le point :
+ * Distinct de `readIntegrationBranchIds` (historique d'une ref de commit, `HEAD` par défaut) et c'est tout le point :
  * `new` tourne dans un worktree de **feature** dont le `HEAD` n'a justement PAS les tickets
  * livrés depuis le fork — d'où des ids « libres » ici et déjà pris sur main, dont la
  * collision n'explosait qu'au `/send` (rebase add/add). On interroge donc la branche par son
@@ -797,14 +785,25 @@ function ticketIdsOnMain(root: string, specsDir: string): string[] {
   return [];
 }
 
-function readIntegrationBranchIds(root: string): string[] {
+/**
+ * Ids `[A-Z]+-…` de l'historique atteignable depuis `ref` — `HEAD` par défaut,
+ * un SHA arbitraire pour `ship --upto` (BLG-16, Décision 1 : critère unique de
+ * « le code du ticket est dans cet historique »). N'assume donc PAS que le
+ * résultat dépend du checkout courant : ne pas y ajouter de filtre propre à `HEAD`.
+ * Par défaut, le `hook merge` tourne avec cwd = la branche d'intégration (cf.
+ * `/send` : `cd` dans le worktree de la branche cible avant l'appel), donc `HEAD`
+ * EST cette branche — `main`, `master` ou autre (INFRA-14). Lecture seule, jamais
+ * fatale : si `git` échoue (hors repo, pas de commit, ref inconnue) → `[]`, le
+ * hook no-op.
+ */
+function readIntegrationBranchIds(root: string, ref = "HEAD"): string[] {
   let out: string;
   try {
     // INFRA-18 — sujets SEULS : un ticket n'est `merged` que si un commit
     // d'implémentation `type(<id>): …` est sur la branche (cf. extractScopedTicketIds).
     // L'ancien `%s%n%b` + extraction texte libre captait aussi `chore(backlog):
     // start <id>` et les mentions de corps → promotions prématurées.
-    out = execFileSync("git", ["log", "HEAD", "--format=%s"], {
+    out = execFileSync("git", ["log", ref, "--format=%s"], {
       cwd: root,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -816,7 +815,24 @@ function readIntegrationBranchIds(root: string): string[] {
 }
 
 /**
- * Sous-commande `hook <start|merge|ship> [id]`. Tolérance INFRA-11 ABSOLUE :
+ * BLG-16 — SHA complet du commit désigné par `ref`, ou `null` (jamais d'exception).
+ * Même tolérance que `ticketIdsOnMain` : hors dépôt / ref inconnue → `null`.
+ */
+function resolveCommit(root: string, ref: string): string | null {
+  try {
+    const out = execFileSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sous-commande `hook <start|merge|ship [--upto <ref>]> [id]`. Tolérance INFRA-11 ABSOLUE :
  * sort TOUJOURS code 0 (warnings sur stderr, transitions sur stdout) — un projet
  * sans backlog ou un événement inconnu ne doit jamais casser `/send`/`/deploy`.
  */
@@ -833,10 +849,38 @@ async function cmdHook(args: string[], root: string): Promise<CliResult> {
     return { code: 0, stdout: "", stderr: "[backlog:hook] warn: `start` sans id — no-op" };
   }
 
-  const mainIds = event === "merge" ? readIntegrationBranchIds(root) : [];
-  const { applied, warnings } = await runBacklogHook(event as HookEvent, { root, id, mainIds });
+  // BLG-16 — `ship [--upto <ref>]` : jamais de repli vers le ship en masse sur un
+  // argument invalide ou une ref non résolue (warn, aucune transition, exit 0).
+  let uptoIds: string[] | undefined;
+  const preface: string[] = [];
+  if (event === "ship" && args.length > 1) {
+    const extra = args.slice(1);
+    const bad = (msg: string): CliResult => ({
+      code: 0,
+      stdout: "",
+      stderr: `[backlog:hook] warn: ${msg} — aucune transition`,
+    });
+    if (extra[0] !== "--upto") return bad(`argument « ${extra[0]} » inconnu pour ship`);
+    const ref = extra[1];
+    if (ref === undefined || ref.startsWith("--")) {
+      return bad(`--upto sans valeur${ref ? ` (« ${ref} »)` : ""}`);
+    }
+    if (extra.length > 2) return bad(`argument « ${extra[2]} » en trop après --upto`);
+    const sha = resolveCommit(root, ref);
+    if (!sha) return bad(`--upto ${ref} : commit introuvable`);
+    uptoIds = readIntegrationBranchIds(root, sha);
+    preface.push(`[backlog:hook] ship : borné à ${sha}`);
+  }
 
-  const out = applied.map((tr) => `[backlog:hook] ${tr.id} : ${tr.from} → ${tr.to}`);
+  const mainIds = event === "merge" ? readIntegrationBranchIds(root) : [];
+  const { applied, warnings } = await runBacklogHook(event as HookEvent, {
+    root,
+    id,
+    mainIds,
+    uptoIds,
+  });
+
+  const out = preface.concat(applied.map((tr) => `[backlog:hook] ${tr.id} : ${tr.from} → ${tr.to}`));
   const errs = warnings.map((w) => `[backlog:hook] warn: ${w}`);
   if (applied.length === 0 && warnings.length === 0) {
     out.push(`[backlog:hook] ${event} : rien à faire`);
@@ -852,12 +896,16 @@ export async function runBacklogCommand(
   const specsDir = path.join(root, "specs");
   const [cmd, ...rest] = argv;
   // Tolérance no-op (décision §2) : hors commandes universelles, une commande dans
-  // un projet non-enabled est un no-op signalé (jamais d'écriture, jamais d'échec).
+  // un projet non-enabled est un no-op signalé (jamais d'écriture, jamais d'échec),
+  // sauf `escalations` (BLG-18) : code 1, pour que les appelants n'aient plus à lire le texte.
   // `init` amorce ; `help`/`self-update` ne dépendent pas du projet ; `hook` est
   // tolérant par construction (sort 0, no-op si aucun ticket).
   const ALWAYS_ALLOWED = new Set(["init", "help", "hook", "self-update"]);
   try {
     if (cmd && !ALWAYS_ALLOWED.has(cmd) && !(await isBacklogEnabled(root))) {
+      // BLG-18 : `escalations` seul refuse (code 1, stderr) — avant le parsing des
+      // drapeaux (D4) ; la cause est presque toujours un mauvais dossier courant.
+      if (cmd === "escalations") return err(`${NOT_ENABLED_MSG} — dossier courant : ${root}`);
       return ok(NOT_ENABLED_MSG);
     }
     switch (cmd) {

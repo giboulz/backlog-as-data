@@ -33,10 +33,11 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
                                 crée un ticket (status: maturing ; kind absent = feature)
   mature <ID> --model <fable|opus|sonnet> --effort <low|medium|high|xhigh|max> --date <YYYY-MM-DD> --review <none|light|deep> [--override-coherence]
                                 pose le triplet model/effort/review → maturing devient todo
+                                refuse un corps qui porte encore un placeholder de section
+                                (_(à remplir)_) : rédige-les, ou « Sans objet — <motif>. »
                                 --review : dosage de la gate de revue (défaut côté agent : light)
-                                cohérence : effort high|xhigh|max exige model opus (plancher, pas
-                                de contrôle en dessous ni en sens inverse) — refusé sinon, sauf
-                                --override-coherence (geste sans justification écrite)
+                                tout couple model × effort est accepté ; --override-coherence est
+                                obsolète : sans effet, gardé pour compatibilité
   set <ID> status=<parked|maturing|todo|wip|merged|shipped|wont>
                                 change le statut (retire exec si dématuration)
   set <ID> title=<valeur>       change le titre (mono-ligne, pas d'espace de tête/queue)
@@ -59,10 +60,11 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
   render-md                     régénère specs/backlog.md (vue lisible)
   epic <new|set|start|abandon|epic-snapshot> …   pilotage des épics (specs/epics/)
   escalations [--all]           liste les escalades E1/E3 (D10) ouvertes ; --all inclut les closes
-  escalations close <ID> (--by <ID> | --on-site) --date <YYYY-MM-DD> [--which <tag>]
+  escalations close <ID> (--by <ID> [--by-repo <racine>] | --on-site) --date <YYYY-MM-DD> [--which <tag>]
                                 marque une escalade traitée (insère le marqueur, rien d'autre) ;
                                 --on-site s'exclut de --by : régime sur place, sans ticket traitant
-  hook <start <ID>|merge|ship>  cycle auto (posé par /sdd-run-ticket, /send, /deploy)
+  hook <start <ID>|merge|ship [--upto <ref>]>  cycle auto (posé par /sdd-run-ticket, /send, /deploy)
+                                --upto : ship borné aux tickets dont un commit feat/fix est ancêtre de <ref>
   self-update                   réinstalle le bundle dans ~/.claude/tools/backlog/
   help                          ce rappel
 
@@ -99,6 +101,8 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
 2. Utiliser les commandes (ou le skill \`/backlog\`) :
    \`\`\`
    node ${GLOBAL_TOOL_CMD} new SCOPE-01 --epic mon-epic --priority should
+   # rédiger les sections de specs/scope-01.md : \`mature\` refuse tant qu'une
+   # section porte encore le placeholder (une section sans objet : « Sans objet — <motif>. »)
    node ${GLOBAL_TOOL_CMD} mature SCOPE-01 --model opus --effort high --date 2026-06-12 --review light
    node ${GLOBAL_TOOL_CMD} set SCOPE-01 status=parked
    node ${GLOBAL_TOOL_CMD} set SCOPE-01 title="Titre corrigé"
@@ -109,9 +113,8 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
    est convertie en chemin Windows AVANT d'atteindre le CLI, échec silencieux
    (exit 0, valeur fausse).
    La donnée (\`specs/*.md\` + \`backlog.json\`) vit dans le git **de ce projet**.
-   \`mature\` refuse un triplet incohérent (\`--effort high|xhigh|max\` sans
-   \`--model opus\`) ; \`--override-coherence\` fait passer le geste sans exiger de
-   justification écrite.
+   \`mature\` accepte tout couple model × effort ; \`--override-coherence\` est
+   obsolète, sans effet, gardé pour compatibilité.
 
 3. \`/send\` et \`/deploy\` posent le cycle (\`merged\`/\`shipped\`) automatiquement via
    \`hook merge\` / \`hook ship\` (sortie toujours 0 : jamais bloquant, no-op dans un

@@ -52,7 +52,10 @@ function section(headingRe, label) {
 }
 
 const etape1 = () => section(/^## Étape 1\b/, '## Étape 1');
-const etape2 = () => section(/^## Étape 2\b/, '## Étape 2');
+// SKILL-233 : l'Étape 2 (et son § Substitutions) est supprimée avec le
+// pipeline en prose ; `<message>` est désormais déclaré dans la section du
+// script, qui le reçoit par `--message`.
+const pipeline = () => section(/^## Pipeline `send\.mjs`/, '## Pipeline `send.mjs`');
 
 describe('SKILL-116 — /send : le message de commit est dérivé et affiché, jamais demandé', () => {
   // Cas 1 — D1. La question a disparu.
@@ -231,12 +234,12 @@ describe('SKILL-116 — /send : le message de commit est dérivé et affiché, j
   // placement ; ce garde-là la tient par la règle.
   // Mutation-témoin : réécrire la grammaire en `<type>(<scope>): <sujet>` →
   // rouge.
-  it('cas 6 — le § Substitutions de l’Étape 2 ne définit plus <message> par une demande', () => {
-    const flat = etape2();
+  it('cas 6 — le § Substitutions de la section du script ne définit plus <message> par une demande', () => {
+    const flat = pipeline();
     expect(
       flat.includes('`<message>`'),
-      `${FILE} : l'Étape 2 ne déclare plus le placeholder \`<message>\` — il ` +
-        `est utilisé dans le bloc bash de l'Étape 1 et doit rester déclaré (F3).`
+      `${FILE} : la section du script ne déclare plus le placeholder \`<message>\` — il ` +
+        `est utilisé dans le bloc bash du lancement et doit rester déclaré (F3).`
     ).toBe(true);
     expect(
       flat.includes("demandé à l'utilisateur"),
@@ -284,7 +287,8 @@ describe('SKILL-116 — /send : le message de commit est dérivé et affiché, j
   it('cas 7 — l’affichage est prescrit, signale l’argument écarté, et n’arrête pas', () => {
     const flat = etape1();
     const iGeneral = flat.indexOf('working tree propre compris');
-    const iAiguillage = flat.indexOf("passer directement à l'étape 2");
+    // SKILL-233 : l'aiguillage « propre » mène au lancement du script.
+    const iAiguillage = flat.indexOf('passer directement au lancement du script');
     expect(
       iGeneral,
       `${FILE} : l'Étape 1 n'énonce plus que le sort d'un \`$ARGUMENTS\` non ` +
@@ -305,9 +309,10 @@ describe('SKILL-116 — /send : le message de commit est dérivé et affiché, j
         `\`fix(cli): …\` repris verbatim passerait sans un mot et ne ` +
         `promouvrait rien, en silence.`
     ).toBe(true);
+    // SKILL-233 : c'est le script qui committe ; l'affichage précède son lancement.
     expect(
-      flat.includes('Avant le commit, afficher'),
-      `${FILE} : l'Étape 1 ne prescrit plus d'afficher le message AVANT le commit.`
+      flat.includes('Avant le lancement, afficher'),
+      `${FILE} : l'Étape 1 ne prescrit plus d'afficher le message AVANT le lancement du script, qui committe.`
     ).toBe(true);
     expect(
       flat.includes("le message retenu et d'où il vient"),
@@ -486,17 +491,18 @@ describe('SKILL-116 — /send : le message de commit est dérivé et affiché, j
   // C'est le cas nominal après /sdd-run-ticket, dont l'implémenteur a déjà
   // commité. ⚠️ Ce cas est VERT avant l'implémentation, et c'est voulu : il
   // garde un texte existant que le ticket ne doit pas emporter.
-  // Mutation-témoin : supprimer la puce « working tree propre → étape 2 » (par
-  // exemple en faisant committer /send inconditionnellement) → rouge.
-  it('cas 10 — le régime « working tree propre → étape 2 » est conservé', () => {
+  // Mutation-témoin : supprimer la puce « working tree propre → lancement » (par
+  // exemple en faisant committer /send inconditionnellement) → rouge. SKILL-233 :
+  // l'étape 2 supprimée, le régime propre mène directement au lancement du script.
+  it('cas 10 — le régime « working tree propre → lancement du script » est conservé', () => {
     const flat = etape1();
     expect(
       flat.includes('working tree est **propre**'),
       `${FILE} : l'Étape 1 ne distingue plus le cas du working tree propre.`
     ).toBe(true);
     expect(
-      flat.includes("passer directement à l'étape 2"),
-      `${FILE} : l'Étape 1 ne passe plus directement à l'étape 2 sur un ` +
+      flat.includes('passer directement au lancement du script'),
+      `${FILE} : l'Étape 1 ne passe plus directement au lancement du script sur un ` +
         `working tree propre — c'est le cas NOMINAL après /sdd-run-ticket.`
     ).toBe(true);
   });
@@ -573,13 +579,16 @@ describe('SKILL-116 — /send : le message de commit est dérivé et affiché, j
   it('cas 12 — l’Étape 6 existe, exécute, et couvre l’arrêt', () => {
     const flat = section(/^## Étape 6\b/, '## Étape 6');
 
-    const iEtape5 = raw.indexOf('## Étape 5');
+    // SKILL-233 : l'Étape 5 (confirmation) est jouée par le script ; l'Étape 6
+    // suit la section qui le lance.
+    const iPipeline = raw.indexOf('## Pipeline `send.mjs`');
     const iEtape6 = raw.indexOf('## Étape 6');
     const iReglesStrictes = raw.indexOf('## Règles strictes');
+    expect(iPipeline, `${FILE} : "## Pipeline \`send.mjs\`" introuvable.`).toBeGreaterThan(-1);
     expect(
       iEtape6,
-      `${FILE} : "## Étape 6" doit apparaître APRÈS "## Étape 5".`
-    ).toBeGreaterThan(iEtape5);
+      `${FILE} : "## Étape 6" doit apparaître APRÈS "## Pipeline \`send.mjs\`".`
+    ).toBeGreaterThan(iPipeline);
     expect(
       iReglesStrictes,
       `${FILE} : "## Étape 6" doit apparaître AVANT "## Règles strictes".`

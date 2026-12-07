@@ -692,7 +692,183 @@ const RULES_DIR = 'rules';
 // `backlog.json` (une ligne `F=…`, un avertissement si l'id n'y est pas) ; le bloc
 // `start` gagne en plus son constat après commit (`START NON COMMITE`). Sans
 // marge, re-mesuré sur le fichier définitif.
-const PLAFOND_SKILL = 117618;
+//
+// ABAISSÉ le 2026-10-15 (SKILL-170, § Portée 2 et 7, specs/skill-170.md) :
+// 117618 → 108246 (−9372). Le bloc `## Cas d'usage typique` (transcrit
+// same-repo, `### Variante cross-repo` et son pointeur) et `## Note sur les
+// agents parallèles` (dont la Doctrine de frontière de session) — du texte de
+// référence qu'aucun cycle n'exécute — quittent le skill pour
+// `docs/sdd-run-ticket.md` ; il gagne la section `## Référence hors du skill`
+// (4 lignes). Précédent « ABAISSÉ » : `PLAFOND_STEPS` (SKILL-150). Sans marge,
+// pour ne pas laisser de mou au prochain paragraphe qui revient. Re-mesuré par
+// `mesureFichier` sur le fichier définitif, jamais estimé par delta.
+//
+// Rehaussé le 2026-10-15 (SKILL-171, § Portée 2 à 4 et 6, specs/skill-171.md) :
+// 108246 → 109484 (+1238). La ligne `steps` de la table « Champs lus du JSON »,
+// la phrase de contrôle (anomalie) des pointeurs des Étapes 4.5, 5.7 et 6.4.5, et
+// la ligne `Étapes lues` de l'Étape 7 avec sa règle. Sans marge, re-mesuré par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// ABAISSÉ le 2026-10-15 (SKILL-172, § Portée 4, specs/skill-172.md) :
+// 109484 → 106881 (−2603). L'argumentaire des §§ 6.6 et 6.8 (passages M1, M2,
+// M4 à M10, M12 à M17 de l'inventaire) quitte le skill pour
+// `docs/sdd-run-ticket.md` ; M3 et M11 y restent (repli D4). Sans marge,
+// re-mesuré par `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// Rehaussé le 2026-10-18 (SKILL-177, § Portée, specs/skill-177.md) :
+// 106881 → 106985 (+104). Le seul ajout de D4 : à l'Étape 6.7, la mention
+// « chaque commande à exit décisif dans son propre appel shell » et son renvoi à
+// `commands/send.md`, § Règles strictes (un renvoi, pas une copie de la règle).
+// Sans marge, re-mesuré par `npx vitest run skill-size-ceiling` sur le fichier
+// définitif.
+//
+// Rehaussé le 2026-10-18 (SKILL-180, § Portée, specs/skill-180.md) :
+// 106985 → 107626 (+641). Le seul ajout de D7 : à l'Étape 7, les deux lignes
+// étiquetées `Implémenteur` et `Correcteur` du récap et le paragraphe qui prescrit
+// de reprendre verbatim la puce `Run rouge :` de l'implémenteur et, s'il y a eu
+// correction, celle du correcteur, avec la variante `⚠️ run rouge non attesté`
+// pour une puce absente. Sans marge (106985 laissé par SKILL-177 sur main, valeur
+// de départ du § Portée, Ordre du lot), re-mesuré par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// Rehaussé le 2026-10-19 (SKILL-181, § Portée, specs/skill-181.md) :
+// 107626 → 111504 (+3878). CE QUI EST ENTRÉ : (1) le bloc `APPEL:impl-fix`
+// demande « la suite complète » (D1) ; (2) la nouvelle Étape 6.6.6, le constat
+// de l'orchestrateur avant le rebase (D3) ; (3) à l'Étape 6.7, la sous-section du
+// constat après le rebase (D4) et le renvoi qui l'intercale entre les commandes
+// de `/send` ; (4) le cas nul de l'Étape 6.6.5 renvoie désormais vers 6.6.6 ;
+// (5) corrections de revue : le dosage `none` lit 6.6.6 après 6.6.5, le projet à
+// une seule commande de vérification, la ligne de la table de ciblage, le compte
+// des préconditions de 6.7. `commands/send.md` ne bouge pas (D5). Sans marge
+// (107626 laissé par SKILL-180 sur main, valeur de départ du § Portée, Ordre du
+// lot), re-mesuré par `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// Rehaussé le 2026-10-20 (SKILL-184, § Portée 6, specs/skill-184.md) :
+// 111504 → 112544 (+1040). Le fichier pesait EXACTEMENT l'ancien plafond. CE QUI
+// EST ENTRÉ : à l'Étape 6.7, le paragraphe « `/send` délégué » — le prédicat
+// (`send` dans le `flow.json` du checkout principal, commandes de 6.6.6 en
+// scripts npm), le lancement de `send.mjs` (`--reverify`, `--verified-sha`,
+// `run_in_background`), `<sha_final>` lu sur la ligne `SHA_FINAL`, la conduite
+// par code. Décision de portée, pas une convention. Sans marge, re-mesuré par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// Re-rehaussé le 2026-10-20 (SKILL-184, corrections de la gate) : 112544 →
+// 112849 (+305). CE QUI EST ENTRÉ : à l'Étape 6.7, « chemin actuel » précisé —
+// les commandes de `send.md` à partir de son Étape 0, jamais sa section de
+// délégation, qui lancerait le script sans `--reverify` (finding 1) ; « Attends
+// sa notification », que le filet du registre attrape (finding 3) ; dans la
+// liste fermée des fins de tour, l'item 3 admet la commande lancée en arrière-
+// plan et nomme l'Étape 6.7 (finding 3). Sans marge, re-mesuré par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// Rehaussé le 2026-10-20 (SKILL-185, § Portée 3, specs/skill-185.md) :
+// 112849 → 114703 (+1854). 112849 lu dans ce fichier, laissé par SKILL-184.
+// CE QUI EST ENTRÉ : à l'Étape 6.6.6, le paragraphe « Vérification déclarée » —
+// `<checkout_principal>` résolu, le lancement de `verify.mjs` (`--config-root`, `--cwd`,
+// `run_in_background`) quelle que soit la ligne du correcteur, la conduite par
+// code et la comparaison `VERIFIED` = HEAD ; à l'Étape 6.7, le prédicat de
+// SKILL-184 remplacé quand `verify` existe (`--reverify` = `verify`,
+// `--verified-sha` = `VERIFIED`) et, hors délégation, le rejeu après rebase par
+// `verify.mjs`. Décision de portée, pas une convention. Sans marge, re-mesuré
+// sur le fichier définitif (même normalisation LF que `mesureFichier`).
+//
+// Puis 114703 → 114812 (+109), même ticket, finding 2 de sa gate : le rejeu
+// après rebase par `verify.mjs` prescrit son mode de lancement (propre appel
+// shell, `run_in_background: true`) et l'attente de sa notification, comme en
+// 6.6.6. Mesuré par `npx vitest run skill-size-ceiling` sur le fichier définitif.
+//
+// Rehaussé le 2026-10-20 (SKILL-191, § Portée 4, specs/skill-191.md) :
+// 114812 → 115408 (+596). 114812 lu dans ce fichier, laissé par SKILL-185.
+// CE QUI EST ENTRÉ : à l'Étape 6.2, le second détour du dosage `none` (si
+// `flow.json` du checkout principal existe → Étape 6.6.6) ; à l'Étape 6.6.6, la
+// nuance « en dosage `none`, le code `10` mène directement à l'Étape 6.7 ».
+// Décision de portée, pas une convention. Mesuré par `wc -c` sur le fichier
+// définitif, sans marge.
+// Puis 115408 → 115667 (+259), même ticket, findings 1 à 3 de sa gate : la
+// réserve « avec escalade » du code `10` en 6.6.6, le « Sinon » réécrit, le
+// détour borné nommé. Mesuré par `wc -c` sur le fichier définitif.
+//
+// Rehaussé le 2026-10-24 (SKILL-162, § Portée 5, specs/skill-162.md) :
+// 115667 → 118632 (+2965). 115667 lu dans ce fichier, laissé par SKILL-191.
+// CE QUI EST ENTRÉ : dans l'extrait `REFUS-AGENT` de l'Étape 6, le régime de
+// rejeu d'un refus transitoire (D1 à D3, D5, D6 : quatre motifs littéraux,
+// pause de 60 s en arrière-plan, deux rejeux au plus, trois issues, interdit de
+// rejeu conservé pour tout autre refus et le cross-repo), le STOP qui dit
+// `Tentatives : <n>/3` et renvoie les résidus à `/cloture` ; et à la liste
+// fermée des fins de tour, la pause avant un rejeu. Décision de portée, pas une
+// convention. Mesuré par `node -e` (octets LF) sur le fichier définitif, sans
+// marge.
+//
+// Rehaussé le 2026-11-15 (SKILL-230, § Portée 3, specs/skill-230.md, qui
+// l'autorise) : 118632 → 120569 (+1937). 118632 lu dans ce fichier ; le
+// fichier en pesait 118621 au départ. CE QUI EST ENTRÉ : à l'Étape 5.5, le
+// `prendre` du verrou de `main` (`verrou-cli.mjs`, en arrière-plan, `<jeton>`
+// déclaré, sortie non nulle → STOP) et le `relacher` en dernière ligne du bloc
+// du commit `start` ; dans l'extrait `REFUS-AGENT`, le même geste autour du
+// rollback `unstart`, son issue « verrou non obtenu » dans la ligne `Backlog`
+// et le gabarit du STOP ; à l'item 3 des fins de tour, le `prendre` des Étapes
+// 5.5 et 6. Les motifs sont dans `docs/sdd-run-ticket.md`. Décision de portée,
+// pas une convention. Mesuré par `npx vitest run skill-size-ceiling` sur le
+// fichier définitif, sans marge.
+//
+// INCHANGÉ le 2026-11-19 (SKILL-236, § Portée 4, specs/skill-236.md : « Taille ≤
+// `PLAFOND_SKILL`, sans rehausse ») : 114851 → 113896 octets, sous le plafond.
+// CE QUI EST SORTI de ce qu'énumère l'entrée SKILL-150 du 2026-09-26 : (1) la
+// ligne `ambiguous` du tableau « Champs lus du JSON » (le champ a quitté le
+// JSON) ; (2) à l'Étape 1.1, la confirmation conditionnée à `ambiguous` — un id
+// ambigu fait échouer `resolve`, relayé comme un introuvable ; (3) à l'Étape 5,
+// la gate et sa ligne de signal `(i) dépôt ambigu`, et à la liste fermée des
+// fins de tour, son item (cinq → quatre). Le plafond n'est pas abaissé : la
+// spec ne le demande pas. Mesuré en octets LF sur le fichier définitif.
+//
+// ABAISSÉ le 2026-11-20 (SKILL-238, § Portée 6, D7, specs/skill-238.md) :
+// 120569 → 104037 (−16532 sur le plafond ; le fichier pesait 113896 octets au
+// départ, soit −9859 sur le poids). Du contenu quitte RÉELLEMENT le skill —
+// seul motif de baisse admis ici : (1) § Étape 6, l'extrait `REFUS-AGENT`
+// (rejeu borné d'un refus transitoire, rollback `unstart`, gabarit du STOP),
+// déplacé tel quel vers `steps/refus-agent.md` ; (2) § Règles strictes, le
+// bullet de l'exception au `--only` pour le dé-suivi (séquence prescrite et
+// deux fenêtres résiduelles), déplacé vers `steps/desuivi-checkout-live.md`.
+// Le tronc garde un POINTEUR par bloc (le signal ou le geste, l'ordre de lire
+// avant tout geste, l'arrêt si le fichier est illisible, le chemin résolu par
+// `homedir()`) et la parenthèse retouchée de « Si une étape échoue » : leur
+// poids est compté dans la valeur, pas supposé. Mesuré en octets LF par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif, sans marge,
+// jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-250, § Portée 4, specs/skill-250.md, qui
+// l'autorise) : 104037 → 104066 (+29, marge nulle avant). CE QUI EST ENTRÉ : le
+// rang 3 de `deep` est lancé sans lentille — la ligne `deep` de la table de
+// l'Étape 2, la puce `deep` de l'Étape 6.3 et la définition de
+// `<AXE_PRIORITAIRE>` (valeur `aucune`) gagnent leur mention. Mesuré par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif, sans marge.
+//
+// Rehaussé le 2026-11-20 (SKILL-251, § Portée 7, specs/skill-251.md, qui
+// l'autorise) : 104066 → 104776 (+710, marge nulle avant). CE QUI EST ENTRÉ : à
+// l'Étape 6.6, la colonne `Axe` du registre (en-tête, séparateur, lignes
+// d'exemple) et la puce de sa recopie (ligne `**Axe**` absente ou multiple →
+// `—` / `axis: null`, ⛔ jamais un axe choisi) ; à l'Étape 6.8, la clé `axis`
+// de l'exemple et de la description du fichier de findings, le drapeau
+// `--lenses "<lentilles>"` de la commande et sa substitution, et « quatre » →
+// « cinq » derniers flags en dosage `none`. Re-mesuré par `npx vitest run
+// skill-size-ceiling` sur le fichier définitif, sans marge.
+//
+// Rehaussé le 2026-12-05 (SKILL-278, § Portée 7, specs/skill-278.md, qui
+// l'autorise sans escalade) : 104776 → 105286 (+510, marge nulle avant). CE QUI
+// EST ENTRÉ : le mode « suite unique » (`verifyCible`) — à l'Étape 6.6.6, la
+// phrase qui dit `VERIFIED` ciblé et la suite complète laissée à `send.mjs` ; à
+// l'Étape 6.7, la phrase qui en fait la SEULE suite complète du ticket, jouée
+// même quand le rebase ne change pas HEAD ; dans le bloc `APPEL:impl-fix`, le
+// renvoi du correcteur à la vérification ciblée de son mode d'emploi. Mesuré
+// par `npx vitest run skill-size-ceiling` sur le fichier définitif, sans marge.
+// Puis 105286 → 105562 (+276), même ticket, findings 1 et 4 de sa gate : à
+// l'Étape 6.6.6, `<checkout_principal>` devient l'entrée `branch
+// refs/heads/main` (critère de `mainWorktree`, D0) au lieu de la première
+// entrée, en 6.6.6 et dans son rappel de l'Étape 6.2 ; l'ouverture de 6.6.6
+// gagne la réserve du mode suite unique (« tu ne joues jamais toi-même la suite
+// complète »). Mesuré par `npx vitest run skill-size-ceiling` sur le fichier
+// définitif, sans marge.
+const PLAFOND_SKILL = 105562;
 
 // Somme des octets (LF) de TOUS les prompts/*.md, listés par lecture du dossier.
 // Re-mesuré le 2026-08-22 (SKILL-45) : `prompts/reviewer.md` § Dépôt du
@@ -973,7 +1149,53 @@ const PLAFOND_SKILL = 117618;
 // maturation) : le franchissement n'était pas conditionnel. Re-mesuré avec
 // l'instrument du dépôt (`node -e "…Buffer.byteLength…"`, § Portée point 2 de
 // specs/skill-160.md) APRÈS rédaction définitive, jamais estimé par delta.
-const PLAFOND_PROMPTS = 88251;
+//
+// Rehaussé le 2026-10-18 (SKILL-180, § Portée, specs/skill-180.md) : 88251 →
+// 91918 (+3667). CE QUI EST ENTRÉ, tout dans `prompts/` : (1) l'étape 2 de
+// « Discipline SDD » de `impl-same.md` ET `impl-cross.md` prescrit de constater
+// le rouge des tests neufs avant le code (D2) et d'en lister les gardes vertes
+// à part (D3) ; (2) leur § « Rapport final attendu » gagne la puce `Run rouge :`
+// à deux formes (D4) ; (3) leur bloc `COMMUN:tri-findings` gagne « vois-le rouge »
+// au point 2 et la puce du correcteur sous la table de dispositions (D5) — texte
+// identique des deux côtés, donc un coût DOUBLE ; (4) `reviewer.md`, axe 1, gagne
+// le critère du test vrai par construction (D6). Marge nulle avant ce ticket
+// (88251 pour un plafond de 88251, constaté à la maturation). Re-mesuré avec
+// l'instrument du dépôt (`npx vitest run skill-size-ceiling`) APRÈS rédaction
+// définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-10-19 (SKILL-181, § Portée, specs/skill-181.md) : 91918 →
+// 92942 (+1024). CE QUI EST ENTRÉ, tout dans `prompts/` : le bloc
+// `COMMUN:tri-findings` de `impl-same.md` ET `impl-cross.md` (texte identique,
+// donc un coût DOUBLE) prescrit au point 2 de relancer TOUTES les commandes de
+// vérification après le dernier commit ou amend (D1) et gagne, sous la table de
+// dispositions, la ligne `Suite complète :` (D2). Marge nulle avant ce ticket
+// (91918 pour un plafond de 91918, valeur laissée par SKILL-180). Re-mesuré avec
+// l'instrument du dépôt (`npx vitest run skill-size-ceiling`) APRÈS rédaction
+// définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-250, § Portée 4, specs/skill-250.md, qui
+// l'autorise) : 92942 → 93113 (+171, 13 octets de marge avant). CE QUI EST
+// ENTRÉ : `prompts/reviewer.md`, § Substitutions et paragraphe **Lentille
+// prioritaire**, nomment la valeur `aucune` (le rang 3 de `deep`) et la
+// disent équivalente à l'absence de ligne de `light`. Mesuré par
+// `npx vitest run skill-size-ceiling` sur le fichier définitif, sans marge.
+//
+// Rehaussé le 2026-12-05 (SKILL-278, § Portée 7, specs/skill-278.md, qui
+// l'autorise sans escalade) : 93113 → 94437 (+1324, marge nulle avant). CE QUI
+// EST ENTRÉ, tout dans `impl-same.md` ET `impl-cross.md` (texte identique, donc
+// un coût DOUBLE) : l'étape 4 de « Discipline SDD » gagne le mode « suite
+// unique » (`verifyCible` lu dans le `flow.json` du checkout principal, les
+// scripts de `verify` joués nus sauf `verifyCible`, ciblé `--changed` sur le
+// merge-base) ; le bloc `COMMUN:tri-findings` gagne la variante `Vérification
+// ciblée :` de la ligne `Suite complète :`. Mesuré par `npx vitest run
+// skill-size-ceiling` sur le fichier définitif, sans marge.
+// Puis 94437 → 94832 (+395), même ticket, finding 2 de sa gate : l'étape 4 des
+// deux modes d'emploi dit comment lire le `flow.json` du checkout principal
+// (lecture seule, chemin absolu, jamais l'homonyme du worktree) ; la liste
+// fermée des lectures par chemin absolu d'`impl-same.md` passe de deux à trois
+// exceptions, la troisième étant ce fichier. Mesuré par `npx vitest run
+// skill-size-ceiling` sur le fichier définitif, sans marge.
+const PLAFOND_PROMPTS = 94832;
 
 // Somme des octets (LF) de TOUS les steps/*.md, listés par lecture du dossier —
 // même forme que PLAFOND_PROMPTS ci-dessus, et pour la même raison : un
@@ -1136,7 +1358,215 @@ const PLAFOND_PROMPTS = 88251;
 // « confirmation » que le cross-repo ne rend plus. Même doctrine, marge
 // nulle : re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS rédaction
 // définitive.
-const PLAFOND_STEPS = 26656;
+//
+// Rehaussé le 2026-10-15 (SKILL-173, § Portée 4, specs/skill-173.md) : 26656 →
+// 42113 (+15457). `steps/` porte désormais aussi les fichiers d'étape de
+// `/mature` — `mature-challenge.md`, `mature-inventaire.md` et
+// `mature-ouverture.md` —, dont le consommateur n'est PAS un cycle de
+// `/sdd-run-ticket` mais l'orchestrateur de `/mature`. Du texte DÉPLACÉ hors de
+// `commands/mature.md` (verbatim, à trois exceptions près : les déictiques de
+// lieu, la phrase « ce fichier-ci » de l'inventaire, un paragraphe de
+// substitutions), pas de la prose neuve ; il n'est lu que quand sa condition
+// tient. Même doctrine, marge nulle : re-mesuré avec `npx vitest run
+// skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-10-26 (SKILL-199, § Portée 4) : 42113 → 55415 (+13302). Le
+// fichier pesait EXACTEMENT l'ancien plafond. `steps/` porte désormais aussi
+// `steps/refonte-ecran-gabarits.md`, les cinq gabarits du skill global
+// `/refonte-ecran` (brief commun et format de rendu, consignes des sept rôles,
+// synthèse, registre des décisions, exigences de l'outil de maquette), dont le
+// consommateur n'est PAS un cycle de `/sdd-run-ticket` mais l'orchestrateur de
+// `/refonte-ecran`, qui le lit une fois à la question d'entrée. Du texte NEUF
+// (repris du matériau d'un autre dépôt et rendu générique), pas de la prose
+// déménagée d'un skill existant : c'est une surface de plus, pas un transfert.
+// Même doctrine, marge nulle : re-mesuré avec `npx vitest run
+// skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-10-29 (SKILL-201, § Portée 3) : 55415 → 55481 (+66). Le
+// fichier pesait EXACTEMENT l'ancien plafond. `steps/refonte-ecran-gabarits.md`
+// déclare le trou `<DOSSIER_ORCHESTRATION>` et les gabarits 2, 3 et 4 écrivent
+// leur fichier sous lui : des chemins de fichier, pas de la prose déplaçable —
+// d'où rehausser plutôt que scinder ou réduire. Même doctrine, marge nulle :
+// re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS rédaction définitive,
+// jamais estimé par delta.
+//
+// Rehaussé le 2026-10-30 (SKILL-205, § Portée 4) : 55481 → 66141 (+10660). Le
+// fichier pesait EXACTEMENT l'ancien plafond. `steps/` porte désormais aussi
+// `steps/axes-site-gabarits.md`, les trois gabarits du mode par défaut du skill
+// global `/axes-site` (brief commun et format de rendu, consignes des cinq rôles
+// transversaux, carte des pages à refondre), dont le consommateur n'est PAS un
+// cycle de `/sdd-run-ticket` mais l'orchestrateur de `/axes-site`, qui le lit
+// une fois à la question d'entrée. Du texte NEUF (le brief et le format de rendu
+// sont repris de `steps/refonte-ecran-gabarits.md`, gardés identiques par un
+// test), pas de la prose déménagée d'un skill existant : c'est une surface de
+// plus, pas un transfert. Même doctrine, marge nulle : re-mesuré avec `npx
+// vitest run skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par
+// delta.
+//
+// Rehaussé le 2026-10-31 (SKILL-210, § Portée 5) : 66141 → 66790 (+649). Le
+// fichier pesait EXACTEMENT l'ancien plafond. Les deux fichiers de gabarits
+// déclarent et placent le trou `<NOTE_ACCES>` (brief commun et consignes de rôle
+// qui prescrivent de jouer sur le site) : un trou de gabarit, pas de la prose
+// déplaçable — d'où rehausser plutôt que scinder ou réduire. Même doctrine,
+// marge nulle : re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS
+// rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-10-31 (SKILL-210, reprise findings, finding 3) : 66790 → 67112
+// (+322). La déclaration du trou `<NOTE_ACCES>` en tête des deux fichiers de
+// gabarits donne la phrase complète à écrire (« …, pas à l’adresse ; cette note
+// l’emporte sur tout ordre d’ouvrir ou de jouer à l’adresse »), faute de quoi la
+// consigne remplie gardait l’ordre « joue à l’adresse » à côté de la note. Même
+// motif : un trou de gabarit, pas de la prose déplaçable. Re-mesuré avec
+// `npx vitest run skill-size-ceiling` APRÈS rédaction définitive.
+//
+// Rehaussé le 2026-11-01 (SKILL-220, § Portée 4) : 67112 → 68696 (+1584). Le
+// fichier pesait EXACTEMENT l'ancien plafond. `steps/refonte-ecran-gabarits.md`
+// gagne le bloc `### Compléments marque` du gabarit 2 (les trois textes collés à
+// la fin des consignes quand une règle de marque est retenue), la section
+// « Impression contre personnalité » du gabarit 3 et la phrase du trait du
+// gabarit 4 : du texte de gabarit, pas de la prose déplaçable — les compléments
+// ne peuvent vivre que là où l'orchestrateur colle les consignes. Même motif que
+// SKILL-210 : rehausser plutôt que scinder ou réduire. Re-mesuré avec
+// `npx vitest run skill-size-ceiling` APRÈS rédaction définitive, jamais estimé
+// par delta.
+//
+// Rehaussé le 2026-11-06 (SKILL-224, § Portée 3) : 68696 → 68734 (+38 sur
+// le plafond, +40 sur le poids). Le dossier pesait 68694 octets (mesurés à
+// `cat | wc -c`), à 2 octets sous l'ancien plafond. La puce « jeu de captures
+// commun » du gabarit 1 de `steps/refonte-ecran-gabarits.md` (15488 → 15528)
+// cesse de promettre « taille réelle » sans réserve et gagne « sauf échelle
+// indiquée dans l'index » : les 2 octets de marge absorbent une part de la
+// croissance, d'où +38 et non +40. Une phrase de gabarit, pas de la prose
+// déplaçable — elle ne peut vivre que là où le relecteur lit son brief. Même motif que SKILL-210 et SKILL-220 : rehausser
+// plutôt que scinder ou réduire. Re-mesuré avec `npx vitest run
+// skill-size-ceiling` APRÈS rédaction définitive, sans marge, jamais estimé par
+// delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-242, § Portée 7, specs/skill-242.md) : 68734 →
+// 76602 (+7868). Le dossier pesait 68605 octets, à 129 sous l'ancien plafond ;
+// `steps/` porte désormais aussi `steps/revue-commun.md` (7997 octets), le socle
+// que lisent les deux skills de revue d'écran — la barrière et le lancement des
+// relecteurs vierges, l'accès au site, les écrans de référence —, dont les
+// consommateurs ne sont PAS un cycle de `/sdd-run-ticket` mais les orchestrateurs
+// de `/refonte-ecran` et du mode fondations de `/axes-site`, qui le lisent une
+// fois à leur question d'entrée. Du texte DÉPLACÉ hors de `commands/refonte-ecran.md`
+// et de `commands/axes-site.md` (non plafonnés, qui s'allègent de ce qui en part :
+// verbatim, à quelques reformulations près, listées au message de commit — D3, plus
+// l'en-tête, les ouvertures de section et les renvois, courts), pas de la prose
+// neuve : c'est un transfert, d'où rehausser plutôt que scinder ou réduire. Même
+// doctrine, marge nulle : re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS
+// rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-243, § Portée 7, specs/skill-243.md) : 76602 →
+// 82762 (+6160 ; 82417 à la première passe, +345 pour la fiche du site à trois champs
+// que la section commune énonce après la reprise des findings de revue). Le fichier
+// pesait EXACTEMENT l'ancien plafond. `steps/` gagne la
+// section `## La fiche d'objectif et l'usage` de `steps/revue-commun.md` (la fiche, sa
+// barrière, la phrase de l'usage `aucune`), et les deux fichiers de gabarits gagnent
+// leurs trous (`<USAGE>`, `<TACHES_PARCOURS>`, `<DESCRIPTION_SITE>` redéfini), la
+// consigne du rôle 7 réécrite en inspection par parcours, la question à l'aveugle du
+// rôle 1, les phrases des rôles 3 et 4, la section « Objectif lu à l'aveugle contre
+// fiche » et la colonne « Tâche principale » de la carte : du texte de gabarit et de
+// procédure NEUF, qui ne vit que là où l'orchestrateur et les relecteurs le lisent,
+// pas de la prose déplaçable — d'où rehausser plutôt que scinder ou réduire. Même
+// doctrine, marge nulle : re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS
+// rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-244, § Portée 7, specs/skill-244.md) : 82762 →
+// 88557 (+5795 ; 88178 à la première passe, +379 pour les retours retenus, l'issue « non
+// vérifié » qui entre dans la synthèse et le 🔎 posé à la suite de l'appui, que la section
+// commune énonce après la reprise des findings de revue). `steps/` gagne la section `## La fiabilité des constats` de
+// `steps/revue-commun.md` (la preuve et sa vérification, l'appui, la gravité retenue, le
+// 🔎 d'office), les définitions de l'échelle de gravité et le format de la preuve aux
+// deux gabarits 1, la nouvelle en-tête de tableau et la section « Non retrouvés » du
+// gabarit 3 : du texte de procédure et de gabarit NEUF, que seul l'orchestrateur lit à la
+// synthèse — pas de la prose déplaçable, d'où rehausser plutôt que scinder ou réduire.
+// Même doctrine, marge nulle : re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS
+// rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-238, § Portée 6, D7, specs/skill-238.md) : mesuré
+// 89411 sur une base à 76602 (+12809), rebasé sur SKILL-243 puis SKILL-244 (88557)
+// → 101366. Le
+// dossier pesait 76602 octets, EXACTEMENT l'ancien plafond ;
+// `steps/` porte désormais aussi `steps/refus-agent.md` et
+// `steps/desuivi-checkout-live.md`, les deux blocs que `commands/sdd-run-ticket.md`
+// perd (cf. l'ABAISSEMENT de PLAFOND_SKILL du même jour) : du texte DÉPLACÉ,
+// verbatim à quelques renvois près, plus pour chaque fichier son titre et son
+// paragraphe Substitutions (gardes O1 et F3 de `commands-shape-coherence`),
+// comptés. Ces deux fichiers sont lus SUR CONDITION (un refus du harnais, un
+// `git rm --cached` en checkout live), pas à chaque cycle : c'est ce qui fait de
+// l'extraction un gain pour le chemin nominal, d'où rehausser plutôt que scinder
+// ou réduire. Même doctrine, marge nulle : mesuré avec `npx vitest run
+// skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta ; la
+// valeur ci-dessous est re-mesurée après la résolution du conflit de rebase avec
+// SKILL-243 et SKILL-244, les rehausses s'appliquant au même dossier.
+//
+// Rehaussé le 2026-11-20 (SKILL-245, § Portée 14, specs/skill-245.md) : 101366 →
+// 103410 (+2044). Le dossier pesait EXACTEMENT l'ancien plafond (101366 octets,
+// `cat steps/*.md | wc -c`, constaté au codage). `steps/` gagne, dans
+// `steps/refonte-ecran-gabarits.md`, le trou `<X>`, les compléments au pluriel de
+// l'en-tête du gabarit 2, les repères `[C<n>]` de la consigne du rôle 3, la consigne du
+// rôle 6 (son dossier de captures), les deux sous-sections `### Complément phase 3.5` et
+// `### Compléments phase 4` et la mention du repli du gabarit 3 ; et, dans
+// `steps/revue-commun.md`, l'agent `relecteur-ecran` épinglé, son arrêt sans repli et
+// les compléments au pluriel : du texte de gabarit et de procédure NEUF, qui ne vit que
+// là où l'orchestrateur colle les consignes — pas de la prose déplaçable, d'où
+// rehausser plutôt que scinder ou réduire. Même doctrine, marge nulle : re-mesuré avec
+// `npx vitest run skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-246, § Portée 8, specs/skill-246.md) : 103410 →
+// 103498 (+88). Le dossier pesait EXACTEMENT l'ancien plafond (103410 octets,
+// `cat steps/*.md | wc -c`, constaté au codage). `steps/` gagne, dans
+// `steps/refonte-ecran-gabarits.md`, la clause « quand le fichier porte une section
+// « Acquis à protéger », CHAQUE acquis » et l'intitulé « principe, décision ou acquis →
+// statut » de la consigne du rôle 3 : du texte de gabarit NEUF, qui ne vit que là où
+// l'orchestrateur colle la consigne — pas de la prose déplaçable, d'où rehausser plutôt
+// que scinder ou réduire. Même doctrine, marge nulle : re-mesuré avec `npx vitest run
+// skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-247, § Portée 10, specs/skill-247.md) : 103498 →
+// 103956 (+458). Le dossier pesait EXACTEMENT l'ancien plafond (103498 octets,
+// `cat steps/*.md | wc -c`, constaté au codage sur l'état rebasé de SKILL-245 et
+// SKILL-246). `steps/` gagne, dans `steps/refonte-ecran-gabarits.md`, gabarit 4, la
+// section « Décisions de la phase 2 » (les décisions que le test « principe ou décision »
+// fait naître n'ont pas de groupe de synthèse, et en `--audit` pas de synthèse) et la
+// phrase qui la décrit : du texte de gabarit NEUF, qui ne vit que là où l'orchestrateur
+// écrit le registre — pas de la prose déplaçable, d'où rehausser plutôt que scinder ou
+// réduire. Même doctrine, marge nulle : re-mesuré avec `npx vitest run
+// skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-20 (SKILL-248, § Portée 8, specs/skill-248.md) : 103956 →
+// 117149 (+13193). Le dossier pesait EXACTEMENT l'ancien plafond (103956 octets,
+// `cat steps/*.md | wc -c`, constaté au codage sur l'état de départ du ticket). `steps/`
+// gagne `steps/refonte-ecran-controle.md`, le déroulé du mode `/refonte-ecran <écran>
+// --controle` (question d'entrée et arrêts d'anomalie, six étapes, rendu, trace et ligne
+// du registre), et, dans `steps/refonte-ecran-gabarits.md`, gabarit 3, la section « Avant /
+// après » (deux tableaux, leurs sources, ses quatre régimes, sa réserve) : du texte NEUF,
+// un mode d'emploi que l'orchestrateur ne lit que sur drapeau et un gabarit qu'il ne
+// remplit qu'en phase 4, déjà sortis de la commande — pas de la prose déplaçable, d'où
+// rehausser plutôt que scinder ou réduire. Le mode a gagné ensuite, à la revue, deux
+// clauses (l'`etatSession` de la trace jamais repris par la configuration rejouée ; une
+// trace faite par le navigateur de l'utilisateur, sans configuration de phase 0, lue dans
+// `parametres.md`) : 115888 → 117149 (+1261). Même doctrine, marge nulle : re-mesuré avec
+// `npx vitest run skill-size-ceiling` APRÈS rédaction définitive, jamais estimé par delta.
+//
+// Rehaussé le 2026-11-27 (SKILL-272, § Portée 10, specs/skill-272.md) : 117149 →
+// 133055 (+15906). Le dossier pesait EXACTEMENT l'ancien plafond (117149 octets,
+// `cat steps/*.md | wc -c`, constaté au codage sur l'état de départ du ticket). `steps/`
+// gagne `steps/refonte-ecran-maquette.md`, le déroulé du mode `/refonte-ecran <écran>
+// --maquette <fichier>` (question d'entrée et arrêts d'anomalie, six étapes, tri, fin,
+// trace), dans `steps/refonte-ecran-gabarits.md` la consigne du rôle 8 « le doigt et
+// l'accessibilité » et sa légende de synthèse, dans `steps/revue-commun.md` la preuve par
+// fichier de sortie de mesure, et dans `steps/refonte-ecran-controle.md` la clause des
+// traces `--maquette` : du texte NEUF, un mode d'emploi que l'orchestrateur ne lit que sur
+// drapeau et une consigne qu'il ne colle qu'au lancement d'un rôle — pas de la prose
+// déplaçable, d'où rehausser plutôt que scinder ou réduire. Même doctrine, marge nulle :
+// re-mesuré avec `npx vitest run skill-size-ceiling` APRÈS rédaction définitive, jamais
+// estimé par delta. Re-mesuré après le traitement des findings de la gate (reprise de
+// l'accès, preuve « non retrouvé », socle du rôle 8, ordre de `parametres.md`, section
+// omise de la synthèse, renvoi à § Les règles) : 133055 → 133863, soit +16714 sur l'état
+// de départ.
+const PLAFOND_STEPS = 133863;
 
 // Octets (LF) de CLAUDE.md — le seul fichier chargé à CHAQUE session de
 // CHAQUE projet, backlog-as-data ou non (contrairement à SKILL_FILE/
@@ -1256,7 +1686,14 @@ const PLAFOND_STEPS = 26656;
 // les 538 octets qu'elle remplace). Avant SKILL-127 : 13109 ; après
 // réécriture : 13589, RE-MESURÉ EXACTEMENT sur le fichier écrit. Marge
 // nulle, même doctrine que SKILL-91/93/94/100/109.
-const PLAFOND_CLAUDE_MD = 13589;
+//
+// Rehaussé le 2026-10-24 (SKILL-193, D1) : la puce « Une suite que
+// l'utilisateur a donnée, ou l'appel explicite d'un skill, vaut feu vert »
+// entre dans § Comportement — elle vaut pour toute session, et seul le
+// `CLAUDE.md` global est chargé partout. Avant SKILL-193 : 13589 ; après
+// écriture : 14175, RE-MESURÉ EXACTEMENT sur le fichier écrit. Marge nulle,
+// même doctrine.
+const PLAFOND_CLAUDE_MD = 14175;
 
 // Somme des octets (LF) de TOUS les rules/*.md, listés par lecture du dossier —
 // même forme que PLAFOND_PROMPTS et PLAFOND_STEPS, et pour la même raison : un
@@ -1341,7 +1778,58 @@ const PLAFOND_CLAUDE_MD = 13589;
 // specs/skill-150.md), et le renvoi à l'Étape 5.5 disait l'inverse de sa
 // cible. Réécrit à octets décroissants, jamais rehaussé. Re-mesuré avec
 // `mesureDossier()` APRÈS rédaction définitive.
-const PLAFOND_RULES = 9657;
+//
+// Rehaussé le 2026-10-19 (SKILL-188, D1) : le contrôle 1 de « Méthode de
+// maturation » gagne la prescription des porteurs FUTURS — le grep du nom couvre
+// aussi `specs/` (tickets `todo`/`wip`), avec deux issues : le nommer dans la
+// clause, ou poser un `blockedBy`. Le titre du contrôle ne change pas (D2) ;
+// `PLAFOND_CLAUDE_MD` ne bouge pas. Re-mesuré avec l'instrument du dépôt APRÈS
+// rédaction — avant SKILL-188 : 9016 octets (plafond 9657).
+//
+// Rehaussé le 2026-10-31 (SKILL-211) : la revue `/refonte-ecran
+// page-plan-suivi` (commit 2f34b37) dépose deux règles d'écran, à l'emplacement
+// que `/axes-site` et `/refonte-ecran` prescrivent (`rules/` du dépôt) :
+// `rules/suivi.md` (glob `tools/suivi/**`, `commands/suivi.md`) et
+// `rules/page-plan-suivi.md` (glob `tools/suivi/page.html`,
+// `docs/maquettes/page-plan-suivi/**`). Elles ne se chargent que sur ces
+// fichiers, jamais sur une maturation (`specs/**`). `maturation.md` ne bouge
+// pas. Re-mesuré avec `mesureRules()` : 22885 octets.
+//
+// Rehaussé le 2026-10-31 (SKILL-214, § Portée 7, specs/skill-214.md) :
+// 22885 → 23145 (+260). `rules/page-plan-suivi.md` gagne l'état d'un geste
+// humain et la nature / gravité d'une alerte : P1 (« un geste humain **à
+// faire** seulement en bas de page »), P7 (un geste déclaré fait vit, replié,
+// dans « Gestes faits »), P10 (nature `regle`, alerte sans voie dans l'index,
+// actives `haute` d'abord, « gestes faits » dans l'ordre du bas). Décision prise
+// à la maturation, pas une escalade. Re-mesuré avec `mesureRules()`
+// (`npx vitest run skill-size-ceiling`) APRÈS rédaction définitive, sans marge.
+//
+// Rehaussé le 2026-11-01 (SKILL-221, § Portée 2, specs/skill-221.md) :
+// 23145 → 23506 (+361). `rules/maturation.md`, contrôle 4, gagne une phrase :
+// une clause qui applique un principe du projet décliné d'une norme externe se
+// relit aussi contre le critère de la norme (exemple fondateur : WCAG 2.5.3,
+// Label in Name, A11Y-FIX-06). Décision D1 prise à la maturation, pas une
+// escalade. Re-mesuré avec `mesureRules()` (`npx vitest run
+// skill-size-ceiling`) APRÈS rédaction définitive, sans marge.
+//
+// Rehaussé le 2026-11-15 (SKILL-231, § Portée 1, specs/skill-231.md) :
+// 23506 → 23655 (+149). `rules/page-plan-suivi.md`, P7, gagne le régime d'une
+// voie bridée par la limite de 3 voies actives : « ○ en attente », pas bloquée,
+// sa vague reste ouverte, sa carte dit sa raison. Le fichier pesait EXACTEMENT
+// l'ancien plafond (marge nulle) : tout ajout le franchissait. Permission écrite
+// de la spec (« le rehausser est permis, après re-mesure par l'instrument du
+// dépôt »), pas une escalade. Re-mesuré avec `mesureRules()` (`npx vitest run
+// skill-size-ceiling`) APRÈS rédaction définitive, sans marge.
+//
+// Rehaussé le 2026-11-25 (SKILL-262, § Portée 4, specs/skill-262.md) :
+// 23655 → 23812 (+157). `rules/page-plan-suivi.md` gagne la clé `aMaturer` :
+// P7 (la part « à maturer avant placement : N » du grand compteur, et un plan
+// qui en a n'est pas « terminé »), P10 (la section « À maturer avant
+// placement » entre « en attente » et « hors vagues » dans l'ordre du bas).
+// Permission écrite de la spec, pas une escalade. Re-mesuré avec
+// `mesureRules()` (`npx vitest run skill-size-ceiling`) APRÈS rédaction
+// définitive, sans marge.
+const PLAFOND_RULES = 23812;
 
 // --- La mesure ---------------------------------------------------------------
 //
@@ -1553,6 +2041,31 @@ describe('S5 (SKILL-54) — plafond de steps/', () => {
       `steps/ et prompts/ rendent la même mesure — les deux dossiers sont ` +
         `probablement confondus.`
     ).not.toBe(mesurePrompts().octets);
+  });
+
+  // ⚠️ Mutation : retirer le commentaire daté de SKILL-246 au-dessus de
+  // `PLAFOND_STEPS` → rouge. Le rehaussement du plafond n'est consenti qu'avec sa
+  // trace (SKILL-246, § Portée 8, cas 10) : sans elle, une valeur qui monte ne dit
+  // plus pourquoi. La recherche est ancrée sur une ligne de commentaire `// ` et
+  // l'expression régulière échappe ses parenthèses : la ligne de ce test ne s'y
+  // reconnaît pas elle-même.
+  it('SKILL-246 : le rehaussement de PLAFOND_STEPS est daté et cite sa spec', () => {
+    const source = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(source).toMatch(/^\/\/ Rehaussé le 2026-11-20 \(SKILL-246, § Portée 8, specs\/skill-246\.md\)/m);
+  });
+
+  // ⚠️ Mutation : retirer le commentaire daté de SKILL-247 au-dessus de `PLAFOND_STEPS`
+  // → rouge (SKILL-247, § Portée 10, cas 11). Même ancrage que le cas SKILL-246.
+  it('SKILL-247 : le rehaussement de PLAFOND_STEPS est daté et cite sa spec', () => {
+    const source = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(source).toMatch(/^\/\/ Rehaussé le 2026-11-20 \(SKILL-247, § Portée 10, specs\/skill-247\.md\)/m);
+  });
+
+  // ⚠️ Mutation : retirer le commentaire daté de SKILL-272 au-dessus de `PLAFOND_STEPS` → rouge
+  // (SKILL-272, § Portée 10, Tests). Même ancrage que les cas SKILL-246 et SKILL-247.
+  it('SKILL-272 : le rehaussement de PLAFOND_STEPS est daté et cite sa spec', () => {
+    const source = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(source).toMatch(/^\/\/ Rehaussé le 2026-11-27 \(SKILL-272, § Portée 10, specs\/skill-272\.md\)/m);
   });
 });
 

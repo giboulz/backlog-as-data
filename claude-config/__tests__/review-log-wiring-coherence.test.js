@@ -17,9 +17,15 @@ import { extractSection } from './helpers/prompt-blocks.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 const FILE = 'commands/sdd-run-ticket.md';
+// SKILL-170 : la Note sur les agents parallèles vit désormais ici.
+const DOC_FILE = 'docs/sdd-run-ticket.md';
 
 function readSkill() {
   return fs.readFileSync(path.join(REPO_ROOT, FILE), 'utf8');
+}
+
+function readDoc() {
+  return fs.readFileSync(path.join(REPO_ROOT, DOC_FILE), 'utf8');
 }
 
 const STEP_6_8_RE = /^##\s*Étape 6\.8\b/;
@@ -123,42 +129,38 @@ describe('SKILL-29 — Étape 6.8 (mesure écrite, pas publiée)', () => {
       decl,
       `${FILE} : l'Étape 6.8 n'a pas de paragraphe "Substitutions" déclaré FERMÉ.`
     ).toBeDefined();
-    for (const token of ['`<TICKET-ID>`', '`<dosage>`', '`<sha_final>`', '`<finding>`']) {
+    for (const token of ['`<TICKET-ID>`', '`<dosage>`', '`<sha_final>`', '`<chemin_findings>`']) {
       expect(decl, `${FILE} : ${token} n'est pas déclaré dans la liste fermée.`).toContain(token);
     }
   });
 
-  // ⚠️ Mutation : repasser `--finding '<finding>'` en guillemets DOUBLES →
-  // rougit. Le titre court est du texte libre recopié d'un rapport de
-  // relecteur ; près de la moitié des titres réellement produits par ce
-  // dispositif contiennent une backquote. Entre guillemets doubles, le shell la
-  // substitue : titre amputé en silence, ou commande arbitraire exécutée dans
-  // le shell de l'orchestrateur.
-  it('le `--finding` est cité entre guillemets SIMPLES', () => {
+  // SKILL-235 (D3) — les findings passent par un FICHIER JSON écrit par
+  // l'outil `Write`, plus par des arguments `--finding` : le titre d'un
+  // finding (texte libre recopié d'un rapport, souvent avec des backquotes) ne
+  // transite plus par le shell. Les deux cas qui gardaient les guillemets
+  // simples autour de `--finding` et la règle de l'apostrophe sont RÉÉCRITS :
+  // la règle disparaît avec son risque.
+  // ⚠️ Mutation : remettre `--finding '<finding>'` dans la commande, ou ne
+  // plus nommer `--findings-file` → rougit.
+  it('la commande passe `--findings-file "<chemin_findings>"`, plus aucun `--finding`', () => {
     const section = extractSection(raw, STEP_6_8_RE);
-    expect(
-      /--finding '<finding>'/.test(section),
-      `${FILE} : l'Étape 6.8 ne cite plus \`--finding\` entre guillemets simples — ` +
-        `un titre contenant une backquote serait interprété par le shell.`
-    ).toBe(true);
-    expect(
-      /--finding "<finding>"/.test(section),
-      `${FILE} : l'Étape 6.8 cite \`--finding\` entre guillemets doubles.`
-    ).toBe(false);
+    expect(section, `${FILE} : l'Étape 6.8 ne passe pas \`--findings-file\`.`).toContain(
+      '--findings-file "<chemin_findings>"'
+    );
+    expect(section, `${FILE} : l'Étape 6.8 cite encore \`--finding '\`.`).not.toContain("--finding '");
+    expect(/--finding\b(?!s)/.test(section), `${FILE} : l'Étape 6.8 nomme encore le drapeau \`--finding\`.`).toBe(false);
   });
 
-  // ⚠️ Mutation : retirer la consigne de citation (ou la règle sur
-  // l'apostrophe) → rougit. Les guillemets simples ne protègent que si l'on dit
-  // aussi quoi faire du seul caractère qu'ils ne peuvent pas contenir.
-  it('elle explique la citation et le seul caractère à traiter (l’apostrophe)', () => {
+  // ⚠️ Mutation : retirer l'outil `Write`, ou permettre d'assembler le fichier
+  // en shell → rougit. Écrit par un heredoc ou un `echo`, le fichier ramène le
+  // titre dans le shell — le risque que D3 ferme.
+  it('le fichier de findings s’écrit par l’outil `Write`, jamais en shell, au chemin absolu natif', () => {
     const section = extractSection(raw, STEP_6_8_RE);
     const paragraphs = section.split(/\r?\n\r?\n/);
-    const hasRule = paragraphs.some((p) => /guillemets simples/i.test(p) && /apostrophe/i.test(p));
-    expect(
-      hasRule,
-      `${FILE} : aucun paragraphe de l'Étape 6.8 ne réunit « guillemets simples » ` +
-        `et « apostrophe » — la consigne de citation du titre a disparu.`
-    ).toBe(true);
+    const decl = paragraphs.find((p) => /`Write`/.test(p) && /fichier de findings/i.test(p));
+    expect(decl, `${FILE} : aucun paragraphe de l'Étape 6.8 ne prescrit l'outil \`Write\` pour le fichier de findings.`).toBeDefined();
+    expect(decl).toMatch(/jamais assemblé en shell/);
+    expect(decl, 'le chemin passé à node doit être le chemin absolu natif').toMatch(/chemin absolu natif/);
   });
 
   // ⚠️ Mutation : revenir à « `<date>` (la date du jour) » sans nommer sa source
@@ -213,17 +215,23 @@ describe('SKILL-29 — le garde-fou « valeurs du bon ticket » couvre l’Étap
   // → rougit. Les deux phrases qui interdisent de mélanger les valeurs entre
   // tickets voisins doivent inclure l'étape qui les écrit sur disque.
   it('les plages citées (Étapes 6.x) vont jusqu’à 6.8', () => {
+    // SKILL-170 : « Étapes 6.2 à 6.8 » reste dans le skill ; « Étapes 6.1 à
+    // 6.8 » est dans la Note, sortie du skill → docs/. Les deux not.toContain
+    // s'appliquent aux DEUX fichiers.
     const raw = readSkill();
+    const doc = readDoc();
     expect(
       raw,
       `${FILE} : l'Étape 6.1 borne encore à 6.7 la portée de <WORKTREE_IMPL>/<SHA_IMPL>.`
     ).toContain('Étapes 6.2 à 6.8');
     expect(
-      raw,
-      `${FILE} : la note sur les agents parallèles borne encore sa règle à 6.7.`
+      doc,
+      `${DOC_FILE} : la note sur les agents parallèles borne encore sa règle à 6.7.`
     ).toContain('Étapes 6.1 à 6.8');
-    expect(raw).not.toContain('Étapes 6.2 à 6.7');
-    expect(raw).not.toContain('Étapes 6.1 à 6.7');
+    for (const contenu of [raw, doc]) {
+      expect(contenu).not.toContain('Étapes 6.2 à 6.7');
+      expect(contenu).not.toContain('Étapes 6.1 à 6.7');
+    }
   });
 });
 

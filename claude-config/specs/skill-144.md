@@ -34,6 +34,8 @@ pool global `$HOME/.claude/memory/candidates/`).
 
 ## Décision
 
+> ⚠️ **Supersédé par SKILL-262** : le cas 1 de D3 range désormais un ticket au § Portée non rédigé dans la clé `aMaturer`, sans alerte, et la seconde source de candidats de D1 devient les entrées de `aMaturer` désormais rédigées (plus l'ancienne forme `horsVagues` + alerte, convertie au premier `/suivi`). Voir specs/skill-262.md, D2 à D4.
+
 > Amendé le 2026-09-25 — E1 (déclaration première passe) : l’état dérivé (marqueurs, `enAttente`) vient du `--rapport` ; les champs de jugement déjà écrits dans le plan (`horsVagues`, `alertes`, les `apres` des vagues) se lisent dans le fichier de plan lui-même, que le `--rapport` ne porte pas. L’interdit « jamais un recalcul » vise l’état, pas ce jugement.
 
 **D1 — `/suivi` propose un patch pour les tickets en attente.**

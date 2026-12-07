@@ -174,6 +174,10 @@ Les titres de section ne changent pas : dix assertions les utilisent comme ancre
 > Reste vivant, intégralement : le principe de fermeture, l'égalité d'ensembles,
 > et le ⛔ « pas de second critère » ci-dessous, par sa propriété.
 
+> ⚠️ **Supersédé par SKILL-236** : la gate disparaît des deux skills avec son
+> dernier signal — un id ambigu fait échouer `resolve`, relayé comme un
+> introuvable ; plus aucune liste de signaux à fermer.
+
 | Skill | Signaux qui arment la gate |
 |---|---|
 | `/mature` | (i) `mode: cross-repo` · (ii) un ticket du lot en `parked`/`wont` · (iii) des escalades **hors lot** signalées et non traitées · (iv) une **proposition** affichée que l'utilisateur peut override — dosage de challenge (§ Étape 5.5) ou `review none` (§ Étape 6, SKILL-124 D3) · (v) lot **non énuméré par l'utilisateur** (invocation sans argument, § Arguments) |
@@ -458,6 +462,10 @@ ligne a déjà bougé entre l'ouverture du ticket et sa maturation — § Re-con
 > (cas 6) ; la confirmation de l'Étape 1.1 est conditionnée à `ambiguous`, plus
 > au mode (cas 8, sa dernière phrase). Reste vivant : l'égalité d'ensembles du
 > cas 2, et les cas 1, 4, 5, 7, 9, 10 et 11.
+
+> ⚠️ **Supersédé par SKILL-236** : cas 2, 3 et 8 — plus de gate dans aucun des
+> deux skills (R2 retiré, R3 réduit au bandeau), et plus de confirmation à
+> l'Étape 1.1 : `resolve` échoue sur un id ambigu.
 
 Cas 1 à 9 et 11 dans le fichier neuf `__tests__/recap-bandeau-gate-coherence.test.js` ;
 cas 10 dans `__tests__/mature-skill-coherence.test.js`. Chaque cas nomme sa

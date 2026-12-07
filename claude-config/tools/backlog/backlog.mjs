@@ -256,10 +256,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path7) {
-  if (!path7)
+function getElementAtPath(obj, path8) {
+  if (!path8)
     return obj;
-  return path7.reduce((acc, key) => acc?.[key], obj);
+  return path8.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -587,11 +587,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path7, issues) {
+function prefixIssues(path8, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path7);
+    iss.path.unshift(path8);
     return iss;
   });
 }
@@ -808,16 +808,16 @@ function flattenError(error51, mapper = (issue2) => issue2.message) {
 }
 function formatError(error51, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error52, path7 = []) => {
+  const processError = (error52, path8 = []) => {
     for (const issue2 of error52.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -844,17 +844,17 @@ function formatError(error51, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error51, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error52, path7 = []) => {
+  const processError = (error52, path8 = []) => {
     var _a3, _b;
     for (const issue2 of error52.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -886,8 +886,8 @@ function treeifyError(error51, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path7) {
+  const path8 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path8) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -14317,13 +14317,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path7 = ref.slice(1).split("/").filter(Boolean);
-  if (path7.length === 0) {
+  const path8 = ref.slice(1).split("/").filter(Boolean);
+  if (path8.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path7[0] === defsKey) {
-    const key = path7[1];
+  if (path8[0] === defsKey) {
+    const key = path8[1];
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -15129,20 +15129,14 @@ function extractScopedTicketIds(subjects) {
   }
   return [...ids];
 }
-function checkTripletCoherence(model, effort) {
-  const floor = EXEC_EFFORT_MODEL_FLOOR[effort];
-  if (!floor) return null;
-  if (model === floor) return null;
-  return { floor, reason: model === "sonnet" ? "below-floor" : "unclassified" };
-}
 function validateTicket(data) {
   const res = baseSchema.safeParse(data);
   if (!res.success) {
     return {
       ok: false,
       errors: res.error.issues.map((issue2) => {
-        const path7 = issue2.path.join(".");
-        return `${path7 || "(root)"}: ${issue2.message}`;
+        const path8 = issue2.path.join(".");
+        return `${path8 || "(root)"}: ${issue2.message}`;
       })
     };
   }
@@ -15267,7 +15261,7 @@ ${lines.join("\n")}
 ---
 ${body}`;
 }
-var TICKET_STATUSES, TICKET_PRIORITIES, EXEC_MODELS, LEGACY_EXEC_MODELS, READ_TOLERANT_MODELS, EXEC_EFFORTS, LEGACY_EFFORT_ALIASES, EXEC_REVIEWS, SURFACES, TICKET_KINDS, EXEC_REQUIRED_STATUSES, EXEC_REQUIRED_SET, NEST_KEYS, LIST_KEYS, STATUS_LABELS, STATUS_DISPLAY_ORDER, ID_BODY, ID_RE, DATE_RE, COMMIT_SCOPE_RE, EXEC_EFFORT_MODEL_FLOOR, execSchema, baseSchema;
+var TICKET_STATUSES, TICKET_PRIORITIES, EXEC_MODELS, LEGACY_EXEC_MODELS, READ_TOLERANT_MODELS, EXEC_EFFORTS, LEGACY_EFFORT_ALIASES, EXEC_REVIEWS, SURFACES, TICKET_KINDS, EXEC_REQUIRED_STATUSES, EXEC_REQUIRED_SET, NEST_KEYS, LIST_KEYS, STATUS_LABELS, STATUS_DISPLAY_ORDER, ID_BODY, ID_RE, DATE_RE, COMMIT_SCOPE_RE, execSchema, baseSchema;
 var init_ticket_frontmatter = __esm({
   "lib/backlog/ticket-frontmatter.ts"() {
     "use strict";
@@ -15331,13 +15325,6 @@ var init_ticket_frontmatter = __esm({
     ID_RE = new RegExp(`^${ID_BODY}$`);
     DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
     COMMIT_SCOPE_RE = /^(?:feat|fix)\(([^)]+)\)!?:/;
-    EXEC_EFFORT_MODEL_FLOOR = {
-      low: null,
-      medium: null,
-      high: "opus",
-      xhigh: "opus",
-      max: "opus"
-    };
     execSchema = external_exports.object({
       // Lecture tolérante (EFFORT-COMPAT) : officiels + legacy `haiku`. Le refus de
       // haiku à un NOUVEAU `mature` vit dans le CLI (cmdMature), pas dans le schéma —
@@ -15519,10 +15506,11 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
                                 cr\xE9e un ticket (status: maturing ; kind absent = feature)
   mature <ID> --model <fable|opus|sonnet> --effort <low|medium|high|xhigh|max> --date <YYYY-MM-DD> --review <none|light|deep> [--override-coherence]
                                 pose le triplet model/effort/review \u2192 maturing devient todo
+                                refuse un corps qui porte encore un placeholder de section
+                                (_(\xE0 remplir)_) : r\xE9dige-les, ou \xAB Sans objet \u2014 <motif>. \xBB
                                 --review : dosage de la gate de revue (d\xE9faut c\xF4t\xE9 agent : light)
-                                coh\xE9rence : effort high|xhigh|max exige model opus (plancher, pas
-                                de contr\xF4le en dessous ni en sens inverse) \u2014 refus\xE9 sinon, sauf
-                                --override-coherence (geste sans justification \xE9crite)
+                                tout couple model \xD7 effort est accept\xE9 ; --override-coherence est
+                                obsol\xE8te : sans effet, gard\xE9 pour compatibilit\xE9
   set <ID> status=<parked|maturing|todo|wip|merged|shipped|wont>
                                 change le statut (retire exec si d\xE9maturation)
   set <ID> title=<valeur>       change le titre (mono-ligne, pas d'espace de t\xEAte/queue)
@@ -15545,10 +15533,11 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
   render-md                     r\xE9g\xE9n\xE8re specs/backlog.md (vue lisible)
   epic <new|set|start|abandon|epic-snapshot> \u2026   pilotage des \xE9pics (specs/epics/)
   escalations [--all]           liste les escalades E1/E3 (D10) ouvertes ; --all inclut les closes
-  escalations close <ID> (--by <ID> | --on-site) --date <YYYY-MM-DD> [--which <tag>]
+  escalations close <ID> (--by <ID> [--by-repo <racine>] | --on-site) --date <YYYY-MM-DD> [--which <tag>]
                                 marque une escalade trait\xE9e (ins\xE8re le marqueur, rien d'autre) ;
                                 --on-site s'exclut de --by : r\xE9gime sur place, sans ticket traitant
-  hook <start <ID>|merge|ship>  cycle auto (pos\xE9 par /sdd-run-ticket, /send, /deploy)
+  hook <start <ID>|merge|ship [--upto <ref>]>  cycle auto (pos\xE9 par /sdd-run-ticket, /send, /deploy)
+                                --upto : ship born\xE9 aux tickets dont un commit feat/fix est anc\xEAtre de <ref>
   self-update                   r\xE9installe le bundle dans ~/.claude/tools/backlog/
   help                          ce rappel
 
@@ -15583,6 +15572,8 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
 2. Utiliser les commandes (ou le skill \`/backlog\`) :
    \`\`\`
    node ${GLOBAL_TOOL_CMD} new SCOPE-01 --epic mon-epic --priority should
+   # r\xE9diger les sections de specs/scope-01.md : \`mature\` refuse tant qu'une
+   # section porte encore le placeholder (une section sans objet : \xAB Sans objet \u2014 <motif>. \xBB)
    node ${GLOBAL_TOOL_CMD} mature SCOPE-01 --model opus --effort high --date 2026-06-12 --review light
    node ${GLOBAL_TOOL_CMD} set SCOPE-01 status=parked
    node ${GLOBAL_TOOL_CMD} set SCOPE-01 title="Titre corrig\xE9"
@@ -15593,9 +15584,8 @@ silencieux (exit 0, valeur fausse), quel que soit le verbe.
    est convertie en chemin Windows AVANT d'atteindre le CLI, \xE9chec silencieux
    (exit 0, valeur fausse).
    La donn\xE9e (\`specs/*.md\` + \`backlog.json\`) vit dans le git **de ce projet**.
-   \`mature\` refuse un triplet incoh\xE9rent (\`--effort high|xhigh|max\` sans
-   \`--model opus\`) ; \`--override-coherence\` fait passer le geste sans exiger de
-   justification \xE9crite.
+   \`mature\` accepte tout couple model \xD7 effort ; \`--override-coherence\` est
+   obsol\xE8te, sans effet, gard\xE9 pour compatibilit\xE9.
 
 3. \`/send\` et \`/deploy\` posent le cycle (\`merged\`/\`shipped\`) automatiquement via
    \`hook merge\` / \`hook ship\` (sortie toujours 0 : jamais bloquant, no-op dans un
@@ -15691,7 +15681,7 @@ var init_render_md = __esm({
 
 // lib/backlog/hook.ts
 function planTransitions(event, input) {
-  const { tickets, mainIds = [], id } = input;
+  const { tickets, mainIds = [], id, uptoIds } = input;
   switch (event) {
     case "start": {
       if (!id) return [];
@@ -15704,7 +15694,8 @@ function planTransitions(event, input) {
       return tickets.filter((t) => t.status === "wip" && inMain.has(t.id)).map((t) => ({ id: t.id, from: "wip", to: "merged" }));
     }
     case "ship": {
-      return tickets.filter((t) => t.status === "merged").map((t) => ({ id: t.id, from: "merged", to: "shipped" }));
+      const upto = uptoIds ? new Set(uptoIds) : null;
+      return tickets.filter((t) => t.status === "merged" && (upto === null || upto.has(t.id))).map((t) => ({ id: t.id, from: "merged", to: "shipped" }));
     }
     default: {
       const _exhaustive = event;
@@ -15838,11 +15829,45 @@ __export(ticket_brief_exports, {
   TICKET_SPEC_SECTIONS: () => TICKET_SPEC_SECTIONS,
   cmdTicketBrief: () => cmdTicketBrief,
   effectiveKind: () => effectiveKind,
+  findPlaceholderSections: () => findPlaceholderSections,
   readTicketSectionsOverride: () => readTicketSectionsOverride,
   resolveCoreSections: () => resolveCoreSections
 });
 import { promises as fs } from "node:fs";
 import path from "node:path";
+function findPlaceholderSections(body) {
+  const lines = body.split(/\r?\n/);
+  const found = [];
+  let current = "(avant tout titre)";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const open = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (open) {
+      const fence = open[1];
+      let close = -1;
+      for (let j = i + 1; j < lines.length; j++) {
+        const m = /^\s*(`+|~+)\s*$/.exec(lines[j]);
+        if (m && m[1][0] === fence[0] && m[1].length >= fence.length) {
+          close = j;
+          break;
+        }
+      }
+      if (close !== -1) {
+        i = close;
+        continue;
+      }
+    }
+    const heading = /^## +(.+?)\s*$/.exec(line);
+    if (heading) {
+      current = heading[1];
+      continue;
+    }
+    if (line.trim() === DEFAULT_PLACEHOLDER && !found.includes(current)) {
+      found.push(current);
+    }
+  }
+  return found;
+}
 function effectiveKind(kind) {
   return kind ?? "feature";
 }
@@ -16277,6 +16302,8 @@ var escalations_cli_exports = {};
 __export(escalations_cli_exports, {
   runEscalationsCommand: () => runEscalationsCommand
 });
+import fs4 from "node:fs/promises";
+import path5 from "node:path";
 function formatWarnings(warnings) {
   return warnings.map(
     (w) => `${w.file}:${w.line} : le titre \xAB ${w.title} \xBB contient un token d'escalade (E1/E3) sans commencer par lui \u2014 signal\xE9, non list\xE9 (corriger le titre \xE0 la source)`
@@ -16313,7 +16340,7 @@ async function cmdEscalationsClose(args, specsDir) {
   const id = positionals[0];
   if (!id) {
     return err(
-      "usage: escalations close <TICKET-ID> (--by <TICKET-ID> | --on-site) --date <YYYY-MM-DD> [--which <tag>]"
+      "usage: escalations close <TICKET-ID> (--by <TICKET-ID> [--by-repo <racine>] | --on-site) --date <YYYY-MM-DD> [--which <tag>]"
     );
   }
   if (positionals.length > 1) {
@@ -16332,7 +16359,37 @@ async function cmdEscalationsClose(args, specsDir) {
   }
   if (!flags.date) return err("--date <YYYY-MM-DD> requis (le script n'invente pas la date)");
   if (!DATE_RE3.test(flags.date)) return err(`--date attend le format YYYY-MM-DD \u2192 \xAB ${flags.date} \xBB`);
+  const byRepo = flags["by-repo"];
+  if (byRepo !== void 0 && (onSite || !flags.by)) {
+    return err(
+      "--by-repo n'a de sens qu'avec --by <TICKET-ID> (il d\xE9signe le d\xE9p\xF4t o\xF9 chercher le ticket traitant)"
+    );
+  }
   const by = onSite ? null : flags.by;
+  if (by) {
+    const currentRoot = path5.dirname(specsDir);
+    const repoRoot = byRepo === void 0 ? currentRoot : path5.resolve(currentRoot, byRepo);
+    const sameRepo = path5.relative(path5.resolve(currentRoot), repoRoot) === "";
+    if (sameRepo && by === id) {
+      return err(
+        `--by ${by} : le ticket porteur ne se traite pas lui-m\xEAme \u2014 un arbitrage fait sur place se ferme par --on-site`
+      );
+    }
+    const searchDir = byRepo === void 0 ? specsDir : path5.join(repoRoot, "specs");
+    if (byRepo !== void 0) {
+      const st = await fs4.stat(searchDir).catch(() => null);
+      if (!st || !st.isDirectory()) {
+        return err(`--by-repo ${byRepo} : aucun dossier specs/ sous cette racine`);
+      }
+    }
+    const { tickets, invalid } = await discoverTickets(searchDir);
+    if (!tickets.some((t) => t.frontmatter.id === by)) {
+      const ign = invalid.length > 0 ? ` \u2014 ${invalid.length} fichier(s) ticket invalide(s) ignor\xE9(s) : ${invalid.map((i) => i.relPath).join(", ")}` : "";
+      return err(
+        `--by ${by} : aucun ticket \xAB ${by} \xBB dans ${searchDir} (traitant dans un autre d\xE9p\xF4t ? --by-repo <racine>)${ign}`
+      );
+    }
+  }
   const res = await closeEscalation(specsDir, id, {
     by,
     date: flags.date,
@@ -16358,7 +16415,8 @@ var init_escalations_cli = __esm({
       by: "value",
       date: "value",
       which: "value",
-      "on-site": "boolean"
+      "on-site": "boolean",
+      "by-repo": "value"
     };
     DATE_RE3 = /^\d{4}-\d{2}-\d{2}$/;
   }
@@ -16371,8 +16429,8 @@ function validateEpic(data) {
     return {
       ok: false,
       errors: res.error.issues.map((issue2) => {
-        const path7 = issue2.path.join(".");
-        return `${path7 || "(root)"}: ${issue2.message}`;
+        const path8 = issue2.path.join(".");
+        return `${path8 || "(root)"}: ${issue2.message}`;
       })
     };
   }
@@ -16529,12 +16587,12 @@ __export(epic_cli_exports, {
   scaffoldBriefSections: () => scaffoldBriefSections,
   writeEpicsSnapshot: () => writeEpicsSnapshot
 });
-import { promises as fs4 } from "node:fs";
-import path5 from "node:path";
+import { promises as fs5 } from "node:fs";
+import path6 from "node:path";
 async function discoverEpics(epicsDir) {
   let names = [];
   try {
-    names = await fs4.readdir(epicsDir);
+    names = await fs5.readdir(epicsDir);
   } catch {
     return { epics: [], invalid: [] };
   }
@@ -16543,10 +16601,10 @@ async function discoverEpics(epicsDir) {
   const invalid = [];
   await Promise.all(
     mdNames.map(async (name) => {
-      const filePath = path5.join(epicsDir, name);
+      const filePath = path6.join(epicsDir, name);
       let raw;
       try {
-        raw = await fs4.readFile(filePath, "utf8");
+        raw = await fs5.readFile(filePath, "utf8");
       } catch {
         return;
       }
@@ -16568,8 +16626,8 @@ async function discoverEpics(epicsDir) {
 }
 async function writeEpicsSnapshot(root, sources) {
   const snap = buildEpicsSnapshot(sources);
-  await fs4.writeFile(
-    path5.join(root, "epics.json"),
+  await fs5.writeFile(
+    path6.join(root, "epics.json"),
     serializeEpicsSnapshot(snap),
     "utf8"
   );
@@ -16587,7 +16645,7 @@ function findEpic(epics, id) {
   return { ok: true, target: matches[0] };
 }
 async function writeEpicFile(target, fm) {
-  await fs4.writeFile(target.filePath, serializeEpicFile(fm, target.body), "utf8");
+  await fs5.writeFile(target.filePath, serializeEpicFile(fm, target.body), "utf8");
 }
 function scaffoldBriefSections(body) {
   return scaffoldSections(body, EPIC_BRIEF_SECTIONS.core);
@@ -16629,16 +16687,16 @@ async function cmdEpicNew(args, root, epicsDir) {
   };
   const res = validateEpic(draft);
   if (!res.ok) return err(res.errors.join("\n"));
-  const filePath = path5.join(epicsDir, `${id.toLowerCase()}.md`);
+  const filePath = path6.join(epicsDir, `${id.toLowerCase()}.md`);
   if (await pathExists(filePath)) {
-    return err(`${path5.basename(filePath)} existe d\xE9j\xE0 sur le disque`);
+    return err(`${path6.basename(filePath)} existe d\xE9j\xE0 sur le disque`);
   }
-  await fs4.mkdir(epicsDir, { recursive: true });
-  await fs4.writeFile(filePath, serializeEpicFile(res.value, `
+  await fs5.mkdir(epicsDir, { recursive: true });
+  await fs5.writeFile(filePath, serializeEpicFile(res.value, `
 # ${draft.title}
 `), "utf8");
   await regenSnapshot(root, epicsDir);
-  return ok(`cr\xE9\xE9 ${path5.relative(root, filePath)} (possibilit\xE9)`);
+  return ok(`cr\xE9\xE9 ${path6.relative(root, filePath)} (possibilit\xE9)`);
 }
 async function cmdEpicSet(args, root, epicsDir) {
   const parsed = parseFlags(args, EPIC_NO_FLAGS);
@@ -16696,7 +16754,7 @@ async function cmdEpicBrief(args, root, epicsDir) {
   const found = findEpic(epics, id);
   if (!found.ok) return err(found.message);
   const nextBody = scaffoldBriefSections(found.target.body);
-  await fs4.writeFile(
+  await fs5.writeFile(
     found.target.filePath,
     serializeEpicFile(found.target.frontmatter, nextBody),
     "utf8"
@@ -16706,7 +16764,7 @@ async function cmdEpicBrief(args, root, epicsDir) {
 }
 async function runEpicCommand(argv, opts) {
   const { root } = opts;
-  const epicsDir = path5.join(root, "specs", "epics");
+  const epicsDir = path6.join(root, "specs", "epics");
   const [sub, ...rest] = argv;
   switch (sub) {
     case "new":
@@ -16788,8 +16846,8 @@ var init_epic_cli = __esm({
 });
 
 // lib/backlog/cli.ts
-import { promises as fs5 } from "node:fs";
-import path6 from "node:path";
+import { promises as fs6 } from "node:fs";
+import path7 from "node:path";
 import { execFileSync as execFileSync2 } from "node:child_process";
 function flagKindOf(spec, key) {
   return Object.prototype.hasOwnProperty.call(spec, key) ? spec[key] : void 0;
@@ -16851,7 +16909,7 @@ function parseFlags(args, spec) {
 async function discoverTickets(specsDir) {
   let names = [];
   try {
-    names = await fs5.readdir(specsDir, { recursive: true });
+    names = await fs6.readdir(specsDir, { recursive: true });
   } catch {
     return { tickets: [], invalid: [] };
   }
@@ -16862,10 +16920,10 @@ async function discoverTickets(specsDir) {
   const invalid = [];
   await Promise.all(
     mdNames.map(async (name) => {
-      const filePath = path6.join(specsDir, name);
+      const filePath = path7.join(specsDir, name);
       let raw;
       try {
-        raw = await fs5.readFile(filePath, "utf8");
+        raw = await fs6.readFile(filePath, "utf8");
       } catch {
         return;
       }
@@ -16884,43 +16942,43 @@ async function discoverTickets(specsDir) {
 }
 async function pathExists(p) {
   try {
-    await fs5.access(p);
+    await fs6.access(p);
     return true;
   } catch {
     return false;
   }
 }
 function relFile(root, filePath) {
-  return path6.relative(root, filePath).split(path6.sep).join("/");
+  return path7.relative(root, filePath).split(path7.sep).join("/");
 }
 async function projectName(root) {
   try {
     const pkg = JSON.parse(
-      await fs5.readFile(path6.join(root, "package.json"), "utf8")
+      await fs6.readFile(path7.join(root, "package.json"), "utf8")
     );
     if (typeof pkg.name === "string" && pkg.name.trim()) return pkg.name.trim();
   } catch {
   }
-  return path6.basename(root);
+  return path7.basename(root);
 }
 async function writeArtifacts(root, sources) {
   const snap = buildSnapshot(sources);
-  await fs5.writeFile(
-    path6.join(root, "backlog.json"),
+  await fs6.writeFile(
+    path7.join(root, "backlog.json"),
     serializeSnapshot(snap),
     "utf8"
   );
-  const mdPath = path6.join(root, "specs", "backlog.md");
+  const mdPath = path7.join(root, "specs", "backlog.md");
   let existing = null;
   try {
-    existing = await fs5.readFile(mdPath, "utf8");
+    existing = await fs6.readFile(mdPath, "utf8");
   } catch {
     existing = null;
   }
   if (existing !== null && !isGeneratedBacklogMd(existing)) {
     return { mdSkipped: true };
   }
-  await fs5.writeFile(
+  await fs6.writeFile(
     mdPath,
     renderBacklogMd(snap, await projectName(root)),
     "utf8"
@@ -16965,9 +17023,9 @@ async function cmdNew(args, root, specsDir) {
   if (tickets.some((t) => t.frontmatter.id === id)) {
     return err(`${id} existe d\xE9j\xE0`);
   }
-  const filePath = path6.join(specsDir, `${id.toLowerCase()}.md`);
+  const filePath = path7.join(specsDir, `${id.toLowerCase()}.md`);
   if (await pathExists(filePath)) {
-    return err(`${path6.basename(filePath)} existe d\xE9j\xE0 sur le disque`);
+    return err(`${path7.basename(filePath)} existe d\xE9j\xE0 sur le disque`);
   }
   const mainIds = ticketIdsOnMain(root, specsDir);
   if (mainIds.includes(id)) {
@@ -16977,7 +17035,7 @@ async function cmdNew(args, root, specsDir) {
     ]);
     return err(`${id} existe d\xE9j\xE0 sur main${free ? ` \u2014 prochain id libre : ${free}` : ""}`);
   }
-  await fs5.mkdir(path6.dirname(filePath), { recursive: true });
+  await fs6.mkdir(path7.dirname(filePath), { recursive: true });
   const { effectiveKind: effectiveKind2, resolveCoreSections: resolveCoreSections2, readTicketSectionsOverride: readTicketSectionsOverride2 } = await Promise.resolve().then(() => (init_ticket_brief(), ticket_brief_exports));
   const { scaffoldSections: scaffoldSections2 } = await Promise.resolve().then(() => (init_brief_sections(), brief_sections_exports));
   const kind = effectiveKind2(res.value.kind);
@@ -16985,13 +17043,13 @@ async function cmdNew(args, root, specsDir) {
   const newBody = scaffoldSections2(`
 # ${id}
 `, resolveCoreSections2(kind, override));
-  await fs5.writeFile(filePath, serializeTicketFile(res.value, newBody), "utf8");
+  await fs6.writeFile(filePath, serializeTicketFile(res.value, newBody), "utf8");
   const { mdSkipped } = await writeArtifacts(root, [
     ...toSources(tickets, root),
     { frontmatter: res.value, file: relFile(root, filePath), body: newBody }
   ]);
   return ok(
-    `cr\xE9\xE9 ${path6.relative(root, filePath)} (maturing)${mdSkipped ? MD_SKIPPED_WARN : ""}`
+    `cr\xE9\xE9 ${path7.relative(root, filePath)} (maturing)${mdSkipped ? MD_SKIPPED_WARN : ""}`
   );
 }
 async function cmdMature(args, root, specsDir) {
@@ -17037,18 +17095,20 @@ async function cmdMature(args, root, specsDir) {
   if (next.status === "maturing") next.status = "todo";
   const res = validateTicket(next);
   if (!res.ok) return err(res.errors.join("\n"));
-  if (res.value.exec && !flags["override-coherence"]) {
-    const violation = checkTripletCoherence(res.value.exec.model, res.value.exec.effort);
-    if (violation) {
-      const rawEffort = flags.effort ?? res.value.exec.effort;
-      const effortDesc = rawEffort !== res.value.exec.effort ? `--effort ${rawEffort} (normalis\xE9 en ${res.value.exec.effort})` : `--effort ${res.value.exec.effort}`;
-      const message = violation.reason === "below-floor" ? `--model ${res.value.exec.model} est en dessous du plancher requis par ${effortDesc} (${violation.floor}) \u2014 surcharge avec --override-coherence si voulu` : `--model ${res.value.exec.model} n'est pas class\xE9 dans l'\xE9chelle model/effort (plancher requis pour ${effortDesc} : ${violation.floor}) \u2014 surcharge avec --override-coherence si voulu`;
-      return err(message);
-    }
+  const { findPlaceholderSections: findPlaceholderSections2, DEFAULT_PLACEHOLDER: DEFAULT_PLACEHOLDER2 } = await Promise.resolve().then(() => (init_ticket_brief(), ticket_brief_exports));
+  const unwritten = findPlaceholderSections2(target.body);
+  if (unwritten.length > 0) {
+    return err(
+      `${id} : section(s) encore au placeholder (${DEFAULT_PLACEHOLDER2}) \u2014 ${unwritten.join(", ")} ; r\xE9dige-les (une section sans objet : \xAB Sans objet \u2014 <motif>. \xBB) puis relance mature`
+    );
   }
-  await fs5.writeFile(target.filePath, serializeTicketFile(res.value, target.body), "utf8");
+  await fs6.writeFile(target.filePath, serializeTicketFile(res.value, target.body), "utf8");
   const { mdSkipped } = await writeArtifacts(root, sourcesWith(tickets, root, id, res.value));
-  return ok(`matur\xE9 ${id} \u2192 ${res.value.status}${mdSkipped ? MD_SKIPPED_WARN : ""}`);
+  const result = ok(`matur\xE9 ${id} \u2192 ${res.value.status}${mdSkipped ? MD_SKIPPED_WARN : ""}`);
+  if (flags["override-coherence"]) {
+    result.stderr = "--override-coherence est obsol\xE8te : le contr\xF4le de coh\xE9rence model \xD7 effort n'existe plus, le drapeau n'a plus d'effet";
+  }
+  return result;
 }
 async function cmdSet(args, root, specsDir) {
   const parsed = parseFlags(args, {});
@@ -17074,7 +17134,7 @@ async function cmdSet(args, root, specsDir) {
   const target = found.target;
   const res = applyFieldAssignment(target.frontmatter, key, val);
   if (!res.ok) return err(res.error);
-  await fs5.writeFile(target.filePath, serializeTicketFile(res.next, target.body), "utf8");
+  await fs6.writeFile(target.filePath, serializeTicketFile(res.next, target.body), "utf8");
   const { mdSkipped } = await writeArtifacts(root, sourcesWith(tickets, root, id, res.next));
   return ok(`${id} \u2192 ${key}=${val}${res.note}${mdSkipped ? MD_SKIPPED_WARN : ""}`);
 }
@@ -17094,36 +17154,36 @@ ${lines}`
   return ok(stdout);
 }
 async function isBacklogEnabled(root) {
-  return await pathExists(path6.join(root, "backlog.json")) || await pathExists(path6.join(root, "specs"));
+  return await pathExists(path7.join(root, "backlog.json")) || await pathExists(path7.join(root, "specs"));
 }
 async function cmdInit(args, root) {
   const parsed = parseFlags(args, INIT_FLAGS);
   if (!parsed.ok) return err(parsed.error);
   const { flags } = parsed.value;
   const created = [];
-  const gaPath = path6.join(root, ".gitattributes");
+  const gaPath = path7.join(root, ".gitattributes");
   let ga = "";
   try {
-    ga = await fs5.readFile(gaPath, "utf8");
+    ga = await fs6.readFile(gaPath, "utf8");
   } catch {
     ga = "";
   }
   if (!ga.split(/\r?\n/).some((l) => l.trim() === GA_LINE)) {
     const sep = ga.length > 0 && !ga.endsWith("\n") ? "\n" : "";
-    await fs5.writeFile(gaPath, `${ga}${sep}${GA_LINE}
+    await fs6.writeFile(gaPath, `${ga}${sep}${GA_LINE}
 `, "utf8");
     created.push(".gitattributes");
   }
-  const bjPath = path6.join(root, "backlog.json");
+  const bjPath = path7.join(root, "backlog.json");
   if (!await pathExists(bjPath)) {
-    await fs5.writeFile(bjPath, serializeSnapshot(buildSnapshot([])), "utf8");
+    await fs6.writeFile(bjPath, serializeSnapshot(buildSnapshot([])), "utf8");
     created.push("backlog.json");
   }
-  await fs5.mkdir(path6.join(root, "specs"), { recursive: true });
+  await fs6.mkdir(path7.join(root, "specs"), { recursive: true });
   if (flags["with-test"]) {
-    const checkPath = path6.join(root, "backlog-check.mjs");
+    const checkPath = path7.join(root, "backlog-check.mjs");
     if (!await pathExists(checkPath)) {
-      await fs5.writeFile(checkPath, COHERENCE_CHECK_SCRIPT, "utf8");
+      await fs6.writeFile(checkPath, COHERENCE_CHECK_SCRIPT, "utf8");
       created.push("backlog-check.mjs");
     }
   }
@@ -17152,18 +17212,18 @@ async function cmdList(root, specsDir) {
 async function cmdRenderMd(root, specsDir) {
   const { tickets } = await discoverTickets(specsDir);
   const snap = buildSnapshot(toSources(tickets, root));
-  const mdPath = path6.join(root, "specs", "backlog.md");
+  const mdPath = path7.join(root, "specs", "backlog.md");
   let existing = null;
   try {
-    existing = await fs5.readFile(mdPath, "utf8");
+    existing = await fs6.readFile(mdPath, "utf8");
   } catch {
     existing = null;
   }
   if (existing !== null && !isGeneratedBacklogMd(existing)) {
     return ok("specs/backlog.md legacy (sans sentinel) \u2014 non r\xE9g\xE9n\xE9r\xE9 (verrou INFRA-10).");
   }
-  await fs5.mkdir(path6.join(root, "specs"), { recursive: true });
-  await fs5.writeFile(
+  await fs6.mkdir(path7.join(root, "specs"), { recursive: true });
+  await fs6.writeFile(
     mdPath,
     renderBacklogMd(snap, await projectName(root)),
     "utf8"
@@ -17173,7 +17233,7 @@ async function cmdRenderMd(root, specsDir) {
 async function runBacklogHook(event, opts) {
   const warnings = [];
   const applied = [];
-  const specsDir = path6.join(opts.root, "specs");
+  const specsDir = path7.join(opts.root, "specs");
   const { tickets } = await discoverTickets(specsDir);
   const hookTickets = tickets.map((t) => ({
     id: t.frontmatter.id,
@@ -17182,7 +17242,8 @@ async function runBacklogHook(event, opts) {
   const transitions = planTransitions(event, {
     tickets: hookTickets,
     mainIds: opts.mainIds,
-    id: opts.id
+    id: opts.id,
+    uptoIds: opts.uptoIds
   });
   if (event === "start" && opts.id && transitions.length === 0) {
     const target = hookTickets.find((t) => t.id === opts.id);
@@ -17205,7 +17266,7 @@ async function runBacklogHook(event, opts) {
   return { applied, warnings };
 }
 function ticketIdsOnMain(root, specsDir) {
-  const rel = path6.relative(root, specsDir).split(path6.sep).join("/") || "specs";
+  const rel = path7.relative(root, specsDir).split(path7.sep).join("/") || "specs";
   for (const ref of ["main", "master"]) {
     let out;
     try {
@@ -17221,10 +17282,10 @@ function ticketIdsOnMain(root, specsDir) {
   }
   return [];
 }
-function readIntegrationBranchIds(root) {
+function readIntegrationBranchIds(root, ref = "HEAD") {
   let out;
   try {
-    out = execFileSync2("git", ["log", "HEAD", "--format=%s"], {
+    out = execFileSync2("git", ["log", ref, "--format=%s"], {
       cwd: root,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
@@ -17233,6 +17294,18 @@ function readIntegrationBranchIds(root) {
     return [];
   }
   return extractScopedTicketIds(out.split(/\r?\n/));
+}
+function resolveCommit(root, ref) {
+  try {
+    const out = execFileSync2("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
 }
 async function cmdHook(args, root) {
   const [event, id] = args;
@@ -17246,9 +17319,34 @@ async function cmdHook(args, root) {
   if (event === "start" && !id) {
     return { code: 0, stdout: "", stderr: "[backlog:hook] warn: `start` sans id \u2014 no-op" };
   }
+  let uptoIds;
+  const preface = [];
+  if (event === "ship" && args.length > 1) {
+    const extra = args.slice(1);
+    const bad = (msg) => ({
+      code: 0,
+      stdout: "",
+      stderr: `[backlog:hook] warn: ${msg} \u2014 aucune transition`
+    });
+    if (extra[0] !== "--upto") return bad(`argument \xAB ${extra[0]} \xBB inconnu pour ship`);
+    const ref = extra[1];
+    if (ref === void 0 || ref.startsWith("--")) {
+      return bad(`--upto sans valeur${ref ? ` (\xAB ${ref} \xBB)` : ""}`);
+    }
+    if (extra.length > 2) return bad(`argument \xAB ${extra[2]} \xBB en trop apr\xE8s --upto`);
+    const sha = resolveCommit(root, ref);
+    if (!sha) return bad(`--upto ${ref} : commit introuvable`);
+    uptoIds = readIntegrationBranchIds(root, sha);
+    preface.push(`[backlog:hook] ship : born\xE9 \xE0 ${sha}`);
+  }
   const mainIds = event === "merge" ? readIntegrationBranchIds(root) : [];
-  const { applied, warnings } = await runBacklogHook(event, { root, id, mainIds });
-  const out = applied.map((tr) => `[backlog:hook] ${tr.id} : ${tr.from} \u2192 ${tr.to}`);
+  const { applied, warnings } = await runBacklogHook(event, {
+    root,
+    id,
+    mainIds,
+    uptoIds
+  });
+  const out = preface.concat(applied.map((tr) => `[backlog:hook] ${tr.id} : ${tr.from} \u2192 ${tr.to}`));
   const errs = warnings.map((w) => `[backlog:hook] warn: ${w}`);
   if (applied.length === 0 && warnings.length === 0) {
     out.push(`[backlog:hook] ${event} : rien \xE0 faire`);
@@ -17257,11 +17355,12 @@ async function cmdHook(args, root) {
 }
 async function runBacklogCommand(argv, opts) {
   const { root } = opts;
-  const specsDir = path6.join(root, "specs");
+  const specsDir = path7.join(root, "specs");
   const [cmd, ...rest] = argv;
   const ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["init", "help", "hook", "self-update"]);
   try {
     if (cmd && !ALWAYS_ALLOWED.has(cmd) && !await isBacklogEnabled(root)) {
+      if (cmd === "escalations") return err(`${NOT_ENABLED_MSG} \u2014 dossier courant : ${root}`);
       return ok(NOT_ENABLED_MSG);
     }
     switch (cmd) {

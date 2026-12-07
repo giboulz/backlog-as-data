@@ -25,12 +25,25 @@ describe("textes d'adoption", () => {
     expect(CHEATSHEET).toContain("none|light|deep");
   });
 
-  // BLG-06 — même motif que N11 : --override-coherence documente la RÈGLE qu'il
-  // surcharge (le plancher opus), pas seulement son propre nom — sinon la
-  // cheatsheet dit qu'un override existe sans dire de quoi.
-  it("BLG-06 — CHEATSHEET explique la règle de cohérence que --override-coherence surcharge", () => {
-    expect(CHEATSHEET).toContain("opus");
-    expect(CHEATSHEET).toMatch(/coh[ée]rence/i);
+  // BLG-20 — `mature` refuse un placeholder de section : l'aide le dit, et la
+  // recette d'adoption place la rédaction des sections entre `new` et `mature`.
+  it("BLG-20 — CHEATSHEET dit que mature refuse un placeholder ; la recette rédige entre new et mature", () => {
+    expect(CHEATSHEET).toContain("placeholder de section");
+    const iNew = ADOPTION_README.indexOf("new SCOPE-01");
+    const iDoc = ADOPTION_README.indexOf("specs/scope-01.md");
+    const iMature = ADOPTION_README.indexOf("mature SCOPE-01");
+    expect(iNew).toBeGreaterThan(-1);
+    expect(iDoc).toBeGreaterThan(iNew);
+    expect(iMature).toBeGreaterThan(iDoc);
+  });
+
+  // BLG-15 — le plancher effort → modèle est retiré : la CHEATSHEET dit que
+  // --override-coherence est obsolète et ne décrit plus la règle supprimée ;
+  // ADOPTION_README ne dit plus que `mature` refuse un triplet incohérent.
+  it("BLG-15 — CHEATSHEET dit que --override-coherence est obsolète, sans l'ancienne règle", () => {
+    expect(CHEATSHEET).toMatch(/obsol[èe]te/i);
+    expect(CHEATSHEET).not.toContain("exige model opus");
+    expect(ADOPTION_README).not.toContain("refuse un triplet incohérent");
   });
 
   // BLG-13 (test 13) — CHEATSHEET documente --on-site et dit qu'il s'exclut

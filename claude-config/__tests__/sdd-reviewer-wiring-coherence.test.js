@@ -290,3 +290,76 @@ describe('SKILL-25 — la lentille prioritaire n’existe qu’en dosage deep', 
     expect(block.includes('<AXE_PRIORITAIRE>')).toBe(true);
   });
 });
+
+// --- SKILL-250 : le rang 3 de `deep` est lancé SANS lentille prioritaire ------
+//
+// Il devient le témoin du relecteur `light` (specs/skill-250.md, D1-D3). Chaque
+// tranche assertée par locution est lue SANS sa ligne de titre
+// (assertion-fenetre-coherence.test.js).
+
+describe('SKILL-250 — le troisième relecteur deep reçoit `aucune` comme lentille', () => {
+  const raw = readSddFile();
+
+  // La liste des substitutions qui suit le bloc APPEL:reviewer-deep, de son
+  // premier mot (pas de la ligne `**Substitutions…`, qui est un titre) jusqu'au
+  // séparateur `---`.
+  const substitutionsDeep = () => {
+    const marker = raw.indexOf('<!-- APPEL:reviewer-deep -->');
+    expect(marker, 'Marqueur APPEL:reviewer-deep introuvable.').toBeGreaterThanOrEqual(0);
+    const after = raw.slice(marker);
+    const start = after.indexOf('**Substitutions de ce bloc');
+    expect(start, 'Liste des substitutions du bloc deep introuvable.').toBeGreaterThanOrEqual(0);
+    const body = after.slice(start);
+    const end = body.indexOf('\n---');
+    const tranche = end === -1 ? body : body.slice(0, end);
+    return tranche.slice(tranche.indexOf('\n') + 1);
+  };
+
+  // Mutations : rétablir « `3` pour le troisième » → rouge ; retirer
+  // « `aucune` pour le troisième » → rouge.
+  it('la liste porte `aucune` pour le troisième et plus `3` pour le troisième', () => {
+    const liste = substitutionsDeep().replace(/\s+/g, ' ');
+    expect(liste).toContain('`aucune` pour le troisième');
+    expect(liste).not.toContain('`3` pour le troisième');
+  });
+
+  // Mutation : retirer `aucune` de la définition → rouge.
+  it('la définition de `<AXE_PRIORITAIRE>` nomme `aucune` dans la phrase du « numéro de l’axe »', () => {
+    const liste = substitutionsDeep().replace(/\s+/g, ' ');
+    const debut = liste.indexOf("numéro** de l'axe");
+    expect(debut, 'Définition « numéro de l’axe » introuvable.').toBeGreaterThanOrEqual(0);
+    // Jusqu'à l'énumération entre parenthèses, qui porte aussi `aucune` : la
+    // définition elle-même doit le nommer, pas seulement l'énumération.
+    const fin = liste.indexOf(' (', debut);
+    const phrase = liste.slice(debut, fin === -1 ? undefined : fin);
+    expect(phrase).toContain('`aucune`');
+  });
+
+  // Mutation : retirer `aucune` du paragraphe → rouge. Entre backticks : une
+  // valeur, pas le mot « aucune lentille » déjà présent.
+  it('prompts/reviewer.md : le paragraphe Lentille prioritaire porte `aucune`', () => {
+    const paragraphs = readReviewerFile().split('\n\n');
+    const p = paragraphs.find((x) => x.startsWith('**Lentille prioritaire.**'));
+    expect(p, 'Paragraphe « Lentille prioritaire » introuvable.').toBeDefined();
+    expect(p).toContain('`aucune`');
+  });
+
+  // Mutation : rétablir « l'axe 1 », l'axe 2, l'axe 3 → rouge.
+  it('la puce deep de l’Étape 6.3 dit « sans lentille » et « axes 1 et 2 »', () => {
+    const etape63 = extractEtape63(raw);
+    const debut = etape63.indexOf('- `deep` → **3**');
+    expect(debut, 'Puce deep de l’Étape 6.3 introuvable.').toBeGreaterThanOrEqual(0);
+    const reste = etape63.slice(debut);
+    const fin = reste.indexOf('\n\n');
+    const flat = (fin === -1 ? reste : reste.slice(0, fin)).replace(/\s+/g, ' ');
+    expect(flat).toContain('sans lentille');
+    expect(flat).toContain('axes 1 et 2');
+  });
+
+  // Mutation : rétablir « lentille prioritaire différente » → rouge.
+  it('la ligne deep de la table de l’Étape 2 dit « sans lentille »', () => {
+    const ligne = raw.split('\n').find((l) => /^\|\s*`deep`\s*\|\s*3 relecteurs/.test(l));
+    expect(ligne, 'Ligne deep de la table introuvable.').toBeDefined();
+    expect(ligne).toContain('sans lentille');
+  });
+});

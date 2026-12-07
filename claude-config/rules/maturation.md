@@ -24,6 +24,15 @@ d'écrire une clause, appliquer ces sept contrôles :
    portée, chercher le nom de ce que le ticket modifie — fonction, constante,
    chemin, phrase prescriptive — sur tout le dépôt, commentaires et
    mutations-témoins compris. Un porteur non grepé est un porteur non vu.
+   Le grep couvre aussi `specs/` : la spec d'un ticket `todo` ou `wip` qui
+   cite le même nom est un porteur **futur**, qui peut rendre faux, avant le
+   codage, un énoncé vrai à la maturation (une clause de non-régression, un
+   « aucun autre X ne … »). Chaque porteur futur trouvé : soit le nommer dans
+   la clause (ce que ce ticket changera, et le cas qu'elle invalide — comme au
+   contrôle 4), soit poser un `blockedBy` sur lui quand l'énoncé ne tient
+   qu'une fois ce ticket livré. Les tickets `merged`/`shipped` (leur code est
+   déjà dans l'état présent) et `maturing` (pas encore un engagement de code)
+   n'en sont pas.
 2. **Dérouler l'effet de bord du geste prescrit.** Pour chaque geste :
    qu'est-ce qui référence ce que j'insère, déplace ou supprime ? Insérer
    décale des lignes ; déplacer un commentaire élargit la portée de ce qu'il
@@ -37,6 +46,11 @@ d'écrire une clause, appliquer ces sept contrôles :
    prescrit ne touche pas X. Une clause de non-régression **énumère** les cas
    qui restent verts et **nomme** ceux que le ticket invalide — elle ne se
    contente jamais d'un « tous, sans retouche ».
+   Une clause qui applique un **principe du projet** décliné d'une
+   **norme externe** (WCAG, ou toute norme adoptée) se relit aussi contre le
+   critère de la norme sur la surface prescrite : conforme au principe n'est
+   pas conforme à la norme (un nom accessible qui remplace le libellé visible
+   au lieu de le contenir, WCAG 2.5.3 *Label in Name*).
 5. **Ouvrir le dépôt que la spec vise.** Ce qu'une clause prescrit *dans* un
    dépôt se vérifie *dans* ce dépôt, avant de l'écrire : une commande citée
    existe dans son `package.json` **et** est permise par son `CLAUDE.md` —
@@ -134,15 +148,6 @@ le bandeau l'affiche`) suit le dosage de challenge de `/mature`, § Étape 5.5
 | **1 — mécanique** | `sonnet` | logique lib/algorithmique **bien spécifiée** (même volumineuse) · route CRUD (happy/401/erreur) · composant **isolé** · refactor · skill/doc dont le risque est **éditorial**, pas runtime |
 | **2 — porteur** | `opus` | **modèle de données** : touche `db/schema` ou `db/migrations` · **correctness à enjeu** : ingestion/normalisation de données externes, calcul financier/pricing (erreur silencieuse coûteuse) · **surface produit à état complexe** : épic UI multi-composants interdépendants · **portée transverse** : ≥ 3 sous-systèmes couplés |
 | **3 — exceptionnel** | `opus` + effort max | cas 2 **ET** algorithme génuinement dur / invariants subtils / peu spécifiable en amont |
-
-**Plancher effort → modèle** : au `mature`, l'outil refuse un modèle sous le
-plancher que réclame l'effort le plus élevé — c'est le seul sens qu'il contrôle,
-rien n'empêche l'inverse (modèle au-dessus du plancher sur un effort bas). Un
-écart à ce plancher-là se prend en tapant `--override-coherence`, un geste, pas
-une justification écrite ; ce geste ne touche pas l'exclusion de `haiku`
-ci-dessous, qui n'a rien à voir avec l'effort. `fable`, lui, n'est simplement pas
-classé dans l'échelle de modèles : `mature` le refuse dès qu'il franchit ce même
-plancher — en dessous, faute de plancher à franchir, il passe.
 
 **`haiku`** : ne pas l'inclure dans l'échelle (0 usage observé ; un ticket assez
 trivial pour haiku est déjà couvert par sonnet sans risque). Plancher = `sonnet`.

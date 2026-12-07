@@ -30,6 +30,8 @@ export interface PlanInput {
   mainIds?: string[];
   /** Cible du `start` (id passé par `/sdd-run-ticket`). */
   id?: string;
+  /** BLG-16 — `ship` borné : ids dont le code est accessible depuis la ref `--upto`. */
+  uptoIds?: string[];
 }
 
 /**
@@ -41,10 +43,12 @@ export interface PlanInput {
  *
  * - `start <id>` : `todo → wip` pour cet id, ssi son statut est `todo`.
  * - `merge`      : tout `wip` dont l'id ∈ `mainIds` → `merged`.
- * - `ship`       : tout `merged` → `shipped` (le `/deploy` pousse tout main).
+ * - `ship`       : sans `uptoIds`, tout `merged` → `shipped` (le `/deploy` pousse
+ *                  tout main). Avec `uptoIds` (BLG-16, `--upto <ref>`), seuls les
+ *                  `merged` dont l'id ∈ `uptoIds` ; `[]` n'est PAS « absent ».
  */
 export function planTransitions(event: HookEvent, input: PlanInput): Transition[] {
-  const { tickets, mainIds = [], id } = input;
+  const { tickets, mainIds = [], id, uptoIds } = input;
 
   switch (event) {
     case "start": {
@@ -60,8 +64,9 @@ export function planTransitions(event: HookEvent, input: PlanInput): Transition[
         .map((t) => ({ id: t.id, from: "wip", to: "merged" }));
     }
     case "ship": {
+      const upto = uptoIds ? new Set(uptoIds) : null;
       return tickets
-        .filter((t) => t.status === "merged")
+        .filter((t) => t.status === "merged" && (upto === null || upto.has(t.id)))
         .map((t) => ({ id: t.id, from: "merged", to: "shipped" }));
     }
     default: {

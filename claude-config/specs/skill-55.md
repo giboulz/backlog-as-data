@@ -162,10 +162,13 @@ couple `subagentReportedTokens`/`subagentReportedTokensByRole` — renommé de
 `subagentTokens`/`subagentTokensByRole` — et deux champs `null` nommant le contexte relu des
 sous-agents, non mesuré), `schema: 5` (SKILL-103, champs `shaVerifiedReason` à la racine et
 `refVerifiedReason`/`shaReachableFromBranchReason` dans `findings[]`, présents uniquement
-quand le champ mesuré qu'ils accompagnent vaut `false`) et `schema: 6` (SKILL-123, champ
+quand le champ mesuré qu'ils accompagnent vaut `false`), `schema: 6` (SKILL-123, champ
 `severity` dans `findings[]` — `bloquant`/`mineur`, ou `null` quand le rapport de
 relecteur n'en portait pas —, plus une **quatrième valeur** de `disposition`, `écarté`,
-qui n'ajoute aucun champ mais élargit un énuméré que le consommateur lit).
+qui n'ajoute aucun champ mais élargit un énuméré que le consommateur lit) et `schema: 7`
+(SKILL-251, champs `axis` dans `findings[]` — un entier de `1` à `4`, ou `null` — et
+`lenses` à la racine — un tableau d'entiers de `1` à `4` ou de `null`, ou `null` entier
+quand les lentilles sont inconnues ; l'accepter chez le consommateur est SDD-30).
 Le consommateur qui n'accepte
 encore qu'une version antérieure refuse la plus récente en `400` — non bloquant pour le
 producteur (§ Ce que le producteur promet, n° 4) — jusqu'à ce qu'un ticket dédié
@@ -176,8 +179,9 @@ versions émises et leur ticket porteur. Tout ticket qui bouge `SCHEMA_VERSION` 
 jour **dans le même commit** — un lecteur qui y trouve une dernière version périmée en
 déduit un « prochain incrément légitime » déjà consommé, et deux formats incompatibles
 portent alors le même numéro chez le consommateur. Un garde mécanise l'exigence :
-`__tests__/sdd-telemetry-coherence.test.js` rougit si la version émise par
-`tools/review-log/write.mjs` n'est pas nommée ici.
+`__tests__/review-log-write-coherence.test.js` rougit si la version émise par
+`tools/review-log/write.mjs` n'est pas nommée ici (repris par SKILL-251 : le garde
+d'origine, dans un fichier de test de télémétrie, a été retiré avec lui par SKILL-156).
 
 Échappatoire prévue mais **non livrée** ici : quand le corpus dépassera le millier de
 cycles, ré-émettre tout à chaque appel deviendra bête. Le remède est un `GET` rendant

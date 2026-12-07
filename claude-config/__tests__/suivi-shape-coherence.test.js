@@ -43,6 +43,7 @@ import {
   readNormalized,
 } from './helpers/prompt-blocks.js';
 import { estBandeauDe } from './helpers/bandeau-supersession.js';
+import { ORDRE_RAISONS } from '../tools/suivi/render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -203,8 +204,14 @@ describe('S5 (SKILL-118) — le gabarit du plan ne porte aucun statut (D1)', () 
   // Ensemble déclaré EN DUR (D3 du dépôt : jamais dérivé du fichier contrôlé),
   // recopié du § Décision / « Gabarit du plan » de specs/skill-118.md.
   const CLES_ATTENDUES = [
+    // SKILL-262 (D1) : les tickets rattachés au plan et à faire, que
+    // l'absorption n'a pas pu placer — des ids nus, pas un statut.
+    'aMaturer',
     'alertes',
     'apres',
+    // SKILL-207 (Portée 3) : une maquette `{ titre, chemin }` — un lien, pas
+    // un statut.
+    'chemin',
     'cree',
     'etapes',
     'fichiers',
@@ -212,6 +219,14 @@ describe('S5 (SKILL-118) — le gabarit du plan ne porte aucun statut (D1)', () 
     'horsVagues',
     'humain',
     'id',
+    // SKILL-207 (Portée 3) : maquettes facultatives, au niveau du plan.
+    'maquettes',
+    // SKILL-214 (Portée 1) : la nature (`alerte` / `regle`) et la gravité
+    // (`haute` / `normale`) d'une alerte — sa forme, pas un statut. L'état d'un
+    // geste humain, lui, n'est PAS dans le plan : il est reporté par la page
+    // (`gestesFaits`), le plan ne donne au geste qu'un `id` de structure.
+    'gravite',
+    'nature',
     // SKILL-169 (Portée 4) : rattachement facultatif à une possibilité — un
     // id, pas un statut.
     'possibilite',
@@ -441,6 +456,9 @@ describe('S9 (SKILL-118) — `<sujet>` est le libellé, `<slug>` le nom de fichi
   // le contenu du brouillon passe désormais par une copie de travail hors dépôt.
   // Amendé par SKILL-169 : `<verdict>`, `<phrase>` et `<ID>` (neuf jetons) —
   // l'appel `render.mjs verdict` de l'Étape 3quinquies les substitue.
+  // Amendé par SKILL-273 : `<VOIE>` (dix jetons) — la forme de titre
+  // `<VOIE> · <sujet>` des conversations lancées par `/go`, que l'Étape 4
+  // rattache avec certitude (« Conversations ouvertes »).
   const JETONS_ATTENDUS = [
     '<chemin_main>',
     '<sha_precedent>',
@@ -451,13 +469,14 @@ describe('S9 (SKILL-118) — `<sujet>` est le libellé, `<slug>` le nom de fichi
     '<verdict>',
     '<phrase>',
     '<ID>',
+    '<VOIE>',
   ];
 
-  it('la section Substitutions déclare exactement les neuf jetons', () => {
+  it('la section Substitutions déclare exactement les dix jetons', () => {
     const declares = [...declaredTokens(contenu)].sort();
     expect(
       declares,
-      `${SKILL_FILE} doit déclarer les neuf jetons du skill, et eux seuls. ` +
+      `${SKILL_FILE} doit déclarer les dix jetons du skill, et eux seuls. ` +
         `Un jeton non déclaré est aussi un rouge de F3 ` +
         `(commands-shape-coherence.test.js) ; un jeton déclaré en trop ment ` +
         `sur ce que le skill substitue.`
@@ -878,8 +897,10 @@ describe('S20 (SKILL-144) — la table de placement porte les cinq cas de D3', (
   // doit pas être sauvé par une phrase qui le cite ailleurs.
   //
   // ⚠️ Mutation témoin (spec § Tests, S20) : retirer la rangée du cas 5 → rouge.
+  // Réécrit par SKILL-262 (D2, Test 16) : le cas 1 range en `aMaturer`, sans
+  // alerte. ⚠️ Mutation témoin : remettre `horsVagues` dans la rangée 1 → rouge.
   const CAS = [
-    [1, [/§ Portée non rédigé/, /horsVagues/, /à maturer avant placement/]],
+    [1, [/§ Portée non rédigé/, /aMaturer/]],
     [2, [/une seule voie non ✔/, /en queue/]],
     [3, [/aucune voie non ✔/, /première vague non entièrement ✔/]],
     [4, [/plusieurs vagues/, /ordonnées/, /plus tardive/]],
@@ -905,6 +926,14 @@ describe('S20 (SKILL-144) — la table de placement porte les cinq cas de D3', (
       }
     });
   }
+
+  it('(SKILL-262) la rangée du cas 1 ne range plus en `horsVagues` ni n’écrit l’alerte « à maturer avant placement »', () => {
+    const r = rangee(1);
+    expect(r, 'D2 de SKILL-262 : le cas 1 range en `aMaturer`, plus en `horsVagues`.').not.toMatch(/horsVagues/);
+    expect(r, 'D2 de SKILL-262 : l’alerte « à maturer avant placement » n’est plus écrite.').not.toMatch(
+      /à maturer avant placement/
+    );
+  });
 
   it('la règle de nommage des voies et vagues créées est présente', () => {
     const corps = section(/^##\s*Étape 3ter\b/).replace(/\*/g, '');
@@ -1037,18 +1066,21 @@ describe('S24 (SKILL-144, findings de revue) — lignes du cas 5, séparateurs, 
     expect(fautifs, `Séparateurs collés (titre setext) aux lignes ${fautifs}.`).toEqual([]);
   });
 
-  // Finding 3 : l'id d'exemple de l'alerte du cas 1 doit être celui que la
-  // sortie d'exemple range en `horsVagues`, pas un id d'un autre cas.
-  // ⚠️ Mutation témoin : remettre « NAV-20 » dans l'alerte du cas 1 → rouge.
-  it('l’alerte d’exemple du cas 1 porte l’id que la sortie range en horsVagues', () => {
+  // Finding 3 : l'id d'exemple du cas 1 doit être celui que la sortie
+  // d'exemple range, pas un id d'un autre cas. Réécrit par SKILL-262 (D2,
+  // Test 17) : plus d'alerte au cas 1 — l'id se lit dans « (ex. <ID>) » de la
+  // rangée, et sa ligne de sortie le range en `aMaturer`.
+  // ⚠️ Mutation témoin : sortie `ANALYTICS-13 → horsVagues` → rouge ; remettre
+  // « NAV-20 » dans la rangée du cas 1 → rouge.
+  it('l’id d’exemple du cas 1 a exactement une ligne de sortie, qui le range en aMaturer', () => {
     const brut = etape3terBrute();
     const r1 = brut.split('\n').find((l) => /^\|\s*1\s*\|/.test(l));
     expect(r1, "Pas de rangée « | 1 | » dans l'Étape 3ter.").toBeDefined();
-    const id = (r1.match(/«\s*([A-Z]+-\d+)\s*:/) || [])[1];
-    expect(id, "L'alerte d'exemple du cas 1 ne porte pas d'id.").toBeDefined();
+    const id = (r1.match(/\(ex\.\s*([A-Z]+-\d+)\)/) || [])[1];
+    expect(id, "La rangée du cas 1 ne porte pas d'id d'exemple « (ex. <ID>) ».").toBeDefined();
     const sortie = brut.split('\n').filter((l) => l.startsWith(`${id} →`));
-    expect(sortie.length, `La sortie d'exemple n'a pas de ligne pour ${id}.`).toBe(1);
-    expect(sortie[0]).toMatch(/horsVagues/);
+    expect(sortie.length, `La sortie d'exemple n'a pas exactement une ligne pour ${id}.`).toBe(1);
+    expect(sortie[0]).toMatch(/aMaturer/);
   });
 });
 
@@ -1082,6 +1114,8 @@ describe('S25 (SKILL-155) — écriture de l’agent hors de `<chemin_main>` (or
     ['Étape 2', /^##\s*Étape 2\b/],
     ['Étape 3bis', /^##\s*Étape 3bis\b/],
     ['Étape 3ter', /^##\s*Étape 3ter\b/],
+    // SKILL-207 : l'Étape 3sexies (`--maquette`) édite elle aussi `<copie>`.
+    ['Étape 3sexies', /^##\s*Étape 3sexies\b/],
     ['Étape 5', /^##\s*Étape 5\b/],
   ];
 
@@ -1131,6 +1165,7 @@ describe('S26 (SKILL-155) — commandes des parcours : extraire, deposer, promou
   for (const [nom, re] of [
     ['Étape 3bis', /^##\s*Étape 3bis\b/],
     ['Étape 3ter', /^##\s*Étape 3ter\b/],
+    ['Étape 3sexies', /^##\s*Étape 3sexies\b/], // SKILL-207
   ]) {
     it(`§ ${nom} porte, APRÈS son \`brouillon\`, un \`extraire\` vers <copie>, puis un \`deposer --empreinte\``, () => {
       const lignes = bashLignes(re, nom);
@@ -1177,6 +1212,7 @@ describe('S27 (SKILL-155) — relecture (`Read`) après chaque `extraire`', () =
     ['Étape 1', /^##\s*Étape 1\b/],
     ['Étape 3bis', /^##\s*Étape 3bis\b/],
     ['Étape 3ter', /^##\s*Étape 3ter\b/],
+    ['Étape 3sexies', /^##\s*Étape 3sexies\b/], // SKILL-207
   ]) {
     it(`§ ${nom} prescrit un \`Read\` de <copie> APRÈS \`extraire\``, () => {
       const brut = extractSection(contenu, re);
@@ -1248,12 +1284,14 @@ describe('S29 (SKILL-155) — bandeaux de supersession : D4 de skill-143 et skil
 // l'annulation (`/suivi --annuler`) reste offerte jusqu'à la clôture du geste.
 // ---------------------------------------------------------------------------
 
-describe('S30 (SKILL-163) — les trois gestes d’écriture promeuvent sans attendre, et nomment l’annulation', () => {
+describe('S30 (SKILL-163, SKILL-207) — les quatre gestes d’écriture promeuvent sans attendre, et nomment l’annulation', () => {
   // ⚠️ Mutation témoin : retirer `/suivi --annuler` de l'Étape 3bis → rouge.
+  // SKILL-207 : `--maquette` (Étape 3sexies) est le quatrième geste.
   for (const [nom, re] of [
     ['Étape 2', /^##\s*Étape 2\b/],
     ['Étape 3bis', /^##\s*Étape 3bis\b/],
     ['Étape 3ter', /^##\s*Étape 3ter\b/],
+    ['Étape 3sexies', /^##\s*Étape 3sexies\b/],
   ]) {
     it(`§ ${nom} enchaîne \`promouvoir\` sans attendre et nomme \`/suivi --annuler\``, () => {
       const corps = section(re);
@@ -1280,7 +1318,7 @@ describe('S31 (SKILL-163) — l’Étape 3quater (`--annuler`) existe et appelle
 
   it('la table des modes déclare `--annuler`', () => {
     expect(aplati).toMatch(/\|\s*`\/suivi --annuler`\s*\|/);
-    expect(aplati, '« Quatre modes » est devenu cinq (SKILL-165).').toMatch(/Cinq modes/);
+    expect(aplati, '« Cinq modes » est devenu six (SKILL-207).').toMatch(/Six modes/);
   });
 });
 
@@ -1397,11 +1435,144 @@ describe('S42 (SKILL-169) — § Étape 1 : en mode `--fermer`, les plans fermé
 
 describe('S43 (SKILL-169) — la table des modes : `--fermer` recueille le verdict', () => {
   // ⚠️ Mutation témoin : retirer « verdict » de la ligne `/suivi --fermer` → rouge.
-  it('la ligne `/suivi --fermer` mentionne le verdict, et « Cinq modes » reste', () => {
+  it('la ligne `/suivi --fermer` mentionne le verdict, et « Six modes » (SKILL-207) reste', () => {
     const ligne = contenu.split('\n').find((l) => /^\|\s*`\/suivi --fermer`\s*\|/.test(l));
     expect(ligne, 'aucune ligne `/suivi --fermer` dans la table des modes').toBeTruthy();
     expect(ligne).toMatch(/recueille, ou reprend, le verdict facultatif/);
-    expect(aplati).toMatch(/Cinq modes, et aucun autre/);
+    expect(aplati).toMatch(/Six modes, et aucun autre/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S48 — SKILL-207 (specs/skill-207.md, § Tests, « shape ») : `/suivi
+// --maquette`, quatrième geste d'écriture, et la clé `maquettes` du plan.
+// ---------------------------------------------------------------------------
+
+describe('S48 (SKILL-207) — `/suivi --maquette` : mode, Étape 3sexies, quatre gestes', () => {
+  // ⚠️ Mutation témoin : retirer la ligne `/suivi --maquette` de la table → rouge.
+  it('la table des modes porte une ligne `/suivi --maquette`', () => {
+    expect(contenu).toMatch(/^\|\s*`\/suivi --maquette /m);
+  });
+
+  // ⚠️ Mutation témoin : ajouter `--replan-date` au `brouillon` de l'Étape
+  // 3sexies → rouge (rattacher une maquette n'est pas un redécoupage).
+  it('§ Étape 3sexies : ses blocs `bash` portent `brouillon --plan` SANS `--replan-date`, `extraire`, `deposer`, `promouvoir`, `abandonner`', () => {
+    const brut = extractSection(contenu, /^##\s*Étape 3sexies\b/);
+    expect(brut, "Aucune section « Étape 3sexies » — ce test n'a rien vérifié.").not.toBeNull();
+    const lignes = extractFencedBlocks(brut, 'bash').flatMap((b) => b.split('\n'));
+    const brouillons = lignes.filter((l) => /render\.mjs" brouillon --plan/.test(l));
+    expect(brouillons.length, "l'Étape 3sexies n'invoque pas `brouillon`").toBeGreaterThan(0);
+    for (const l of brouillons) expect(l, '`brouillon` sans `--replan-date` à l’Étape 3sexies').not.toContain('--replan-date');
+    for (const verbe of ['extraire', 'deposer', 'promouvoir', 'abandonner']) {
+      expect(
+        lignes.some((l) => new RegExp(`render\\.mjs" ${verbe} `).test(l)),
+        `l'Étape 3sexies n'invoque pas \`${verbe}\` dans un bloc bash`
+      ).toBe(true);
+    }
+  });
+
+  // ⚠️ Mutation témoin : retirer « Pas d'Étape 6 » de l'Étape 3sexies → rouge.
+  it('§ Étape 3sexies : le corps cite `Glob`, `Read`, `référence`, `/send`, Étapes 0, 1, 7 et « Pas d’Étape 6 »', () => {
+    const corps = section(/^##\s*Étape 3sexies\b/);
+    for (const m of ['Glob', '`Read`', 'référence', '/send', 'Étape 0', 'Étape 1', 'Étape 7', "Pas d'Étape 6"]) {
+      expect(corps, `§ Étape 3sexies ne cite pas « ${m} »`).toContain(m);
+    }
+  });
+
+  // ⚠️ Mutation témoin : retirer le paragraphe sur le geste ouvert → rouge.
+  it('§ Étape 3sexies nomme l’amendement d’un geste déjà ouvert, et son coût', () => {
+    const corps = section(/^##\s*Étape 3sexies\b/);
+    expect(corps).toMatch(/geste (?:d['’]écriture )?(?:déjà )?ouvert[^.]*amend/i);
+    expect(corps).toMatch(/le plan entier/);
+  });
+
+  // ⚠️ Mutation témoin : laisser « trois » dans un de ces trois sites → rouge.
+  it('« quatre » gestes : paragraphe de l’invariant, ligne `/suivi init`, première puce des § Règles strictes', () => {
+    const invariant = contenu.split(/\n\n/).find((p) => /\*\*gestes d['’]écriture\*\*/.test(p));
+    expect(invariant, 'paragraphe « **gestes d’écriture** » introuvable').toBeTruthy();
+    expect(platir(invariant)).toMatch(/quatre \*\*gestes d['’]écriture\*\*/);
+    expect(invariant).toContain('--maquette');
+
+    const init = contenu.split('\n').find((l) => /^\|\s*`\/suivi init`\s*\|/.test(l));
+    expect(init, 'aucune ligne `/suivi init` dans la table des modes').toBeTruthy();
+    expect(init).toMatch(/Premier des quatre gestes/);
+
+    const brut = extractSection(contenu, /^##\s*Règles strictes\b/);
+    expect(brut, 'Aucune section « Règles strictes ».').not.toBeNull();
+    const premiere = brut.split(/\n(?=- )/).find((p) => p.startsWith('- '));
+    expect(premiere, 'aucune puce dans § Règles strictes').toBeTruthy();
+    expect(platir(premiere)).toContain('--maquette');
+    expect(platir(premiere)).toMatch(/quatre gestes/);
+  });
+
+  // ⚠️ Mutation témoin : retirer `--maquette` de la ligne `/suivi --annuler` → rouge.
+  it('la ligne `/suivi --annuler` et § Étape 3quater citent `--maquette`', () => {
+    const annuler = contenu.split('\n').find((l) => /^\|\s*`\/suivi --annuler`\s*\|/.test(l));
+    expect(annuler, 'aucune ligne `/suivi --annuler` dans la table des modes').toBeTruthy();
+    expect(annuler).toContain('--maquette');
+    expect(section(/^##\s*Étape 3quater\b/)).toContain('--maquette');
+  });
+
+  // ⚠️ Mutation témoin : retirer `3sexies` de l'Étape 7, ou « maquette
+  // introuvable » de l'Étape 4, ou `--maquette` du § Régimes → rouge.
+  it('§ Étape 7 cite `3sexies`, § Étape 4 `maquette introuvable`, § Régimes `--maquette`', () => {
+    expect(section(/^##\s*Étape 7\b/)).toContain('3sexies');
+    expect(section(/^##\s*Étape 4\b/)).toContain('maquette introuvable');
+    expect(section(/^##\s*Régimes\b/)).toContain('--maquette');
+  });
+
+  // Revue, finding 1 : un worktree rangé SOUS `<chemin_main>`
+  // (`.claude/worktrees/<nom>`) recoupe « absolu sous `<chemin_main>` ». Le
+  // constat du worktree passe d'abord, et la règle de priorité est écrite.
+  // ⚠️ Mutation témoin : remettre la puce « absolu sous `<chemin_main>` » avant
+  // celle du worktree, ou retirer « le plus profond » → rouge.
+  it('§ Étape 3sexies, point 1 : le worktree est constaté AVANT « sous `<chemin_main>` », même imbriqué', () => {
+    const brut = extractSection(contenu, /^##\s*Étape 3sexies\b/);
+    expect(brut, "Aucune section « Étape 3sexies » — ce test n'a rien vérifié.").not.toBeNull();
+    const debut = brut.indexOf('1. **Constater le fichier**');
+    const fin = brut.indexOf('\n2. ', debut);
+    expect(debut, 'point 1 « Constater le fichier » introuvable').toBeGreaterThanOrEqual(0);
+    const point1 = brut.slice(debut, fin);
+    const puceWorktree = point1.search(/^\s*- [^\n]*worktree/m);
+    const puceMain = point1.search(/^\s*- `<chemin>` absolu sous `<chemin_main>`/m);
+    expect(puceWorktree, 'aucune puce « worktree » au point 1').toBeGreaterThanOrEqual(0);
+    expect(puceMain, 'aucune puce « absolu sous `<chemin_main>` » au point 1').toBeGreaterThanOrEqual(0);
+    expect(puceWorktree, 'la puce du worktree doit précéder celle de `<chemin_main>`').toBeLessThan(puceMain);
+    const plat = platir(point1);
+    expect(plat).toMatch(/le plus profond/);
+    expect(plat).toContain('.claude/worktrees/');
+  });
+
+  // Revue, finding 2 : § Étape 5, point 3 (le brouillon) énumère les gestes où
+  // l'outil copie le plan en brouillon.
+  // ⚠️ Mutation témoin : retirer `--maquette` du point 3 → rouge.
+  it('§ Étape 5, point 3 (le brouillon) cite `--maquette` et l’Étape 3sexies', () => {
+    const brut = extractSection(contenu, /^##\s*Étape 5\b/);
+    expect(brut, 'Aucune section « Étape 5 ».').not.toBeNull();
+    const point3 = brut.split(/\n\n/).find((p) => p.startsWith('**3. Le brouillon**'));
+    expect(point3, 'point « **3. Le brouillon** » introuvable').toBeTruthy();
+    expect(point3).toContain('--maquette');
+    expect(point3).toContain('3sexies');
+  });
+
+  // ⚠️ Mutation témoin : retirer « maquette pas encore sur main » de l'Étape 4
+  // ou du § Régimes → rouge.
+  it('§ Étape 4 et § Régimes nomment la dérive « maquette pas encore sur main »', () => {
+    expect(section(/^##\s*Étape 4\b/)).toContain('maquette pas encore sur main');
+    expect(section(/^##\s*Régimes\b/)).toContain('maquette pas encore sur main');
+  });
+
+  // ⚠️ Mutation témoin : retirer « à ne pas recopier » du paragraphe de
+  // `maquettes` sous le gabarit → rouge.
+  it('§ Gabarit du plan cite `maquettes`, et « à ne pas recopier » dans le même paragraphe', () => {
+    const brut = extractSection(contenu, /^##\s*Gabarit du plan\b/);
+    expect(brut, 'Aucune section « Gabarit du plan ».').not.toBeNull();
+    const paragraphe = brut
+      .replace(/```[\s\S]*?```/g, ' ')
+      .split(/\n\n/)
+      .find((p) => p.includes('`maquettes`'));
+    expect(paragraphe, 'aucun paragraphe de § Gabarit du plan ne nomme `maquettes`').toBeTruthy();
+    expect(platir(paragraphe)).toMatch(/à ne pas recopier/);
   });
 });
 
@@ -1581,4 +1752,205 @@ describe('S36 (SKILL-163) — bandeaux de supersession : SKILL-118 D4, SKILL-143
       ).toBe(true);
     });
   }
+});
+
+describe('S49 (SKILL-231) — /suivi : au plus 3 voies actives, escalade, disjonction refaite, maturation de la vague', () => {
+  // Les gardes de FORME du texte ; la mécanique vit dans `render.mjs`, testée par
+  // `suivi-render-coherence.test.js` (A85 à A90).
+
+  it('§ Étape 4 : l’ordre des raisons écrit dans « Commande par voie » est celui que `deriverEtat` code (`ORDRE_RAISONS`)', () => {
+    // ⚠️ Mutation : permuter deux raisons dans la ligne « Ordre des raisons » du skill → rouge ;
+    // permuter deux entrées de la table `RAISONS` de render.mjs → rouge.
+    const corps = section(/^##\s*Étape 4\b/);
+    const ligne = corps.match(/\*\*Ordre des raisons\*\*[^.]*\./);
+    expect(ligne, 'la ligne « **Ordre des raisons** » est absente de l’Étape 4').not.toBeNull();
+    const ecrites = [...ligne[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    expect(ecrites).toEqual(ORDRE_RAISONS);
+  });
+
+  it('§ Étape 4 : la table des drapeaux porte `--escalations-lues`, `--escalade`, `--disjoint`, `--recouvre`', () => {
+    // ⚠️ Mutation : retirer la ligne `--escalade` de la table → rouge.
+    const corps = section(/^##\s*Étape 4\b/);
+    for (const drapeau of ['--escalations-lues', '--escalade', '--disjoint', '--recouvre']) {
+      expect(corps, `${drapeau} absent de la table de l'Étape 4`).toMatch(new RegExp(`\\| (?:\`[^\`]+\` / )?\`${drapeau}\``));
+    }
+    expect(corps).toContain('node "$HOME/.claude/tools/backlog/backlog.mjs" escalations');
+    expect(corps).toMatch(/pour ce rendu/);
+  });
+
+  it('§ Étape 4, contrat : la limite de 3, la voie arrêtée sur escalade, et les trois données reportées', () => {
+    // ⚠️ Mutation : retirer « au plus 3 » → rouge ; retirer l'une des trois données → rouge.
+    const corps = section(/^##\s*Étape 4\b/);
+    expect(corps).toMatch(/au plus 3 voies actives/);
+    expect(corps).toMatch(/arrêtée sur escalade/);
+    for (const donnee of ['escaladees', 'aRevoir', 'recouvrements']) {
+      expect(corps, `${donnee} absent du contrat de l'Étape 4`).toContain(`\`${donnee}\``);
+    }
+    expect(corps).toMatch(/« Voies libres » = voies lançables après la limite/);
+  });
+
+  it('§ Étape 3 : pour chaque « disjonction à refaire », la § Portée re-maturée ET celle du traitant, contre toutes les voies non `✔`, puis `--disjoint` / `--recouvre`', () => {
+    // ⚠️ Mutation : retirer la mention du traitant (`Traitée par`) → rouge ; retirer « bridées comprises » → rouge.
+    const corps = section(/^##\s*Étape 3\b/);
+    expect(corps).toContain('disjonction à refaire');
+    expect(corps).toContain('→ Traitée par');
+    expect(corps).toMatch(/toutes les voies non `✔`[^.]*bridées comprises/);
+    expect(corps).toContain('--disjoint');
+    expect(corps).toContain('--recouvre');
+    expect(corps).toMatch(/pas un `--replan`/);
+    expect(corps).toContain('--escalations-lues');
+  });
+
+  it('§ Étape 2 (point 4) et § Règles strictes : maturer toute la vague avant les runs, par la procédure sous verrou de `/sdd-run-lot` Étape 2 (SKILL-230)', () => {
+    // ⚠️ Mutation : retirer le renvoi à la procédure sous verrou → rouge.
+    for (const re of [/^##\s*Étape 2\b/, /^##\s*Règles strictes\b/]) {
+      const corps = section(re);
+      expect(corps, `${re} : la consigne de maturation est absente`).toMatch(/un seul `\/mature`/);
+      expect(corps, `${re} : la procédure sous verrou n'est pas nommée`).toMatch(/commands\/sdd-run-lot\.md[^.]*Étape 2/);
+      expect(corps).toContain('SKILL-230');
+      expect(corps).toMatch(/re-maturation qui répond à une escalade/);
+    }
+  });
+
+  it('§ Régimes : une ligne par nouveau régime (limite, escalade, disjonction à refaire, recouvrement)', () => {
+    // ⚠️ Mutation : retirer l'une des quatre lignes → rouge.
+    const corps = section(/^##\s*Régimes\b/);
+    expect(corps).toMatch(/\| \*\*plus de 3 voies lançables\*\*/);
+    expect(corps).toMatch(/\| \*\*voie arrêtée sur une escalade\*\*/);
+    expect(corps).toMatch(/\| \*\*voie dont la disjonction est à refaire\*\*/);
+    expect(corps).toMatch(/\| \*\*voie en recouvrement\*\*/);
+  });
+});
+
+describe('S50 (SKILL-262) — /suivi : `aMaturer`, conversion de l’ancienne forme, sorties `wont` / `parked` (Tests 19 à 21)', () => {
+  // Les gardes de FORME du texte ; la mécanique de la clé (validation, état,
+  // page) vit dans `render.mjs` et `page.html`, testée par
+  // `suivi-render-coherence.test.js` (A91 à A95).
+
+  /** Les paragraphes BRUTS de l'Étape 3ter (séparés par une ligne vide), aplatis, sans `*`. */
+  function paragraphes3ter() {
+    return etape3terBrute()
+      .split(/\n\s*\n/)
+      .map((p) => platir(p).replace(/\*/g, '').trim())
+      .filter(Boolean);
+  }
+
+  it('§ Étape 3ter : la conversion de l’ancienne forme (D4) est écrite, alerte en chaîne ou objet', () => {
+    // ⚠️ Mutation : retirer le paragraphe de conversion → rouge.
+    const MOTIFS = [/ancienne forme/i, /`horsVagues`/, /à maturer avant placement/, /`aMaturer`/, /`texte`/, /convertie/];
+    const porteurs = paragraphes3ter().filter((p) => MOTIFS.every((m) => m.test(p)));
+    expect(
+      porteurs.length,
+      'D4 de SKILL-262 : un paragraphe de l’Étape 3ter dit la conversion de l’ancienne forme ' +
+        '(entrée de `horsVagues` + alerte « <ID> : à maturer avant placement », en chaîne ou ' +
+        'objet par son `texte`) vers `aMaturer`.'
+    ).toBeGreaterThan(0);
+  });
+
+  it('§ Étape 3ter : une entrée `wont` est retirée de `aMaturer` ; une entrée `parked` y reste (D3)', () => {
+    // ⚠️ Mutation : retirer la phrase des sorties `wont` / `parked` → rouge.
+    const corps = section(/^##\s*Étape 3ter\b/).replace(/\*/g, '');
+    expect(corps, 'D3 de SKILL-262 : une entrée `wont` est retirée de `aMaturer`.').toMatch(
+      /`wont`[^.]*retirée de `aMaturer`/
+    );
+    expect(corps, 'D3 de SKILL-262 : une entrée `parked` reste, jamais placée.').toMatch(/`parked`[^.]*reste[^.]*jamais placée/);
+  });
+
+  it('§ Régimes : la rangée « candidat dont la spec n’a pas de § Portée rédigé » porte `aMaturer`', () => {
+    // ⚠️ Mutation : remettre `horsVagues` à la place de `aMaturer` dans la rangée → rouge.
+    const corps = section(/^##\s*Régimes\b/);
+    expect(corps).toMatch(/candidat dont la spec n['’]a pas de § Portée rédigé\**\s*\|[^|]*`aMaturer`/);
+  });
+});
+
+describe('S51 (SKILL-262, findings de revue) — gardes d’entrée de l’Étape 3ter, « terminé » de `aMaturer`', () => {
+  // Finding 1 : la conversion de l'ancienne forme (D4) et le retrait d'une
+  // entrée `wont` (D3) ne sont pas des candidats (point 1 les exclut). Les
+  // phrases qui ouvrent ou bornent l'Étape 3ter — « sans candidat, ne fait
+  // rien », l'annonce de l'Étape 3, la ligne du fil — doivent les réserver,
+  // sans quoi elles ne se déclenchent jamais seules.
+
+  it('§ Étape 3ter : la garde « ne fait rien » réserve la conversion de l’ancienne forme et le retrait `wont`', () => {
+    // ⚠️ Mutation : remettre « Sans candidat, cette étape ne fait rien. » → rouge.
+    const phrases = phrasesDe(etape3terBrute())
+      .map((p) => p.replace(/\*/g, ''))
+      .filter((p) => /ne fait rien/.test(p));
+    expect(phrases.length, "L'Étape 3ter ne dit plus quand elle ne fait rien — ce test n'a rien vérifié.").toBeGreaterThan(0);
+    for (const p of phrases) {
+      expect(p, 'Finding 1 : une conversion de l’ancienne forme suffit à faire jouer l’Étape 3ter.').toMatch(/ancienne forme/);
+      expect(p, 'Finding 1 : un retrait `wont` suffit à faire jouer l’Étape 3ter.').toMatch(/`wont`/);
+    }
+  });
+
+  it('§ Étape 3 : l’enchaînement n’annonce pas l’Étape 3ter comme bornée aux seuls tickets en attente', () => {
+    // ⚠️ Mutation : remettre « Étape 3ter (absorber les tickets en attente, s'il y en a) » → rouge.
+    const corps = section(/^##\s*Étape 3\b/).replace(/\*/g, '');
+    const m = corps.match(/Étape 3ter \(([^)]*)\)/);
+    expect(m, "L'Étape 3 n'annonce plus l'Étape 3ter entre parenthèses — ce test n'a rien vérifié.").not.toBeNull();
+    expect(m[1], 'Finding 1 : l’annonce de l’Étape 3ter couvre aussi `aMaturer`.').toMatch(/`aMaturer`/);
+    expect(m[1], 'Finding 1 : l’annonce de l’Étape 3ter couvre la conversion de l’ancienne forme.').toMatch(/ancienne forme/);
+  });
+
+  it('§ Étape 7 et § Étape 3ter : le fil a une ligne par conversion de l’ancienne forme et par retrait `wont`', () => {
+    // ⚠️ Mutation : remettre « Quand l'Étape 3ter a au moins un candidat, ses lignes — une par candidat » seul → rouge.
+    const e7 = section(/^##\s*Étape 7\b/).replace(/\*/g, '');
+    expect(e7, 'Finding 1 : l’Étape 7 admet la ligne d’une conversion de l’ancienne forme.').toMatch(/ancienne forme/);
+    expect(e7, 'Finding 1 : l’Étape 7 admet la ligne d’un retrait `wont`.').toMatch(/`wont`/);
+    const fil = phrasesDe(etape3terBrute())
+      .map((p) => p.replace(/\*/g, ''))
+      .filter((p) => /Le fil reçoit/.test(p));
+    expect(fil.length, "L'Étape 3ter ne dit plus ce que reçoit le fil — ce test n'a rien vérifié.").toBeGreaterThan(0);
+    for (const p of fil) {
+      expect(p).toMatch(/ancienne forme/);
+      expect(p).toMatch(/`wont`/);
+    }
+  });
+
+  // Finding 2 : D6 ne retient le plan que pour les entrées de `aMaturer` ni
+  // livrées, ni `wont`, ni `parked` (`aMaturerRetenus` de render.mjs). Toute
+  // phrase qui lie `aMaturer` à « terminé » doit porter les trois exclusions.
+  const EXCLUSIONS = [
+    [/livr/, 'livrée'],
+    [/`wont`/, '`wont`'],
+    [/`parked`/, '`parked`'],
+  ];
+  function exigeExclusions(texte, lieu) {
+    expect(texte, `${lieu} : aucun « terminé » — ce test n'a rien vérifié.`).toMatch(/terminé/);
+    for (const [re, nom] of EXCLUSIONS) {
+      expect(texte, `Finding 2 : ${lieu} — une entrée ${nom} de \`aMaturer\` ne retient pas le plan (D6).`).toMatch(re);
+    }
+  }
+
+  it('§ Régimes : la rangée du cas 1 ne retient « terminé » que pour les entrées ni livrées, ni `wont`, ni `parked`', () => {
+    // ⚠️ Mutation : remettre « le plan n'est pas terminé tant qu'il y reste » → rouge.
+    const ligne = contenu
+      .split('\n')
+      .find((l) => /^\|\s*\*\*candidat dont la spec n['’]a pas de § Portée rédigé/.test(l));
+    expect(ligne, 'Pas de rangée « candidat dont la spec n’a pas de § Portée rédigé ».').toBeDefined();
+    exigeExclusions(ligne, 'la rangée Régimes du cas 1');
+  });
+
+  it('§ Gabarit du plan : le paragraphe `horsVagues` / `aMaturer` ne retient « terminé » que pour les entrées comptées', () => {
+    // ⚠️ Mutation : remettre « un plan qui en a n'est pas terminé » → rouge.
+    const brut = extractSection(contenu, /^##\s*Gabarit du plan\b/);
+    expect(brut, 'Aucune section « Gabarit du plan ».').not.toBeNull();
+    const par = brut
+      .split(/\n\s*\n/)
+      .map((p) => platir(p).replace(/\*/g, ''))
+      .find((p) => /ne portent pas la même population/.test(p));
+    expect(par, 'Pas de paragraphe « `horsVagues` et `aMaturer` ne portent pas la même population ».').toBeDefined();
+    exigeExclusions(par, 'le paragraphe du gabarit du plan');
+  });
+
+  it('§ Étape 3quinquies : la définition de « terminé » exclut aussi les entrées livrées', () => {
+    // ⚠️ Mutation : retirer « livrée » de la tête de l'Étape 3quinquies → rouge.
+    const brut = extractSection(contenu, /^##\s*Étape 3quinquies\b/);
+    expect(brut, 'Aucune section « Étape 3quinquies ».').not.toBeNull();
+    const par = brut
+      .split(/\n\s*\n/)
+      .map((p) => platir(p).replace(/\*/g, ''))
+      .find((p) => /`aMaturer`/.test(p));
+    expect(par, "L'Étape 3quinquies ne nomme plus `aMaturer`.").toBeDefined();
+    exigeExclusions(par, 'la tête de l’Étape 3quinquies');
+  });
 });

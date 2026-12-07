@@ -63,6 +63,8 @@ l'orchestrateur défait ce que son Étape 5.5 a posé, et **seulement** cela :
 la garantie écrite en tête de l'Étape 5.5 : le worktree forké de `main` voit
 déjà le ticket en `wip`, et le `merge` de `/send` a un `wip` à promouvoir.
 
+> ⚠️ **Supersédé par SKILL-162** : la cause racine, que ce D3 disait non établie, l'est désormais — un refus transitoire se rejoue après une pause, deux fois au plus (`specs/skill-162.md`).
+
 **D3 — Aucun rejeu automatique, ni dans `/sdd-run-ticket` ni dans
 `/sdd-run-lot`.** La cause racine du refus n'est pas établie (§ Problème) : un
 rejeu serait un pari sur un transitoire. Aujourd'hui le `wip` orphelin fait pis

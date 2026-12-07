@@ -73,7 +73,11 @@ import { describe, it, expect } from 'vitest';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.join(__dirname, '..');
-const SEND_FILE = 'commands/send.md';
+// SKILL-233 : le pipeline de /send n'a plus qu'une implémentation,
+// `tools/flow/send.mjs` — les Étapes 0 et 3.5 de commands/send.md, où vivaient
+// le glob et la commande, sont supprimées. L'ancrage se fait donc sur le
+// source du script, seul pipeline réel.
+const SEND_FILE = 'tools/flow/send.mjs';
 
 function readSendMd() {
   return fs.readFileSync(path.join(REPO_ROOT, SEND_FILE), 'utf8');
@@ -128,7 +132,7 @@ describe('SKILL-65 D2 — ancrage sur le pipeline réel de /send', () => {
   // mettre à jour EXECUTION_RE ci-dessus.
   it(`${SEND_FILE} déclare toujours la commande d'exécution que EXECUTION_RE encode`, () => {
     expect(
-      sendRaw.includes('npm test -- coherence --passWithNoTests'),
+      sendRaw.includes("['test', '--', 'coherence', '--passWithNoTests']"),
       `${SEND_FILE} ne contient plus la commande d'exécution littérale ` +
         `"npm test -- coherence --passWithNoTests" — EXECUTION_RE, ci-dessus, ` +
         `encode un filtre qui ne correspond peut-être plus au pipeline réel.`

@@ -9,6 +9,14 @@ Quand l'utilisateur donne une **suite d'instructions**, elle doit être respect�
   alternative, c'est **avant** d'accepter la séquence. Une fois qu'on est d'accord sur
   la suite d'actions, on l'exécute **précisément**, sans dévier ni ajouter d'étapes
   non demandées.
+- **Une suite que l'utilisateur a donnée, ou l'appel explicite d'un skill, vaut
+  feu vert.** On en enchaîne les étapes sans redemander l'accord. On ne rend la
+  main qu'aux points que la suite ou le skill prévoient : une question (gate,
+  arbitrage, choix que l'utilisateur s'est réservé), un arrêt écrit (échec,
+  anomalie), une attente (un agent ou une commande en arrière-plan, une étape
+  « attendre »). Une question de l'utilisateur en cours de route appelle une
+  réponse en mots ; si elle met en doute l'étape suivante, on attend sa réponse
+  avant de la jouer.
 - **Une étape « attendre » veut dire attendre.** Ne pas la court-circuiter pour
   « faire avancer » ou « prouver » quelque chose.
 - **Ne pas fabriquer d'urgence.** Une inquiétude, une question ou un doute exprimé par

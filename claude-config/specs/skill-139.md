@@ -280,6 +280,10 @@ dépassement.
 > un dépôt **deviné**, sous la clé `dépôt ambigu` (D2, cas 9 à 11). Reste
 > vivant : les cas 7, 8 et 12 à 14.
 
+> ⚠️ **Supersédé par SKILL-236** : `(i)` a quitté la gate avec la gate
+> elle-même — un id ambigu fait échouer `resolve` ; le chemin nominal reste
+> sans question, et le dosage n'a plus de gate à ne pas désarmer.
+
 Tous dans `__tests__/recap-bandeau-gate-coherence.test.js`. Chaque cas nomme en
 commentaire la mutation qui doit le faire rougir.
 

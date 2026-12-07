@@ -646,14 +646,18 @@ describe('SKILL-158 — câblage dans la prose', () => {
     return platir(s);
   }
 
-  it('(p1) send.md § Étape 3 nomme l’outil et garde l’arrêt ; § Règles strictes porte l’exception', () => {
-    const e3 = section('commands/send.md', /^## Étape 3 — Rebase sur main/);
-    expect(e3).toContain('regen-generated.mjs');
-    expect(e3).toMatch(/\*\*stopper/);
+  // SKILL-233 : l'Étape 3 de send.md (pipeline en prose) est supprimée — le
+  // rebase et l'appel de l'outil sont joués par `tools/flow/send.mjs`, gardé
+  // par flow-send-coherence (« conflit, outil regen absent → 4 », « conflit hors
+  // artefacts générés → 4 », « conflit résolu par regen → … 0 »). La prose
+  // garde le nom de l'outil, l'arrêt et la relance, dans la section du script ;
+  // l'exception de la ligne d'exit des Règles strictes tombe avec l'étape.
+  it('(p1) send.md § Pipeline `send.mjs` nomme l’outil, l’arrêt sur `4` et la relance', () => {
+    const p = section('commands/send.md', /^## Pipeline `send\.mjs`/);
+    expect(p).toContain('regen-generated.mjs');
+    expect(p).toMatch(/\*\*stopper/);
     // Conflit mixte : après résolution des fichiers bloquants, on RELANCE l'outil.
-    expect(e3).toMatch(/relancer l['’]outil/);
-    const regles = section('commands/send.md', /^## Règles strictes/);
-    expect(regles).toMatch(/Exit code non-zéro[^]*regen-generated\.mjs/);
+    expect(p).toMatch(/Sur `4`[^]*relancer l['’]outil/);
   });
 
   it('(p2) sync.md § Étape 2 nomme l’outil et garde l’arrêt ; § Règles strictes porte l’exception', () => {
@@ -665,13 +669,13 @@ describe('SKILL-158 — câblage dans la prose', () => {
     expect(regles).toMatch(/Exit code non-zéro[^]*regen-generated\.mjs/);
   });
 
-  it('(p3) sdd-run-ticket.md § Étape 6.7 : plus de `git show main:<fichier>`, renvoi à /send, préfixe étendu à l’outil', () => {
+  // SKILL-233 : l'Étape 6.7 lance toujours le script — plus de commandes de
+  // send.md jouées à la main, donc plus de préfixe `cd` à étendre à l'outil.
+  it('(p3) sdd-run-ticket.md § Étape 6.7 : plus de `git show main:<fichier>`, l’outil joué par le script, `4` = vrai conflit', () => {
     const s = section('commands/sdd-run-ticket.md', /^## Étape 6\.7 — Intégration/);
     expect(s).not.toContain('git show main:<fichier>');
-    expect(s).toMatch(/`\/send`[^.]*son Étape 3/);
-    const m = /chaque commande[^]*?porte le même `cd "<WORKTREE_IMPL>" && `/.exec(s);
-    expect(m, 'la règle du préfixe `cd "<WORKTREE_IMPL>" && ` est introuvable').not.toBeNull();
-    expect(m[0]).toContain('regen-generated.mjs');
+    expect(s).toMatch(/le script le résout lui-même \(`regen-generated\.mjs`\)/);
+    expect(s).toMatch(/Code `4` → un vrai conflit → \*\*arrête et signale\*\*/);
   });
 
   it('(p4) impl-same.md Étape 0.1 nomme l’outil', () => {

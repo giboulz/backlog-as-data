@@ -261,6 +261,73 @@ export function buildEscaladeDef(shared = ESCALADE_SHARED) {
   return { name: ESCALADE.name, filename: `${ESCALADE.name}.md`, content };
 }
 
+// --- Relecteur d'écran (SKILL-245) -------------------------------------------
+//
+// Problème (specs/skill-245.md, § Problème) : les relecteurs vierges des revues
+// d'écran (`steps/revue-commun.md`, § Le lancement des relecteurs, pour
+// `/refonte-ecran` et les fondations de `/axes-site`, plus la lecture vierge de
+// `/axes-site --relire`) étaient des agents `general-purpose` : ils héritaient du
+// modèle ET de l'effort de la session qui lance la revue — même défaut que celui
+// que SKILL-23 a fermé pour `sdd-reviewer`. Décision (D1, D2) : un agent-def
+// DÉDIÉ, `agents/relecteur-ecran.md`, épinglé `model: opus` / `effort: high`,
+// émis par ce même générateur (troisième entrée spéciale, après REVIEWER et
+// ESCALADE). Un agent inconnu de la session est un arrêt d'anomalie côté skills,
+// jamais un repli sur un autre type d'agent.
+export const RELECTEUR_ECRAN = Object.freeze({
+  name: 'relecteur-ecran',
+  model: 'opus',
+  effort: 'high',
+  description:
+    "Relecteur vierge de revue d'écran, épinglé à un réglage fort fixe " +
+    '(model opus, effort high) indépendant du modèle/effort de la session ' +
+    "orchestratrice. Généré ; invoqué par steps/revue-commun.md (/refonte-ecran " +
+    "et fondations de /axes-site) et par /axes-site --relire via subagent_type.",
+});
+
+// ⛔ `tools:` est un littéral PROPRE — jamais un alias de `SHARED.tools`, de
+// `REVIEWER_SHARED.tools` ni de `ESCALADE_SHARED.tools` (même raison que
+// SKILL-119/120). Bash pour son propre Playwright en Node, Write pour son
+// rapport, WebFetch et WebSearch pour la recherche (rôle 2) et les références du
+// domaine ; ni `Agent` (il ne spawne rien), ni `Skill`, ni `EnterWorktree` (il
+// n'écrit que dans le dossier que son prompt lui donne).
+export const RELECTEUR_ECRAN_SHARED = Object.freeze({
+  tools: 'Read, Grep, Glob, Bash, PowerShell, Write, Edit, WebFetch, WebSearch, ToolSearch',
+  body: [
+    SENTINEL,
+    '<!-- Régénérer : node tools/agent-defs/generate.mjs',
+    '     Cohérence vérifiée par __tests__/agent-defs-coherence.test.js (npm test). -->',
+    '',
+    "Relecteur vierge de revue d'écran.",
+    '',
+    'Ta tâche concrète — le rôle que tu tiens, le dossier de revue où tu travailles, la',
+    "consigne à suivre — arrive dans le **prompt d'invocation** de la commande qui te",
+    "lance (`steps/revue-commun.md`, § Le lancement des relecteurs, ou la lecture",
+    "vierge de `/axes-site --relire`), pas ici. Tu n'as pas de mode d'emploi à lire :",
+    'ce prompt porte tout. Ce fichier-ci ne fixe qu’un réglage : le modèle et le palier',
+    'de reasoning (`model` / `effort` du frontmatter), épinglés fixes — `opus` / `high` —',
+    'indépendamment du modèle et de l’effort de la session orchestratrice qui te spawne.',
+    'Suis à la lettre le prompt reçu : tu n’écris que dans le dossier qu’il te donne.',
+    '',
+  ].join('\n'),
+});
+
+// Construit l'agent-def du relecteur d'écran, en mémoire. Fonction PURE de ses
+// entrées → idempotente (même contrat que buildReviewerDef et buildEscaladeDef).
+export function buildRelecteurEcranDef(shared = RELECTEUR_ECRAN_SHARED) {
+  const content =
+    '---\n' +
+    `name: ${RELECTEUR_ECRAN.name}\n` +
+    `description: ${RELECTEUR_ECRAN.description}\n` +
+    `tools: ${shared.tools}\n` +
+    `model: ${RELECTEUR_ECRAN.model}\n` +
+    `effort: ${RELECTEUR_ECRAN.effort}\n` +
+    '---\n' +
+    '\n' +
+    shared.body +
+    '\n';
+  return { name: RELECTEUR_ECRAN.name, filename: `${RELECTEUR_ECRAN.name}.md`, content };
+}
+
 // --- Fonctions pures ---------------------------------------------------------
 
 // Shim ancien vocab → palier officiel. Valeur inconnue → erreur explicite
@@ -360,6 +427,16 @@ export function writeEscaladeDef(dir = AGENTS_DIR, shared = ESCALADE_SHARED) {
   return def;
 }
 
+// Écrit l'agent-def du relecteur d'écran (SKILL-245, specs/skill-245.md). SÉPARÉ des
+// trois autres écrivains, pour la même raison qu'eux : ce def n'est pas un palier, et
+// le test de cohérence de chacun compare le disque à la sortie de SA fonction.
+export function writeRelecteurEcranDef(dir = AGENTS_DIR, shared = RELECTEUR_ECRAN_SHARED) {
+  fs.mkdirSync(dir, { recursive: true });
+  const def = buildRelecteurEcranDef(shared);
+  fs.writeFileSync(path.join(dir, def.filename), def.content);
+  return def;
+}
+
 // Exécution directe : `node tools/agent-defs/generate.mjs` régénère les fichiers.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const defs = writeAgentDefs();
@@ -370,4 +447,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.stdout.write(`écrit agents/${reviewerDef.filename}\n`);
   const escaladeDef = writeEscaladeDef();
   process.stdout.write(`écrit agents/${escaladeDef.filename}\n`);
+  const relecteurEcranDef = writeRelecteurEcranDef();
+  process.stdout.write(`écrit agents/${relecteurEcranDef.filename}\n`);
 }

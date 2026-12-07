@@ -20,6 +20,7 @@ const REPO_ROOT = path.join(__dirname, '..');
 
 const SEND_FILE = 'commands/send.md';
 const DEPLOY_FILE = 'commands/deploy.md';
+const corps = (s) => s.split('\n').slice(1).join('\n');
 
 // ⚠️ `bashBlockContaining` vivait ICI, local et non exporté, jusqu'à SKILL-121 :
 // il est REMONTÉ dans `./helpers/prompt-blocks.js` (dispositif (5)) le jour où
@@ -29,42 +30,31 @@ const DEPLOY_FILE = 'commands/deploy.md';
 // finding de gate n° 8 (l'aiguille doit être STRICTEMENT dans le bloc rendu) et
 // son test de non-régression, plus bas, ont suivi la fonction.
 
-describe('SKILL-55 — câblage dans commands/send.md', () => {
+// SKILL-233 : l'Étape 4.7 de commands/send.md (bloc bash `sdd-push`) est
+// supprimée avec le pipeline en prose. Côté `/send`, la poussée est jouée par
+// `tools/flow/send.mjs` (`pousserMesures`, `proc.mjs`), gardée par
+// flow-send-coherence (« push.mjs en échec → code inchangé (0), lancé après le
+// ff »). La prose du skill la nomme encore, best-effort.
+describe('SKILL-55 / SKILL-233 — câblage côté /send', () => {
   const raw = readNormalized(REPO_ROOT, SEND_FILE);
 
-  // ⚠️ Mutation : supprimer la section, ou la déplacer avant l'Étape 4.6, ou
-  // après l'Étape 5 → rougit.
-  it('un bloc d’appel `sdd-push` existe, situé après l’Étape 4.6 et avant l’Étape 5', () => {
-    const section = sectionEntre(raw, '### Étape 4.6', '## Étape 5', SEND_FILE);
-    expect(
-      section,
-      `${SEND_FILE} : la section entre 4.6 et 5 ne nomme plus 'sdd-push'.`
-    ).toContain("'sdd-push'");
-    expect(section).toContain("'push.mjs'");
+  // ⚠️ Mutation : réintroduire un bloc bash `sdd-push` dans send.md → rougit
+  // (deux producteurs de mesures pour un même /send).
+  it('send.md ne porte plus de bloc d’appel `sdd-push`', () => {
+    expect(bashBlockContaining(raw, "'sdd-push'")).toBeNull();
   });
 
-  // ⚠️ Mutation : retirer la garde `[ -f "$TOOL" ]` → rougit (un poste sans
-  // l'outil planterait au lieu de no-op).
-  it('le bloc porte la garde `[ -f "$TOOL" ]`', () => {
-    const block = bashBlockContaining(raw, "'sdd-push'");
-    expect(block, `${SEND_FILE} : aucun bloc \`bash\` ne contient 'sdd-push'.`).not.toBeNull();
-    expect(block).toContain('[ -f "$TOOL" ]');
+  // ⚠️ Mutation : retirer la mention de la poussée best-effort → rougit.
+  it('la section du script nomme la poussée des mesures, best-effort', () => {
+    // Ligne de titre retirée : un titre ne doit pas satisfaire seul une assertion.
+    const section = corps(sectionEntre(raw, '## Pipeline `send.mjs`', '## Étape 6', SEND_FILE));
+    expect(section).toMatch(/poussée des mesures \(best-effort\)/);
   });
 
-  // ⚠️ Mutation : ajouter un `cd` dans le bloc → rougit (SKILL-32 : le cwd
-  // n'est pas persistant entre appels shell, et l'outil résout son corpus par
-  // `os.homedir()` — un `cd` erroné serait silencieux).
-  it('le bloc ne contient aucun `cd`', () => {
-    const block = bashBlockContaining(raw, "'sdd-push'");
-    expect(block).not.toBeNull();
-    expect(block).not.toMatch(/\bcd\s/);
-  });
-
-  // ⚠️ Mutation : retirer la prose de tolérance (« ne peut jamais faire
-  // échouer ») → rougit. Même règle que le hook backlog (INFRA-11).
-  it('la prose dit explicitement que le hook ne peut pas faire échouer /send', () => {
-    const section = sectionEntre(raw, '### Étape 4.6', '## Étape 5', SEND_FILE);
-    expect(/jamais faire échouer/i.test(section)).toBe(true);
+  // ⚠️ Mutation : retirer l'appel de `pousserMesures` du script → rougit.
+  it('tools/flow/send.mjs appelle pousserMesures', () => {
+    const src = readNormalized(REPO_ROOT, 'tools/flow/send.mjs');
+    expect(src).toMatch(/pousserMesures\(\{/);
   });
 });
 

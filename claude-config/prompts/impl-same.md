@@ -36,8 +36,8 @@ contourner via PowerShell — INTERDIT. Synchronise shell ↔ worktree, dans cet
    (contenu : `<TICKET-ID>`). Write écrit forcément dans TON worktree isolé.
    ⚠️ Le nom **doit** être suffixé par l'ID : un nom fixe entre en collision quand
    plusieurs agents tournent en parallèle, et chacun verrouille le worktree du voisin.
-2. Localise-le et places-y ton shell (⛔ `sed`, pas `awk` : voir l'avertissement de
-   l'Étape 5.5 — un champ awk positionnel arrive substitué, donc vide, côté agent) :
+2. Localise-le et places-y ton shell (⛔ `sed`, pas `awk` : un champ awk
+   positionnel, dollar suivi d'un chiffre, arrive substitué, donc vide, côté agent) :
    ```bash
    MINE=$(for w in $(git worktree list --porcelain | sed -n 's/^worktree //p'); do [ -f "$w/.agent_worktree_probe_<TICKET-ID>" ] && echo "$w" && break; done)
    echo "Worktree isolé : $MINE"
@@ -113,13 +113,15 @@ ce risque n'existe pas.
   outil refuse un chemin **absolu**, c'est que tu pointes **hors de ton worktree**
   (ex. vers `…/worktrees/<autre>/…` ou le worktree parent) → repasse en **relatif**.
   N'« entre » pas dans un autre worktree.
-- ⚠️ **Deux exceptions, en LECTURE SEULE, et la liste est fermée** : (1) ce mode
+- ⚠️ **Trois exceptions, en LECTURE SEULE, et la liste est fermée** : (1) ce mode
   d'emploi, que tu as déjà ouvert par un chemin absolu hors de ton worktree ;
   (2) `<ABSOLUTE_SPEC_PATH>`, la spec de ton ticket — **ouvre-la à ce chemin absolu
   tel quel**, ne la « repasse » surtout pas en relatif. Elle désigne la spec du
   checkout qui possède le ticket ; l'homonyme `specs/…` de ton worktree peut être
   périmé (ton worktree a été forké avant la maturation) voire absent, et tu
-  coderais contre le mauvais contrat sans que rien ne te le signale. Aucune autre
+  coderais contre le mauvais contrat sans que rien ne te le signale ; (3) le
+  `.claude/flow.json` du checkout principal, que lit l'étape 4 de « Discipline
+  SDD » (mode suite unique, SKILL-278). Aucune autre
   lecture par chemin absolu, et **aucune écriture** par chemin absolu : pour tout
   le reste, la règle ci-dessus vaut sans réserve.
 - **N'écris JAMAIS de fichiers via `bash`/`echo`/heredoc/`python`/`.mjs`/PowerShell.**
@@ -148,9 +150,28 @@ ce risque n'existe pas.
    projet. Respecter les règles de test du `CLAUDE.md` global (nouveaux fichiers
    `lib/` et `db/repo/` → test dans le MÊME commit ; routes API → happy path +
    auth manquante + erreur métier).
+   **Constate le rouge.** Une fois les tests neufs écrits et **avant** tout code
+   de production, lance-les avec le runner du projet : ils doivent **échouer pour
+   la raison attendue** — une assertion sur le comportement absent, ou l'absence
+   du module que le ticket crée (import d'un fichier qui n'existe pas encore). Ne
+   comptent **pas** comme rouge attendu : une erreur de syntaxe du test, l'import
+   mal nommé d'un module existant. Un test comportemental qui passe avant le code
+   ne teste rien : réécris-le. Seule exception : une garde négative (« aucun
+   fichier ne prescrit X ») ou d'identité (« deux blocs restent identiques »)
+   ajoutée au même ticket peut être verte d'avance ; ne la réécris pas, liste-la
+   à part dans la puce `Run rouge :` de ton rapport final.
 3. **Code** : implémenter jusqu'à passer les tests.
 4. **Vérification** : les commandes de vérif du projet (typiquement `npm test` +
    `npm run typecheck` — cf. `CLAUDE.md`) doivent être **vertes AVANT** de commit.
+   **Mode suite unique (SKILL-278).** Si le `.claude/flow.json` du checkout
+   principal — l'entrée `branch refs/heads/main` de `git worktree list
+   --porcelain` — porte `verifyCible`, ces commandes sont : chaque script de sa
+   liste `verify`, joué `npm run <script>` dans ton worktree, sauf `verifyCible`,
+   joué `npm run <verifyCible> -- --changed <base> --passWithNoTests`, où
+   `<base>` est la sortie de `git merge-base main HEAD`. La suite complète,
+   `/send` la joue sous verrou. Ce fichier se lit en lecture seule, à son chemin
+   absolu — jamais l'homonyme de ton worktree, que ta branche a pu modifier.
+   Sans la clé : les commandes du `CLAUDE.md`.
 5. **Backlog : NE Y TOUCHE PAS.** ⛔ N'édite JAMAIS `specs/backlog.md`,
    `backlog.json`, ni le frontmatter de ton ticket. Le backlog est de la **donnée
    générée** : `specs/backlog.md` est une vue verrouillée par sentinel, et le statut
@@ -387,8 +408,13 @@ reste lui aussi un item de § Portée.
    Si **deux findings se contredisent**, ne tranche pas : c'est **E1**, escalade les
    deux formulations ensemble.
 2. **Corrige**, en respectant le SDD (test d'abord si la correction change un
-   comportement). Puis **relance tests + typecheck** — ils doivent être verts.
-   Amende ton commit ou ajoute un commit `fix(<TICKET-ID>): …`.
+   comportement — et vois-le rouge avant de corriger).
+   Amende ton commit ou ajoute un commit `fix(<TICKET-ID>): …`. Puis, **après
+   ton dernier commit ou amend**, relance **toutes** les commandes de
+   vérification de « Discipline SDD », étape 4 (typiquement `npm test` **et**
+   `npm run typecheck`, cf. le `CLAUDE.md` du projet) — jamais un
+   sous-ensemble, quelle que soit la taille de la correction : elles doivent
+   être vertes.
 3. **Rends ta table de dispositions**, une ligne par finding reçu, dans SA
    numérotation d'origine — aucune ligne omise, aucune ligne vide :
 
@@ -400,6 +426,18 @@ reste lui aussi un item de § Portée.
    | 3 | ticket créé — E2 : <id> |
    | 4 | écarté — hors critère : <justification> |
    ```
+
+   Sous cette table, rends la ligne `Run rouge :` pour les tests que tu as
+   ajoutés en corrigeant, dans les mêmes formes que le § « Rapport final
+   attendu » : `Run rouge : <commande> → <n> en échec avant la correction :
+   <noms> ; verts par construction : <noms> (garde)`, ou `Run rouge : non
+   applicable : <motif>`.
+
+   Sous cette table aussi, rends la ligne `Suite complète : <commande(s)> →
+   <compte vert> sur <sha>` : toutes les commandes du point 2, leur compte de
+   tests verts, et le HEAD **au moment du run** — qui doit être celui que tu
+   laisses. En mode suite unique (étape 4), elle s'écrit `Vérification ciblée :
+   <commandes> → <compte vert> sur <sha>`.
 
    Puis **ARRÊTE-TOI**, working tree propre. Toujours pas de `/send`, pas de
    `/deploy`, et **pas de seconde revue** : tu n'en spawnes aucune.
@@ -460,6 +498,15 @@ Commit : <SHA>
 Suivi de :
 - Résumé court (≤ 5 lignes) de ce qui a été implémenté
 - Tests ajoutés et leur compte
+- **Run rouge :** — obligatoire. Atteste le constat de l'étape 2 de « Discipline
+  SDD », sous l'une de ces deux formes, et seulement elles :
+  - `Run rouge : <commande> → <n> en échec avant le code : <noms> ; verts par construction : <noms> (garde)` ;
+  - `Run rouge : non applicable : <motif>` — motifs admis : aucun test neuf
+    (doc-only sans test de cohérence ajouté), test de non-régression d'un
+    comportement déjà présent.
+
+  « Écrit en même temps que le code » n'est pas un motif : c'est l'écart que
+  cette puce rend visible.
 - Difficultés rencontrées (s'il y en a)
 - **Escalade de spec (première passe)** — optionnelle, absente si tu n'as rien
   à déclarer : si tu as tranché une spec **contradictoire** (§ « Si tu te

@@ -26,7 +26,7 @@ closed.
 
 A single invented ticket and the readable projection it would produce. They are
 the worked example the README walks through, kept small on purpose so the data
-model is visible without 111 real tickets around it. Nothing here was ever run.
+model is visible without 285 real tickets around it. Nothing here was ever run.
 
 ## What is not here
 
